@@ -1,0 +1,152 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    color-scheme: dark;
+  }
+  body {
+    background-color: #060913;
+    color: #f1f5f9;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    @apply bg-[#0c1222]/80 backdrop-blur-xl border border-white/[0.08] shadow-glass;
+  }
+  .glass-card {
+    @apply bg-[#0e1528]/75 backdrop-blur-xl border border-white/[0.07] transition-all duration-300;
+  }
+  .glass-card-hover {
+    @apply hover:-translate-y-0.5 hover:border-indigo-400/30 hover:shadow-[0_16px_36px_-12px_rgba(0,0,0,0.6),0_0_20px_-6px_rgba(99,102,241,0.2)];
+  }
+  .input-premium {
+    @apply w-full bg-[#070b16] border border-white/10 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 outline-none transition-all duration-200 focus:border-indigo-500/70 focus:ring-2 focus:ring-indigo-500/20;
+  }
+  .btn-primary {
+    @apply bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-600 bg-[length:200%_auto] hover:bg-right text-white font-semibold rounded-xl transition-all duration-300 shadow-glow-indigo active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-emerald {
+    @apply bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-semibold rounded-xl transition-all duration-200 shadow-glow-emerald active:scale-[0.98] disabled:opacity-50;
+  }
+  .btn-amber {
+    @apply bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold rounded-xl transition-all duration-200 shadow-glow-amber active:scale-[0.98] disabled:opacity-50;
+  }
+  .btn-ghost {
+    @apply bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-slate-200 font-medium rounded-xl transition-all duration-200 active:scale-[0.98];
+  }
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(6, 9, 19, 0.8);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(99, 102, 241, 0.35);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(99, 102, 241, 0.7);
+}
+
+.ambient-mesh {
+  background-color: #060913;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(79, 70, 229, 0.16) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(14, 165, 233, 0.13) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(139, 92, 246, 0.12) 0px, transparent 50%),
+    radial-gradient(at 0% 100%, rgba(16, 185, 129, 0.08) 0px, transparent 50%);
+}
+
+.brand-gradient-text {
+  background: linear-gradient(135deg, #f8fafc 0%, #c7d2fe 45%, #7dd3fc 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pulseSoft {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(1.25);
+  }
+}
+
+.live-dot {
+  animation: pulseSoft 2s ease-in-out infinite;
+}
+
+/* Clean Print Media Rules */
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  body.printing-a4 {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  body.printing-a4 .app-shell {
+    display: none !important;
+  }
+  body.printing-pvc {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+  body.printing-pvc .app-shell {
+    display: none !important;
+  }
+  .pvc-print-container {
+    position: fixed !important;
+    inset: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .pvc-card-print {
+    width: 54mm !important;
+    height: 85.6mm !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+  }
+}
