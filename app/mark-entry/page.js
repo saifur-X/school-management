@@ -3,15 +3,17 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { normalizeImageUrl, handleImgError } from '../../lib/imageUrl';
+import { hasStaffPermission } from '../../lib/permissions';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
 import {
-  ArrowLeft, Printer, X, Save, CheckCircle2, AlertCircle, Loader2, Award, FileSpreadsheet,
+  ArrowLeft, Printer, X, Save, CheckCircle2, AlertCircle, Loader2, Award, FileSpreadsheet, ShieldAlert,
 } from 'lucide-react';
 
 export default function MarkEntryPage() {
   const [authorized, setAuthorized] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [activeClasses, setActiveClasses] = useState([]);
   const [selectedClass, setSelectedClass] = useState('');
   const [examName, setExamName] = useState('Annual Examination 2026');
@@ -35,13 +37,46 @@ export default function MarkEntryPage() {
   useEffect(() => {
     const verifyAuth = async () => {
       const { data: { session } } = await supabase.auth.getSession();
-      const localTeacher = typeof window !== 'undefined' ? localStorage.getItem('teacher_session') : null;
-      if (session || localTeacher) {
+      if (session) {
         setAuthorized(true);
         fetchInitialData();
-      } else {
-        router.replace('/login');
+        return;
       }
+
+      const localTeacher = typeof window !== 'undefined' ? localStorage.getItem('teacher_session') : null;
+      if (localTeacher) {
+        try {
+          let teacher = JSON.parse(localTeacher);
+          if (teacher?.id) {
+            const { data: fresh } = await supabase
+              .from('staff')
+              .select('*')
+              .eq('id', teacher.id)
+              .maybeSingle();
+            if (fresh) {
+              teacher = fresh;
+              try {
+                localStorage.setItem('teacher_session', JSON.stringify(fresh));
+              } catch (_) {}
+            }
+          }
+          if (teacher.status && String(teacher.status).trim().toLowerCase() !== 'active') {
+            localStorage.removeItem('teacher_session');
+            router.replace('/login');
+            return;
+          }
+          if (!hasStaffPermission(teacher, 'mark_entry')) {
+            setAccessDenied(true);
+            return;
+          }
+          setAuthorized(true);
+          fetchInitialData();
+          return;
+        } catch {
+          localStorage.removeItem('teacher_session');
+        }
+      }
+      router.replace('/login');
     };
     verifyAuth();
   }, [router]);
@@ -209,6 +244,25 @@ export default function MarkEntryPage() {
       passed: !hasFailed && maxTotal > 0,
     };
   };
+
+  if (accessDenied) {
+    return (
+      <div className="min-h-screen cream-canvas flex items-center justify-center p-4">
+        <div className="editorial-panel rounded-3xl max-w-md w-full p-8 text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#FFE4F2] text-[#FF3EA5] flex items-center justify-center">
+            <ShieldAlert size={28} />
+          </div>
+          <h2 className="font-serif text-2xl font-bold text-[#16382B]">Access Restricted</h2>
+          <p className="text-xs text-[#486357] leading-relaxed">
+            Tomar account-e Mark Entry & Transcripts access off kora ache. Admin-er sathe jogajog koro.
+          </p>
+          <Link href="/" className="btn-pink px-6 py-2.5 text-xs inline-flex items-center gap-2">
+            <ArrowLeft size={14} /> Back to Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!authorized) {
     return (

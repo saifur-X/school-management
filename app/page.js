@@ -12,12 +12,21 @@ import {
   Calendar, Mail, Globe, Building, FileText, BadgeCheck, Loader2, CheckCircle,
   GraduationCap, FileOutput, File, CalendarCheck, Briefcase, UploadCloud, Download,
   Lock, Megaphone, Barcode, CheckCheck, MessageCircle, AlertTriangle, PieChart,
-  Sun, Coffee, BookMarked, ShieldAlert, Menu, Image as ImageIcon, Eye, EyeOff,
+  Sun, Coffee, BookMarked, ShieldAlert, Menu, Image as ImageIcon, Eye, EyeOff, Shield,
 } from 'lucide-react';
 import LiveClock from '../components/LiveClock';
 import DashboardCharts from '../components/DashboardCharts';
 import PrintModals from '../components/PrintModals';
 import ViewModeToggle, { useViewMode } from '../components/ViewModeToggle';
+import StaffPermissionsModal from '../components/StaffPermissionsModal';
+import {
+  PERMISSION_MODULES,
+  DEFAULT_TEACHER_PERMISSIONS,
+  getPresetForRole,
+  resolveStaffPermissions,
+  countEnabledPermissions,
+  hasStaffPermission,
+} from '../lib/permissions';
 
 const DEFAULT_CLASSES = [
   'Nursery', 'KG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5',
@@ -111,9 +120,14 @@ export default function Dashboard() {
 
   // Staff State
   const [isStaffModalOpen, setIsStaffModalOpen] = useState(false);
+  const [permissionModalStaff, setPermissionModalStaff] = useState(null);
   const [staffData, setStaffData] = useState({
     id: null, name: '', role: 'Teacher', phone: '', password: '', salary: 0, status: 'Active',
+    permissions: { ...DEFAULT_TEACHER_PERMISSIONS },
   });
+
+  // Centralized Permission Checker (Admin always has full access)
+  const can = (permKey) => !teacherSession || hasStaffPermission(teacherSession, permKey);
   const [visibleStaffPasswords, setVisibleStaffPasswords] = useState({});
   const toggleStaffPasswordVisibility = (staffId) => {
     setVisibleStaffPasswords((prev) => ({
@@ -228,7 +242,33 @@ export default function Dashboard() {
         try {
           const teacher = JSON.parse(localTeacher);
           setTeacherSession(teacher);
-          Promise.all([fetchSchoolDetails(), loadClassConfigs(), fetchData(), fetchNotices()]);
+          const loaders = [fetchSchoolDetails(), loadClassConfigs(), fetchData(), fetchNotices()];
+          if (hasStaffPermission(teacher, 'staff')) loaders.push(fetchStaff());
+          Promise.all(loaders);
+
+          // Silently sync latest permissions & status from Supabase so Admin toggles apply immediately
+          if (teacher?.id) {
+            supabase
+              .from('staff')
+              .select('*')
+              .eq('id', teacher.id)
+              .maybeSingle()
+              .then(({ data: fresh }) => {
+                if (!fresh) return;
+                if (fresh.status && String(fresh.status).trim().toLowerCase() !== 'active') {
+                  localStorage.removeItem('teacher_session');
+                  setTeacherSession(null);
+                  router.replace('/login');
+                  return;
+                }
+                setTeacherSession(fresh);
+                try {
+                  localStorage.setItem('teacher_session', JSON.stringify(fresh));
+                } catch (_) {}
+                if (hasStaffPermission(fresh, 'staff')) fetchStaff();
+              })
+              .catch(() => {});
+          }
           return;
         } catch {
           localStorage.removeItem('teacher_session');
@@ -263,6 +303,13 @@ export default function Dashboard() {
       setAttendanceClass(activeClasses[0]);
     }
   }, [activeClasses, attendanceClass]);
+
+  // Redirect teacher back to Overview if Admin revokes their current active tab
+  useEffect(() => {
+    if (teacherSession && activeTab !== 'dashboard' && !hasStaffPermission(teacherSession, activeTab)) {
+      setActiveTab('dashboard');
+    }
+  }, [teacherSession, activeTab]);
 
   const fetchStudentSpecificData = async (studentId) => {
     const [{ data: marks }, { data: tx }, { data: att }] = await Promise.all([
@@ -569,7 +616,7 @@ export default function Dashboard() {
       return showToast('নাম, মোবাইল নম্বর ও পাসওয়ার্ড আবশ্যক!', 'error');
     }
     setIsProcessing(true);
-    const payload = {
+    const basePayload = {
       name: staffData.name,
       role: staffData.role,
       phone: staffData.phone.trim(),
@@ -577,11 +624,28 @@ export default function Dashboard() {
       salary: Number(staffData.salary) || 0,
       status: staffData.status || 'Active',
     };
-    const { error } = staffData.id
-      ? await supabase.from('staff').update(payload).eq('id', staffData.id)
-      : await supabase.from('staff').insert([payload]);
-    if (!error) showToast(staffData.id ? 'Staff Profile Updated!' : 'New Staff / Teacher Added!');
-    else showToast('Error: ' + error.message, 'error');
+    const fullPayload = {
+      ...basePayload,
+      permissions: staffData.permissions || getPresetForRole(staffData.role),
+    };
+
+    let { error } = staffData.id
+      ? await supabase.from('staff').update(fullPayload).eq('id', staffData.id)
+      : await supabase.from('staff').insert([fullPayload]);
+
+    if (error && String(error.message || '').toLowerCase().includes('permissions')) {
+      const retry = staffData.id
+        ? await supabase.from('staff').update(basePayload).eq('id', staffData.id)
+        : await supabase.from('staff').insert([basePayload]);
+      error = retry.error;
+      if (!error) {
+        showToast('Staff saved! Access toggles er jonno Supabase-e permissions column add koro.', 'error');
+      }
+    } else if (!error) {
+      showToast(staffData.id ? 'Staff Profile & Access Updated!' : 'New Staff / Teacher Added!');
+    }
+
+    if (error) showToast('Error: ' + error.message, 'error');
     setIsStaffModalOpen(false);
     fetchStaff();
     setIsProcessing(false);
@@ -1400,23 +1464,17 @@ export default function Dashboard() {
     count: activeStudentsList.filter((s) => isSameClass(s.student_class, cls)).length,
   }));
 
-  const navItems = teacherSession
-    ? [
-        { id: 'dashboard', label: 'Overview & Notices', icon: LayoutDashboard },
-        { id: 'students', label: 'Students Directory', icon: Users },
-        { id: 'attendance', label: 'Smart Attendance', icon: CalendarCheck },
-        { id: 'idcard', label: 'PVC ID Cards', icon: CreditCard },
-      ]
-    : [
-        { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-        { id: 'students', label: 'Students Directory', icon: Users },
-        { id: 'attendance', label: 'Smart Attendance', icon: CalendarCheck },
-        { id: 'staff', label: 'Staff & Teachers', icon: Briefcase },
-        { id: 'class_mgmt', label: 'Class & Fee Config', icon: Settings },
-        { id: 'erp', label: 'ERP Billing & Fees', icon: DollarSign },
-        { id: 'idcard', label: 'PVC ID Cards', icon: CreditCard },
-        { id: 'profile', label: 'School Profile', icon: Building },
-      ];
+  const allNavItems = [
+    { id: 'dashboard', label: teacherSession ? 'Overview & Notices' : 'Overview', icon: LayoutDashboard, perm: null },
+    { id: 'students', label: 'Students Directory', icon: Users, perm: 'students' },
+    { id: 'attendance', label: 'Smart Attendance', icon: CalendarCheck, perm: 'attendance' },
+    { id: 'staff', label: 'Staff & Teachers', icon: Briefcase, perm: 'staff' },
+    { id: 'class_mgmt', label: 'Class & Fee Config', icon: Settings, perm: 'class_mgmt' },
+    { id: 'erp', label: 'ERP Billing & Fees', icon: DollarSign, perm: 'erp' },
+    { id: 'idcard', label: 'PVC ID Cards', icon: CreditCard, perm: 'idcard' },
+    { id: 'profile', label: 'School Profile', icon: Building, perm: 'profile' },
+  ];
+  const navItems = allNavItems.filter((item) => !item.perm || can(item.perm));
 
   const presentCount = Object.values(attendanceRecords).filter((v) => v === 'Present').length;
   const absentCount = Object.values(attendanceRecords).filter((v) => v === 'Absent').length;
@@ -1461,6 +1519,20 @@ export default function Dashboard() {
         isProcessing={isProcessing}
         showToast={showToast}
       />
+
+      {!teacherSession && permissionModalStaff && (
+        <StaffPermissionsModal
+          staffMember={permissionModalStaff}
+          onClose={() => setPermissionModalStaff(null)}
+          onUpdated={(updatedStaff) => {
+            setStaffList((prev) =>
+              prev.map((s) => (String(s.id) === String(updatedStaff.id) ? updatedStaff : s))
+            );
+            setPermissionModalStaff(updatedStaff);
+          }}
+          showToast={showToast}
+        />
+      )}
 
       <div className={`app-shell flex min-h-screen cream-canvas text-[#16382B] relative ${
         viewMode === 'mobile' && !screenIsMobile
@@ -1642,10 +1714,10 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* STAFF MODAL */}
+        {/* STAFF MODAL WITH ACCESS TOGGLES */}
         {!teacherSession && isStaffModalOpen && (
-          <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-50 flex items-center justify-center p-4">
-            <div className="editorial-panel p-6 sm:p-7 rounded-3xl max-w-md w-full relative">
+          <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
+            <div className="editorial-panel p-6 sm:p-7 rounded-3xl max-w-lg w-full relative my-6 max-h-[90dvh] overflow-y-auto">
               <button onClick={() => setIsStaffModalOpen(false)} className="absolute top-4 right-4 text-[#486357] hover:text-[#16382B] bg-[#EFE6D5] p-2 rounded-full">
                 <X size={16} />
               </button>
@@ -1662,7 +1734,18 @@ export default function Dashboard() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs text-[#16382B] block mb-1 font-bold">Role *</label>
-                    <select value={staffData.role} onChange={(e) => setStaffData({ ...staffData, role: e.target.value })} className="input-editorial">
+                    <select
+                      value={staffData.role}
+                      onChange={(e) => {
+                        const nextRole = e.target.value;
+                        setStaffData({
+                          ...staffData,
+                          role: nextRole,
+                          permissions: staffData.id ? staffData.permissions : getPresetForRole(nextRole),
+                        });
+                      }}
+                      className="input-editorial"
+                    >
                       <option value="Teacher">Teacher</option>
                       <option value="Senior Teacher">Senior Teacher</option>
                       <option value="Assistant Teacher">Assistant Teacher</option>
@@ -1675,19 +1758,72 @@ export default function Dashboard() {
                     <input type="number" value={staffData.salary} onChange={(e) => setStaffData({ ...staffData, salary: e.target.value })} className="input-editorial" />
                   </div>
                 </div>
-                <div>
-                  <label className="text-xs text-[#16382B] block mb-1 font-bold">Mobile Number (Login ID) *</label>
-                  <input type="text" value={staffData.phone} onChange={(e) => setStaffData({ ...staffData, phone: e.target.value })} className="input-editorial font-mono" required />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs text-[#16382B] block mb-1 font-bold">Mobile Number (Login ID) *</label>
+                    <input type="text" value={staffData.phone} onChange={(e) => setStaffData({ ...staffData, phone: e.target.value })} className="input-editorial font-mono" required />
+                  </div>
+                  <div>
+                    <label className="text-xs text-[#16382B] block mb-1 font-bold flex items-center gap-1.5">
+                      <Lock size={13} className="text-[#FF3EA5]" /> Login Password *
+                    </label>
+                    <input type="text" value={staffData.password} onChange={(e) => setStaffData({ ...staffData, password: e.target.value })} className="input-editorial font-mono font-bold" required />
+                  </div>
                 </div>
-                <div>
-                  <label className="text-xs text-[#16382B] block mb-1 font-bold flex items-center gap-1.5">
-                    <Lock size={13} className="text-[#FF3EA5]" /> Login Password *
-                  </label>
-                  <input type="text" value={staffData.password} onChange={(e) => setStaffData({ ...staffData, password: e.target.value })} className="input-editorial font-mono font-bold" required />
+
+                {/* Module Access Toggles */}
+                <div className="pt-3 border-t border-[#16382B]/15 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#16382B] flex items-center gap-1.5">
+                      <Shield size={14} className="text-[#FF3EA5]" /> Module Access Permissions
+                    </span>
+                    <span className="text-[10px] font-bold text-[#C81B78] bg-[#FFE4F2] px-2.5 py-0.5 rounded-full">
+                      {PERMISSION_MODULES.filter((m) => (staffData.permissions || {})[m.key]).length}/{PERMISSION_MODULES.length} ON
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {PERMISSION_MODULES.map((mod) => {
+                      const active = Boolean((staffData.permissions || {})[mod.key]);
+                      return (
+                        <button
+                          key={mod.key}
+                          type="button"
+                          onClick={() =>
+                            setStaffData({
+                              ...staffData,
+                              permissions: {
+                                ...(staffData.permissions || getPresetForRole(staffData.role)),
+                                [mod.key]: !active,
+                              },
+                            })
+                          }
+                          className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition ${
+                            active
+                              ? 'bg-[#FFFDF8] border-[#16382B]/25 text-[#16382B]'
+                              : 'bg-[#FAF5EA] border-[#16382B]/10 text-[#647F73]'
+                          }`}
+                        >
+                          <span className="text-[11px] font-bold truncate">{mod.label}</span>
+                          <span
+                            className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
+                              active ? 'bg-[#FF3EA5]' : 'bg-[#16382B]/20'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-4 w-4 mt-0.5 rounded-full bg-white shadow transform transition ${
+                                active ? 'translate-x-4' : 'translate-x-0.5'
+                              }`}
+                            />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
+
                 <button type="submit" disabled={isProcessing} className="btn-pink w-full py-3 text-xs flex justify-center items-center gap-2">
                   {isProcessing ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />}
-                  Save Staff Member
+                  Save Staff & Permissions
                 </button>
               </form>
             </div>
@@ -1789,16 +1925,18 @@ export default function Dashboard() {
                 );
               })}
 
-              <div className="pt-3 mt-3 border-t border-[#F6EFE2]/15">
-                <Link
-                  href="/mark-entry"
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-[13px] font-bold text-white bg-[#FF3EA5] hover:bg-[#E6268D] shadow-pink-pop transition"
-                >
-                  <FileSpreadsheet size={17} />
-                  Mark Entry & Transcripts
-                </Link>
-              </div>
+              {can('mark_entry') && (
+                <div className="pt-3 mt-3 border-t border-[#F6EFE2]/15">
+                  <Link
+                    href="/mark-entry"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-[13px] font-bold text-white bg-[#FF3EA5] hover:bg-[#E6268D] shadow-pink-pop transition"
+                  >
+                    <FileSpreadsheet size={17} />
+                    Mark Entry & Transcripts
+                  </Link>
+                </div>
+              )}
             </nav>
           </div>
 
@@ -1835,9 +1973,13 @@ export default function Dashboard() {
                   {schoolLoaded ? (school.school_name || 'School Portal') : '...'}
                 </span>
               </div>
-              <button onClick={() => setIsAdmissionModalOpen(true)} className="p-2 rounded-full bg-[#FF3EA5] text-white shadow-pink-pop shrink-0" aria-label="New admission">
-                <Plus size={17} />
-              </button>
+              {can('students') ? (
+                <button onClick={() => setIsAdmissionModalOpen(true)} className="p-2 rounded-full bg-[#FF3EA5] text-white shadow-pink-pop shrink-0" aria-label="New admission">
+                  <Plus size={17} />
+                </button>
+              ) : (
+                <div className="w-9 shrink-0" />
+              )}
             </header>
           )}
 
@@ -1877,17 +2019,21 @@ export default function Dashboard() {
                     </h3>
                   </div>
                   <div className="flex gap-2 flex-wrap">
-                    <button onClick={() => setIsNoticeModalOpen(true)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
-                      <Megaphone size={14} /> Notice
-                    </button>
-                    <button onClick={() => setIsAdmissionModalOpen(true)} className="btn-pink px-4 py-2 text-xs flex items-center gap-1.5">
-                      <Plus size={14} /> New Admission
-                    </button>
+                    {can('notices') && (
+                      <button onClick={() => setIsNoticeModalOpen(true)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
+                        <Megaphone size={14} /> Notice
+                      </button>
+                    )}
+                    {can('students') && (
+                      <button onClick={() => setIsAdmissionModalOpen(true)} className="btn-pink px-4 py-2 text-xs flex items-center gap-1.5">
+                        <Plus size={14} /> New Admission
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 {/* Adaptive KPI Grid: Compact 2x2 on Mobile, 4-col on Desktop */}
-                <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : teacherSession ? 'grid-cols-3 gap-5' : 'grid-cols-4 gap-5'}`}>
+                <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : can('erp') ? 'grid-cols-4 gap-5' : 'grid-cols-3 gap-5'}`}>
                   <div className={`editorial-card editorial-card-hover ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}>
                     <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#EFE6D5] text-[#16382B] shrink-0`}>
                       <Users size={isMobileView ? 18 : 22} />
@@ -1912,7 +2058,7 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  {!teacherSession && (
+                  {can('erp') && (
                     <div className={`editorial-card editorial-card-hover ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}>
                       <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#16382B] text-[#F6EFE2] shrink-0`}>
                         <DollarSign size={isMobileView ? 18 : 22} />
@@ -1942,7 +2088,7 @@ export default function Dashboard() {
                   classData={classChartData}
                   totalCollected={totalCollectedRevenue}
                   totalPending={totalPendingDue}
-                  isTeacher={Boolean(teacherSession)}
+                  isTeacher={!can('erp')}
                 />
 
                 {/* Notice Board */}
@@ -1951,9 +2097,11 @@ export default function Dashboard() {
                     <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2">
                       <Megaphone size={18} className="text-[#FF3EA5]" /> School Notice Board
                     </h3>
-                    <button onClick={() => setIsNoticeModalOpen(true)} className="text-xs font-bold text-[#FF3EA5] hover:underline">
-                      + Create Notice
-                    </button>
+                    {can('notices') && (
+                      <button onClick={() => setIsNoticeModalOpen(true)} className="text-xs font-bold text-[#FF3EA5] hover:underline">
+                        + Create Notice
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1999,7 +2147,7 @@ export default function Dashboard() {
             )}
 
             {/* ================= SMART ATTENDANCE TAB ================= */}
-            {activeTab === 'attendance' && (
+            {activeTab === 'attendance' && can('attendance') && (
               <div className="space-y-6 animate-fade-in">
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                   <div>
@@ -2019,14 +2167,16 @@ export default function Dashboard() {
                       >
                         <GraduationCap size={14} /> Students
                       </button>
-                      <button
-                        onClick={() => setAttendanceMode('staff')}
-                        className={`px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition ${
-                          attendanceMode === 'staff' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357] hover:text-[#16382B]'
-                        }`}
-                      >
-                        <Briefcase size={14} /> Staff
-                      </button>
+                      {can('staff') && (
+                        <button
+                          onClick={() => setAttendanceMode('staff')}
+                          className={`px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition ${
+                            attendanceMode === 'staff' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357] hover:text-[#16382B]'
+                          }`}
+                        >
+                          <Briefcase size={14} /> Staff
+                        </button>
+                      )}
                     </div>
 
                     <div className="bg-[#EFE6D5] border border-[#16382B]/15 p-1 rounded-full flex gap-1">
@@ -2334,7 +2484,7 @@ export default function Dashboard() {
             )}
 
             {/* ================= STUDENTS TAB ================= */}
-            {activeTab === 'students' && (
+            {activeTab === 'students' && can('students') && (
               <div className="space-y-6 animate-fade-in">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                   <h3 className="font-serif text-3xl font-bold text-[#16382B]">
@@ -2478,87 +2628,132 @@ export default function Dashboard() {
               </div>
             )}
 
-            {/* ================= STAFF TAB (Masked Password + Eye Toggle) ================= */}
-            {!teacherSession && activeTab === 'staff' && (
+            {/* ================= STAFF TAB (Masked Password + Admin Access Control Toggles) ================= */}
+            {can('staff') && activeTab === 'staff' && (
               <div className="space-y-6 animate-fade-in">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                   <div>
                     <h3 className="font-serif text-3xl font-bold text-[#16382B]">
                       Staff & <span className="italic text-[#FF3EA5]">Teachers</span>
                     </h3>
-                    <p className="text-xs text-[#486357]">Manage staff profiles, salaries, and teacher portal logins.</p>
+                    <p className="text-xs text-[#486357]">Manage staff profiles, logins, and per-teacher module access toggles.</p>
                   </div>
-                  <button
-                    onClick={() => {
-                      setStaffData({ id: null, name: '', role: 'Teacher', phone: '', password: '', salary: 0, status: 'Active' });
-                      setIsStaffModalOpen(true);
-                    }}
-                    className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2"
-                  >
-                    <Plus size={15} /> Add Staff / Teacher
-                  </button>
+                  {!teacherSession && (
+                    <button
+                      onClick={() => {
+                        setStaffData({
+                          id: null, name: '', role: 'Teacher', phone: '', password: '', salary: 0, status: 'Active',
+                          permissions: { ...DEFAULT_TEACHER_PERMISSIONS },
+                        });
+                        setIsStaffModalOpen(true);
+                      }}
+                      className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2"
+                    >
+                      <Plus size={15} /> Add Staff / Teacher
+                    </button>
+                  )}
                 </div>
 
                 <div className="editorial-panel rounded-3xl overflow-hidden">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left min-w-[640px]">
+                    <table className="w-full text-left min-w-[760px]">
                       <thead className="bg-[#EFE6D5] text-[#16382B] text-[11px] uppercase tracking-wider border-b border-[#16382B]/15">
                         <tr>
                           <th className="p-4">Name & Role</th>
                           <th className="p-4">Login Mobile</th>
-                          <th className="p-4">Password</th>
+                          {!teacherSession && <th className="p-4">Password</th>}
                           <th className="p-4">Monthly Salary</th>
-                          <th className="p-4 text-center">Actions</th>
+                          {!teacherSession && <th className="p-4 text-center">Access Control</th>}
+                          {!teacherSession && <th className="p-4 text-center">Actions</th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#16382B]/10 text-sm bg-[#FFFDF8]">
-                        {staffList.map((stf) => (
-                          <tr key={stf.id} className="hover:bg-[#FAF5EA] transition">
-                            <td className="p-4">
-                              <p className="font-bold text-[#16382B]">{stf.name}</p>
-                              <span className="text-[10px] text-[#C81B78] font-bold bg-[#FFE4F2] px-2.5 py-0.5 rounded-full mt-1 inline-block uppercase">
-                                {stf.role}
-                              </span>
-                            </td>
-                            <td className="p-4 font-mono text-xs text-[#486357]">{stf.phone || '-'}</td>
-                            <td className="p-4">
-                              <div className="inline-flex items-center gap-2 bg-[#FAF5EA] border border-[#16382B]/15 px-3 py-1.5 rounded-full">
-                                <span className={`font-mono text-xs font-bold tracking-wider ${visibleStaffPasswords[stf.id] ? 'text-[#16382B]' : 'text-[#647F73]'}`}>
-                                  {visibleStaffPasswords[stf.id] ? (stf.password || 'Not set') : '••••••••'}
+                        {staffList.map((stf) => {
+                          const enabledCount = countEnabledPermissions(stf);
+                          const isStaffActive = !stf.status || String(stf.status).trim().toLowerCase() === 'active';
+                          return (
+                            <tr key={stf.id} className="hover:bg-[#FAF5EA] transition">
+                              <td className="p-4">
+                                <div className="flex items-center gap-2">
+                                  <p className="font-bold text-[#16382B]">{stf.name}</p>
+                                  {!isStaffActive && (
+                                    <span className="text-[9px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full uppercase">
+                                      Paused
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[10px] text-[#C81B78] font-bold bg-[#FFE4F2] px-2.5 py-0.5 rounded-full mt-1 inline-block uppercase">
+                                  {stf.role}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => toggleStaffPasswordVisibility(stf.id)}
-                                  aria-label={visibleStaffPasswords[stf.id] ? 'Hide password' : 'Show password'}
-                                  title={visibleStaffPasswords[stf.id] ? 'Hide password' : 'Show password'}
-                                  className="text-[#486357] hover:text-[#FF3EA5] transition p-0.5 rounded"
-                                >
-                                  {visibleStaffPasswords[stf.id] ? <EyeOff size={14} /> : <Eye size={14} />}
-                                </button>
-                              </div>
-                            </td>
-                            <td className="p-4 font-extrabold text-emerald-700 tabular-nums">
-                              ₹{Number(stf.salary || 0).toLocaleString('en-IN')}
-                            </td>
-                            <td className="p-4 flex gap-2 justify-center">
-                              <button onClick={() => { setStaffData(stf); setIsStaffModalOpen(true); }} className="bg-[#16382B] hover:bg-[#1F4A39] text-[#F6EFE2] p-2 rounded-full">
-                                <Edit size={15} />
-                              </button>
-                              <button
-                                onClick={async () => {
-                                  if (confirm('Permanently delete this staff member?')) {
-                                    await supabase.from('staff').delete().eq('id', stf.id);
-                                    fetchStaff();
-                                    showToast('Staff removed.');
-                                  }
-                                }}
-                                className="bg-rose-100 hover:bg-rose-200 text-rose-700 p-2 rounded-full"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                              </td>
+                              <td className="p-4 font-mono text-xs text-[#486357]">{stf.phone || '-'}</td>
+                              {!teacherSession && (
+                                <td className="p-4">
+                                  <div className="inline-flex items-center gap-2 bg-[#FAF5EA] border border-[#16382B]/15 px-3 py-1.5 rounded-full">
+                                    <span className={`font-mono text-xs font-bold tracking-wider ${visibleStaffPasswords[stf.id] ? 'text-[#16382B]' : 'text-[#647F73]'}`}>
+                                      {visibleStaffPasswords[stf.id] ? (stf.password || 'Not set') : '••••••••'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleStaffPasswordVisibility(stf.id)}
+                                      aria-label={visibleStaffPasswords[stf.id] ? 'Hide password' : 'Show password'}
+                                      title={visibleStaffPasswords[stf.id] ? 'Hide password' : 'Show password'}
+                                      className="text-[#486357] hover:text-[#FF3EA5] transition p-0.5 rounded"
+                                    >
+                                      {visibleStaffPasswords[stf.id] ? <EyeOff size={14} /> : <Eye size={14} />}
+                                    </button>
+                                  </div>
+                                </td>
+                              )}
+                              <td className="p-4 font-extrabold text-emerald-700 tabular-nums">
+                                ₹{Number(stf.salary || 0).toLocaleString('en-IN')}
+                              </td>
+                              {!teacherSession && (
+                                <td className="p-4 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPermissionModalStaff(stf)}
+                                    className="btn-outline-forest px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+                                  >
+                                    <Shield size={13} className="text-[#FF3EA5]" />
+                                    <span>Access</span>
+                                    <span className="bg-[#FFE4F2] text-[#C81B78] px-1.5 py-0.5 rounded-full text-[10px] font-extrabold">
+                                      {enabledCount}/{PERMISSION_MODULES.length}
+                                    </span>
+                                  </button>
+                                </td>
+                              )}
+                              {!teacherSession && (
+                                <td className="p-4 flex gap-2 justify-center">
+                                  <button
+                                    onClick={() => {
+                                      setStaffData({
+                                        ...stf,
+                                        permissions: resolveStaffPermissions(stf),
+                                      });
+                                      setIsStaffModalOpen(true);
+                                    }}
+                                    className="bg-[#16382B] hover:bg-[#1F4A39] text-[#F6EFE2] p-2 rounded-full"
+                                  >
+                                    <Edit size={15} />
+                                  </button>
+                                  <button
+                                    onClick={async () => {
+                                      if (confirm('Permanently delete this staff member?')) {
+                                        await supabase.from('staff').delete().eq('id', stf.id);
+                                        fetchStaff();
+                                        showToast('Staff removed.');
+                                      }
+                                    }}
+                                    className="bg-rose-100 hover:bg-rose-200 text-rose-700 p-2 rounded-full"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -2567,7 +2762,7 @@ export default function Dashboard() {
             )}
 
             {/* ================= CLASS CONFIG TAB ================= */}
-            {!teacherSession && activeTab === 'class_mgmt' && (
+            {can('class_mgmt') && activeTab === 'class_mgmt' && (
               <div className="space-y-6 animate-fade-in">
                 <h3 className="font-serif text-3xl font-bold text-[#16382B]">
                   Academic & <span className="italic text-[#FF3EA5]">Fee Config</span>
@@ -2687,7 +2882,7 @@ export default function Dashboard() {
             )}
 
             {/* ================= ERP BILLING TAB ================= */}
-            {!teacherSession && activeTab === 'erp' && (
+            {can('erp') && activeTab === 'erp' && (
               <div className="space-y-6 animate-fade-in">
                 <h3 className="font-serif text-3xl font-bold text-[#16382B]">
                   ERP Billing & <span className="italic text-[#FF3EA5]">Fees</span>
@@ -3001,7 +3196,7 @@ export default function Dashboard() {
             )}
 
             {/* ================= PVC ID CARD TAB ================= */}
-            {activeTab === 'idcard' && (
+            {activeTab === 'idcard' && can('idcard') && (
               <div className="space-y-6 animate-fade-in">
                 <h3 className="font-serif text-3xl font-bold text-[#16382B]">
                   PVC ID <span className="italic text-[#FF3EA5]">Cards</span> (ISO CR80)
@@ -3125,7 +3320,7 @@ export default function Dashboard() {
             )}
 
             {/* ================= SCHOOL PROFILE TAB ================= */}
-            {!teacherSession && activeTab === 'profile' && (
+            {can('profile') && activeTab === 'profile' && (
               <div className="space-y-6 animate-fade-in pb-10">
                 <div className="flex justify-between items-center">
                   <h3 className="font-serif text-3xl font-bold text-[#16382B]">
@@ -3312,43 +3507,49 @@ export default function Dashboard() {
             )}
           </main>
 
-          {/* Dedicated Mobile Bottom Navigation Bar */}
-          {isMobileView && (
-            <nav className="fixed bottom-0 left-0 right-0 z-30 bg-[#16382B] text-[#F6EFE2] border-t border-[#0E241B] px-2 py-2 shadow-2xl">
-              <div className="max-w-[440px] mx-auto grid grid-cols-5 gap-1">
-                {[
-                  { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-                  { id: 'students', label: 'Students', icon: Users },
-                  { id: 'attendance', label: 'Attend', icon: CalendarCheck },
-                  teacherSession
-                    ? { id: 'idcard', label: 'ID Card', icon: CreditCard }
-                    : { id: 'erp', label: 'Fees', icon: DollarSign },
-                ].map((tab) => {
-                  const Icon = tab.icon;
-                  const active = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => handleNavClick(tab.id)}
-                      className={`flex flex-col items-center justify-center py-1.5 rounded-2xl transition ${
-                        active ? 'bg-[#F6EFE2] text-[#16382B] font-bold' : 'text-[#F6EFE2]/75 hover:text-white'
-                      }`}
-                    >
-                      <Icon size={17} className={active ? 'text-[#FF3EA5]' : ''} />
-                      <span className="text-[10px] mt-0.5 leading-none">{tab.label}</span>
-                    </button>
-                  );
-                })}
-                <button
-                  onClick={() => setIsMobileMenuOpen(true)}
-                  className="flex flex-col items-center justify-center py-1.5 rounded-2xl text-[#F6EFE2]/75 hover:text-white transition"
-                >
-                  <Menu size={17} />
-                  <span className="text-[10px] mt-0.5 leading-none">More</span>
-                </button>
-              </div>
-            </nav>
-          )}
+          {/* Dedicated Mobile Bottom Navigation Bar (Permission-aware) */}
+          {isMobileView && (() => {
+            const quickTabs = [
+              { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+              can('students') ? { id: 'students', label: 'Students', icon: Users } : null,
+              can('attendance') ? { id: 'attendance', label: 'Attend', icon: CalendarCheck } : null,
+              can('erp')
+                ? { id: 'erp', label: 'Fees', icon: DollarSign }
+                : can('idcard')
+                  ? { id: 'idcard', label: 'ID Card', icon: CreditCard }
+                  : null,
+            ].filter(Boolean).slice(0, 4);
+
+            return (
+              <nav className="fixed bottom-0 left-0 right-0 z-30 bg-[#16382B] text-[#F6EFE2] border-t border-[#0E241B] px-2 py-2 shadow-2xl">
+                <div className="max-w-[440px] mx-auto flex items-center justify-around gap-1">
+                  {quickTabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => handleNavClick(tab.id)}
+                        className={`flex-1 flex flex-col items-center justify-center py-1.5 rounded-2xl transition ${
+                          active ? 'bg-[#F6EFE2] text-[#16382B] font-bold' : 'text-[#F6EFE2]/75 hover:text-white'
+                        }`}
+                      >
+                        <Icon size={17} className={active ? 'text-[#FF3EA5]' : ''} />
+                        <span className="text-[10px] mt-0.5 leading-none">{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    onClick={() => setIsMobileMenuOpen(true)}
+                    className="flex-1 flex flex-col items-center justify-center py-1.5 rounded-2xl text-[#F6EFE2]/75 hover:text-white transition"
+                  >
+                    <Menu size={17} />
+                    <span className="text-[10px] mt-0.5 leading-none">More</span>
+                  </button>
+                </div>
+              </nav>
+            );
+          })()}
         </div>
       </div>
     </>
