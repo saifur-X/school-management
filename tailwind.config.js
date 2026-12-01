@@ -9,17 +9,35 @@ module.exports = {
     extend: {
       fontFamily: {
         sans: ['var(--font-jakarta)', 'var(--font-bengali)', 'system-ui', 'sans-serif'],
+        serif: ['var(--font-fraunces)', 'Georgia', 'serif'],
       },
       colors: {
-        obsidian: '#060913',
-        surface: '#0d1324',
+        cream: {
+          50: '#FFFDF8',
+          100: '#F6EFE2',
+          200: '#EFE6D5',
+          300: '#E3D5BD',
+        },
+        forest: {
+          950: '#0E241B',
+          900: '#16382B',
+          800: '#1F4A39',
+          700: '#2D604B',
+          600: '#486357',
+          500: '#647F73',
+        },
+        hotpink: {
+          400: '#FF63B6',
+          500: '#FF3EA5',
+          600: '#E6268D',
+          100: '#FFE4F2',
+        },
       },
       boxShadow: {
-        'glass': '0 8px 32px 0 rgba(0, 0, 0, 0.38)',
-        'glow-indigo': '0 0 24px -4px rgba(99, 102, 241, 0.45)',
-        'glow-emerald': '0 0 24px -4px rgba(16, 185, 129, 0.4)',
-        'glow-amber': '0 0 24px -4px rgba(245, 158, 11, 0.4)',
-        'glow-rose': '0 0 24px -4px rgba(244, 63, 94, 0.4)',
+        'editorial': '0 10px 30px -12px rgba(22, 56, 43, 0.12)',
+        'editorial-lg': '0 20px 44px -16px rgba(22, 56, 43, 0.18)',
+        'pink-pop': '0 10px 24px -6px rgba(255, 62, 165, 0.48)',
+        'forest-pop': '0 10px 24px -6px rgba(22, 56, 43, 0.35)',
       },
     },
   },

@@ -12,9 +12,10 @@ import {
 } from 'recharts';
 import { BarChart3, TrendingUp } from 'lucide-react';
 
+// Editorial Forest Green + Hot Pink Accent Palette
 const BAR_COLORS = [
-  '#6366f1', '#3b82f6', '#06b6d4', '#10b981',
-  '#8b5cf6', '#f59e0b', '#ec4899', '#14b8a6',
+  '#16382B', '#23523F', '#FF3EA5', '#2D6A52',
+  '#16382B', '#3E7B62', '#FF63B6', '#1F4A39',
 ];
 
 export default function DashboardCharts({
@@ -28,17 +29,17 @@ export default function DashboardCharts({
 
   return (
     <div className={`grid grid-cols-1 ${isTeacher ? '' : 'lg:grid-cols-12'} gap-6`}>
-      {/* Class-wise Enrollment Bar Chart */}
-      <div className={`${isTeacher ? 'col-span-1' : 'lg:col-span-8'} glass-panel rounded-2xl p-6`}>
-        <div className="flex items-center justify-between mb-5">
+      {/* Class-wise Enrollment Bar Chart (Butter Cream card) */}
+      <div className={`${isTeacher ? 'col-span-1' : 'lg:col-span-8'} editorial-panel rounded-3xl p-6`}>
+        <div className="flex items-center justify-between mb-5 gap-3">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <BarChart3 size={18} className="text-indigo-400" />
+            <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2">
+              <BarChart3 size={18} className="text-[#FF3EA5]" />
               Class-wise Student Strength
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">Active student distribution across classes</p>
+            <p className="text-xs text-[#486357] mt-0.5">Active student distribution across classes</p>
           </div>
-          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+          <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#FFE4F2] text-[#C81B78] border border-[#FF3EA5]/30 shrink-0">
             {classData.length} Active Classes
           </span>
         </div>
@@ -47,41 +48,41 @@ export default function DashboardCharts({
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={classData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(22, 56, 43, 0.1)" vertical={false} />
                 <XAxis
                   dataKey="name"
-                  tick={{ fill: '#94a3b8', fontSize: 11 }}
-                  axisLine={{ stroke: 'rgba(255,255,255,0.08)' }}
+                  tick={{ fill: '#486357', fontSize: 11, fontWeight: 600 }}
+                  axisLine={{ stroke: 'rgba(22, 56, 43, 0.15)' }}
                   tickLine={false}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fill: '#94a3b8', fontSize: 11 }}
+                  tick={{ fill: '#486357', fontSize: 11, fontWeight: 600 }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(255, 255, 255, 0.05)' }}
+                  cursor={{ fill: 'rgba(22, 56, 43, 0.05)' }}
                   contentStyle={{
-                    backgroundColor: '#0f172a',
-                    border: '1px solid rgba(148, 163, 184, 0.25)',
-                    borderRadius: '12px',
+                    backgroundColor: '#16382B',
+                    border: '1px solid rgba(255, 62, 165, 0.45)',
+                    borderRadius: '14px',
                     fontSize: '12px',
-                    color: '#ffffff',
-                    boxShadow: '0 12px 28px -6px rgba(0, 0, 0, 0.65)',
+                    color: '#FFFDF8',
+                    boxShadow: '0 14px 28px -8px rgba(22, 56, 43, 0.45)',
                     padding: '10px 14px',
                   }}
                   labelStyle={{
-                    color: '#f8fafc',
+                    color: '#F6EFE2',
                     fontWeight: 700,
                     marginBottom: '4px',
                   }}
                   itemStyle={{
-                    color: '#ffffff',
+                    color: '#FFFFFF',
                     fontWeight: 600,
                   }}
                 />
-                <Bar dataKey="count" name="Students" radius={[8, 8, 0, 0]} maxBarSize={42}>
+                <Bar dataKey="count" name="Students" radius={[10, 10, 0, 0]} maxBarSize={42}>
                   {classData.map((_, idx) => (
                     <Cell key={idx} fill={BAR_COLORS[idx % BAR_COLORS.length]} />
                   ))}
@@ -90,24 +91,32 @@ export default function DashboardCharts({
             </ResponsiveContainer>
           </div>
         ) : (
-          <div className="h-52 flex items-center justify-center text-xs text-slate-500 border border-dashed border-white/10 rounded-xl">
+          <div className="h-52 flex items-center justify-center text-xs text-[#647F73] border border-dashed border-[#16382B]/20 rounded-2xl bg-[#FAF5EA]">
             No active student data to visualize yet.
           </div>
         )}
       </div>
 
-      {/* Fee Collection Progress Card (Admin only) */}
+      {/* Fee Collection Progress Card (30% Forest Green Feature Card) */}
       {!isTeacher && (
-        <div className="lg:col-span-4 glass-panel rounded-2xl p-6 flex flex-col justify-between">
-          <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <TrendingUp size={18} className="text-emerald-400" />
-              Fee Collection Health
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5">Collected revenue vs pending dues</p>
+        <div className="lg:col-span-4 forest-panel rounded-3xl p-6 flex flex-col justify-between relative overflow-hidden">
+          {/* Subtle decorative sparkle */}
+          <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-[#FF3EA5]/20 blur-2xl pointer-events-none" />
+
+          <div className="relative z-10">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg font-serif font-bold text-[#F6EFE2] flex items-center gap-2">
+                <TrendingUp size={18} className="text-[#FF3EA5]" />
+                Fee Collection
+              </h3>
+              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FF3EA5] text-white">
+                Live
+              </span>
+            </div>
+            <p className="text-xs text-[#F6EFE2]/70 mt-0.5">Collected revenue vs pending dues</p>
           </div>
 
-          <div className="my-6 flex flex-col items-center">
+          <div className="my-5 flex flex-col items-center relative z-10">
             <div className="relative w-36 h-36 flex items-center justify-center">
               <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
                 <circle
@@ -115,7 +124,7 @@ export default function DashboardCharts({
                   cy="60"
                   r="50"
                   fill="none"
-                  stroke="rgba(255,255,255,0.07)"
+                  stroke="rgba(246, 239, 226, 0.14)"
                   strokeWidth="12"
                 />
                 <circle
@@ -123,39 +132,39 @@ export default function DashboardCharts({
                   cy="60"
                   r="50"
                   fill="none"
-                  stroke="url(#feeGrad)"
+                  stroke="url(#pinkFeeGrad)"
                   strokeWidth="12"
                   strokeLinecap="round"
                   strokeDasharray={`${(collectionPct / 100) * 314.16} 314.16`}
                 />
                 <defs>
-                  <linearGradient id="feeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#10b981" />
-                    <stop offset="100%" stopColor="#06b6d4" />
+                  <linearGradient id="pinkFeeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#FF3EA5" />
+                    <stop offset="100%" stopColor="#F6EFE2" />
                   </linearGradient>
                 </defs>
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-extrabold text-white tabular-nums">{collectionPct}%</span>
-                <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Collected</span>
+                <span className="text-3xl font-serif font-extrabold text-[#FFFDF8] tabular-nums">{collectionPct}%</span>
+                <span className="text-[10px] uppercase tracking-widest text-[#F6EFE2]/70 font-semibold">Collected</span>
               </div>
             </div>
           </div>
 
-          <div className="space-y-2.5 pt-4 border-t border-white/[0.08] text-xs">
+          <div className="space-y-2.5 pt-4 border-t border-[#F6EFE2]/15 text-xs relative z-10">
             <div className="flex justify-between items-center">
-              <span className="flex items-center gap-2 text-slate-400">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+              <span className="flex items-center gap-2 text-[#F6EFE2]/80">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#FF3EA5]"></span>
                 Collected Revenue
               </span>
-              <span className="font-bold text-emerald-400 tabular-nums">₹{totalCollected.toLocaleString('en-IN')}</span>
+              <span className="font-bold text-[#FFFDF8] tabular-nums">₹{totalCollected.toLocaleString('en-IN')}</span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="flex items-center gap-2 text-slate-400">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
+              <span className="flex items-center gap-2 text-[#F6EFE2]/80">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#F6EFE2]/50"></span>
                 Pending Arrears
               </span>
-              <span className="font-bold text-rose-400 tabular-nums">₹{totalPending.toLocaleString('en-IN')}</span>
+              <span className="font-bold text-[#FF8DC7] tabular-nums">₹{totalPending.toLocaleString('en-IN')}</span>
             </div>
           </div>
         </div>
