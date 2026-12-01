@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
   LayoutDashboard, Users, CreditCard, FileSpreadsheet, UserCheck, Key, LogOut,
   Plus, School, Search, ArrowUpCircle, DollarSign, Settings, Trash2, Edit, Save,
@@ -10,7 +11,7 @@ import {
   Calendar, Mail, Globe, Building, FileText, BadgeCheck, Loader2, CheckCircle,
   GraduationCap, FileOutput, File, CalendarCheck, Briefcase, UploadCloud, Download,
   Lock, Megaphone, Barcode, CheckCheck, MessageCircle, AlertTriangle, PieChart,
-  Sun, Coffee, BookMarked, ShieldAlert, Menu, Image as ImageIcon,
+  Sun, Coffee, BookMarked, ShieldAlert, Menu, Image as ImageIcon, Eye, EyeOff,
 } from 'lucide-react';
 import LiveClock from '../components/LiveClock';
 import DashboardCharts from '../components/DashboardCharts';
@@ -109,6 +110,13 @@ export default function Dashboard() {
   const [staffData, setStaffData] = useState({
     id: null, name: '', role: 'Teacher', phone: '', password: '', salary: 0, status: 'Active',
   });
+  const [visibleStaffPasswords, setVisibleStaffPasswords] = useState({});
+  const toggleStaffPasswordVisibility = (staffId) => {
+    setVisibleStaffPasswords((prev) => ({
+      ...prev,
+      [staffId]: !prev[staffId],
+    }));
+  };
 
   // Notice State
   const [isNoticeModalOpen, setIsNoticeModalOpen] = useState(false);
@@ -1631,11 +1639,11 @@ export default function Dashboard() {
         )}
 
         {/* COLLAPSIBLE DESKTOP & MOBILE SIDEBAR */}
-        <aside className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-72 bg-[#080d1b]/95 backdrop-blur-2xl border-r border-white/[0.08] p-5 flex flex-col justify-between transition-transform duration-300 shrink-0 ${
+        <aside className={`fixed lg:sticky top-0 left-0 z-50 h-[100dvh] max-h-[100dvh] w-72 bg-[#080d1b]/95 backdrop-blur-2xl border-r border-white/[0.08] p-5 pb-8 lg:pb-5 flex flex-col overflow-y-auto overscroll-contain transition-transform duration-300 shrink-0 ${
           isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}>
-          <div className="flex flex-col min-h-0">
-            <div className="flex items-center justify-between mb-5">
+          <div className="flex flex-col flex-1 min-h-0">
+            <div className="flex items-center justify-between mb-5 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 {school.logo_url ? (
                   <img src={school.logo_url} alt="Logo" className="w-11 h-11 rounded-xl object-contain bg-white p-1 shrink-0" />
@@ -1659,7 +1667,7 @@ export default function Dashboard() {
               </button>
             </div>
 
-            <nav className="space-y-1 overflow-y-auto scrollbar-hide pr-1">
+            <nav className="flex-1 min-h-0 space-y-1 overflow-y-auto pr-1 pb-4">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
@@ -1680,22 +1688,23 @@ export default function Dashboard() {
               })}
 
               <div className="pt-3 mt-3 border-t border-white/[0.07]">
-                <button
-                  onClick={() => router.push('/mark-entry')}
+                <Link
+                  href="/mark-entry"
+                  onClick={() => setIsMobileMenuOpen(false)}
                   className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-bold text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 transition"
                 >
                   <FileSpreadsheet size={17} />
                   Mark Entry & Transcripts
-                </button>
+                </Link>
               </div>
             </nav>
           </div>
 
-          <div className="pt-4 border-t border-white/[0.08] space-y-1.5">
+          <div className="shrink-0 pt-4 pb-6 lg:pb-1 border-t border-white/[0.08] space-y-1.5 mt-2">
             {!teacherSession && (
               <button
                 onClick={() => { setIsPasswordModalOpen(true); setIsMobileMenuOpen(false); }}
-                className="w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:bg-white/[0.05] hover:text-white transition"
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-300 hover:bg-white/[0.06] hover:text-white transition"
               >
                 <Key size={15} /> Change Password
               </button>
@@ -2395,9 +2404,20 @@ export default function Dashboard() {
                             </td>
                             <td className="p-4 font-mono text-xs text-slate-300">{stf.phone || '-'}</td>
                             <td className="p-4">
-                              <span className="font-mono text-xs bg-[#070b16] border border-white/10 px-2.5 py-1 rounded-lg text-amber-300 font-bold">
-                                {stf.password || '******'}
-                              </span>
+                              <div className="inline-flex items-center gap-2 bg-[#070b16] border border-white/10 px-2.5 py-1.5 rounded-lg">
+                                <span className={`font-mono text-xs font-bold tracking-wider ${visibleStaffPasswords[stf.id] ? 'text-amber-300' : 'text-slate-400'}`}>
+                                  {visibleStaffPasswords[stf.id] ? (stf.password || 'Not set') : '••••••••'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleStaffPasswordVisibility(stf.id)}
+                                  aria-label={visibleStaffPasswords[stf.id] ? 'Hide password' : 'Show password'}
+                                  title={visibleStaffPasswords[stf.id] ? 'Hide password' : 'Show password'}
+                                  className="text-slate-400 hover:text-white transition p-0.5 rounded"
+                                >
+                                  {visibleStaffPasswords[stf.id] ? <EyeOff size={14} /> : <Eye size={14} />}
+                                </button>
+                              </div>
                             </td>
                             <td className="p-4 font-extrabold text-emerald-400 tabular-nums">
                               ₹{Number(stf.salary || 0).toLocaleString('en-IN')}

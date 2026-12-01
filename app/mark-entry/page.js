@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
   ArrowLeft, Printer, X, Save, CheckCircle2, AlertCircle, Loader2, Award, FileSpreadsheet,
 } from 'lucide-react';
@@ -359,12 +360,12 @@ export default function MarkEntryPage() {
       <div className="max-w-7xl mx-auto no-print space-y-6">
         <div className="glass-panel rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <button
-              onClick={() => router.push('/')}
-              className="btn-ghost px-3.5 py-2 text-xs flex items-center gap-1.5"
+            <Link
+              href="/"
+              className="btn-ghost px-3.5 py-2 text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer relative z-10"
             >
               <ArrowLeft size={15} /> Dashboard
-            </button>
+            </Link>
             <div>
               <h1 className="text-lg sm:text-xl font-extrabold text-white flex items-center gap-2">
                 <FileSpreadsheet size={20} className="text-emerald-400" />

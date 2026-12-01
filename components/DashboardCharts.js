@@ -61,13 +61,24 @@ export default function DashboardCharts({
                   tickLine={false}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+                  cursor={{ fill: 'rgba(255, 255, 255, 0.05)' }}
                   contentStyle={{
-                    backgroundColor: '#0c1222',
-                    border: '1px solid rgba(255,255,255,0.12)',
+                    backgroundColor: '#0f172a',
+                    border: '1px solid rgba(148, 163, 184, 0.25)',
                     borderRadius: '12px',
                     fontSize: '12px',
+                    color: '#ffffff',
+                    boxShadow: '0 12px 28px -6px rgba(0, 0, 0, 0.65)',
+                    padding: '10px 14px',
+                  }}
+                  labelStyle={{
                     color: '#f8fafc',
+                    fontWeight: 700,
+                    marginBottom: '4px',
+                  }}
+                  itemStyle={{
+                    color: '#ffffff',
+                    fontWeight: 600,
                   }}
                 />
                 <Bar dataKey="count" name="Students" radius={[8, 8, 0, 0]} maxBarSize={42}>
