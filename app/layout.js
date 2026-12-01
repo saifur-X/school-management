@@ -24,7 +24,7 @@ const bengali = Noto_Sans_Bengali({
 });
 
 export const metadata = {
-  title: 'EduAdmin Pro — School Management System',
+  title: 'School Management Portal',
   description: 'Editorial modern school ERP, attendance, fees, and academic portal',
 };
 

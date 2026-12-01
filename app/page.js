@@ -16,6 +16,7 @@ import {
 import LiveClock from '../components/LiveClock';
 import DashboardCharts from '../components/DashboardCharts';
 import PrintModals from '../components/PrintModals';
+import ViewModeToggle, { useViewMode } from '../components/ViewModeToggle';
 
 const DEFAULT_CLASSES = [
   'Nursery', 'KG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5',
@@ -37,7 +38,9 @@ export default function Dashboard() {
   const [teacherSession, setTeacherSession] = useState(null);
   const [portalUrl, setPortalUrl] = useState('https://eduadmin.vercel.app');
 
+  const { viewMode, setViewMode, isMobileView, isDesktopView, screenIsMobile } = useViewMode();
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [schoolLoaded, setSchoolLoaded] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
 
@@ -271,8 +274,12 @@ export default function Dashboard() {
   };
 
   const fetchSchoolDetails = async () => {
-    const { data } = await supabase.from('school_settings').select('*').eq('id', 1).maybeSingle();
-    if (data) setSchool((prev) => ({ ...prev, ...data }));
+    try {
+      const { data } = await supabase.from('school_settings').select('*').eq('id', 1).maybeSingle();
+      if (data) setSchool((prev) => ({ ...prev, ...data }));
+    } finally {
+      setSchoolLoaded(true);
+    }
   };
 
   const loadClassConfigs = async () => {
@@ -1104,43 +1111,48 @@ export default function Dashboard() {
           showToast={showToast}
         />
 
-        <div className="app-shell min-h-screen cream-canvas text-[#16382B] p-4 sm:p-6 md:p-10">
-          <div className="max-w-6xl mx-auto space-y-7 animate-fade-in">
+        <div className={`app-shell min-h-screen cream-canvas text-[#16382B] ${viewMode === 'mobile' && !screenIsMobile ? 'max-w-[440px] mx-auto border-x border-[#16382B]/15 shadow-editorial-lg' : ''} ${isMobileView ? 'p-3.5 pb-10' : 'p-6 md:p-8'}`}>
+          <div className={`${isMobileView ? 'space-y-4' : 'max-w-6xl mx-auto space-y-6'} animate-fade-in`}>
+            {/* Top View Switcher */}
+            <div className="flex justify-end">
+              <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact={isMobileView} />
+            </div>
+
             {/* Header */}
-            <div className="editorial-panel rounded-3xl p-5 sm:p-7 flex flex-col md:flex-row justify-between items-start md:items-center gap-5">
-              <div className="flex items-center gap-4">
+            <div className={`editorial-panel rounded-3xl ${isMobileView ? 'p-4' : 'p-6'} flex ${isMobileView ? 'flex-col gap-3' : 'flex-row justify-between items-center gap-5'}`}>
+              <div className="flex items-center gap-3.5 min-w-0">
                 {school.logo_url ? (
-                  <img src={school.logo_url} alt="Logo" className="w-14 h-14 rounded-2xl bg-white object-contain p-1 border border-[#16382B]/15 shrink-0" />
+                  <img src={school.logo_url} alt="Logo" className={`${isMobileView ? 'w-11 h-11' : 'w-14 h-14'} rounded-2xl bg-white object-contain p-1 border border-[#16382B]/15 shrink-0`} />
                 ) : (
-                  <div className="w-14 h-14 rounded-2xl bg-[#16382B] text-[#F6EFE2] flex items-center justify-center shrink-0">
-                    <School size={28} />
+                  <div className={`${isMobileView ? 'w-11 h-11' : 'w-14 h-14'} rounded-2xl bg-[#16382B] text-[#F6EFE2] flex items-center justify-center shrink-0`}>
+                    <School size={isMobileView ? 22 : 28} />
                   </div>
                 )}
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-serif font-extrabold text-[#16382B] tracking-tight">
-                    {school.school_name || 'Student Academic Portal'}
+                <div className="min-w-0">
+                  <h1 className={`${isMobileView ? 'text-base' : 'text-2xl'} font-serif font-extrabold text-[#16382B] tracking-tight truncate`}>
+                    {schoolLoaded ? (school.school_name || 'Student Portal') : '...'}
                   </h1>
-                  <div className="flex flex-wrap items-center gap-2.5 mt-1.5 text-xs text-[#486357]">
-                    {school.address && <span className="flex items-center gap-1"><MapPin size={12} className="text-[#FF3EA5]" /> {school.address}</span>}
-                    {school.phone && <span className="flex items-center gap-1 font-mono"><PhoneCall size={12} className="text-[#16382B]" /> {school.phone}</span>}
+                  <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-[#486357]">
+                    {school.address && <span className="flex items-center gap-1 truncate"><MapPin size={11} className="text-[#FF3EA5] shrink-0" /> {school.address}</span>}
+                    {!isMobileView && school.phone && <span className="flex items-center gap-1 font-mono"><PhoneCall size={11} className="text-[#16382B]" /> {school.phone}</span>}
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
-                <span className="px-3.5 py-1.5 rounded-full bg-[#FFE4F2] text-[#C81B78] border border-[#FF3EA5]/30 text-xs font-bold flex items-center gap-2">
+              <div className={`flex items-center gap-2.5 ${isMobileView ? 'w-full justify-between pt-2 border-t border-[#16382B]/10' : 'justify-end'}`}>
+                <span className="px-3 py-1 rounded-full bg-[#FFE4F2] text-[#C81B78] border border-[#FF3EA5]/30 text-[11px] font-bold flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-[#FF3EA5] live-dot"></span>
                   Student Portal
                 </span>
-                <button onClick={handleLogout} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-2">
-                  <LogOut size={14} /> Logout
+                <button onClick={handleLogout} className="btn-outline-forest px-3.5 py-1.5 text-xs flex items-center gap-1.5">
+                  <LogOut size={13} /> Logout
                 </button>
               </div>
             </div>
 
             {/* KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              <div className="forest-panel rounded-3xl p-5 flex items-center gap-4">
+            <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : 'grid-cols-4 gap-5'}`}>
+              <div className={`forest-panel rounded-3xl ${isMobileView ? 'col-span-2 p-4' : 'p-5'} flex items-center gap-4`}>
                 <img src={studentSession.photo_url || 'https://via.placeholder.com/150'} alt={studentSession.name} className="w-16 h-16 rounded-2xl border-2 border-[#FF3EA5] object-cover shrink-0 bg-[#0E241B]" />
                 <div className="min-w-0">
                   <h2 className="text-base font-serif font-bold text-[#FFFDF8] truncate">{studentSession.name}</h2>
@@ -1375,7 +1387,15 @@ export default function Dashboard() {
         showToast={showToast}
       />
 
-      <div className="app-shell flex min-h-screen cream-canvas text-[#16382B] relative">
+      <div className={`app-shell flex min-h-screen cream-canvas text-[#16382B] relative ${
+        viewMode === 'mobile' && !screenIsMobile
+          ? 'max-w-[440px] mx-auto border-x border-[#16382B]/15 shadow-editorial-lg overflow-x-clip'
+          : ''
+      } ${
+        viewMode === 'desktop' && screenIsMobile
+          ? 'min-w-[1040px]'
+          : ''
+      }`}>
         {/* Toast */}
         {toast.show && (
           <div className={`fixed bottom-5 right-5 z-[100] px-5 py-3.5 rounded-full shadow-xl flex items-center gap-2.5 font-bold text-xs animate-fade-in ${
@@ -1387,8 +1407,8 @@ export default function Dashboard() {
         )}
 
         {/* Mobile Drawer Backdrop */}
-        {isMobileMenuOpen && (
-          <div onClick={() => setIsMobileMenuOpen(false)} className="fixed inset-0 bg-[#16382B]/55 backdrop-blur-sm z-40 lg:hidden" />
+        {isMobileView && isMobileMenuOpen && (
+          <div onClick={() => setIsMobileMenuOpen(false)} className="fixed inset-0 bg-[#16382B]/55 backdrop-blur-sm z-40" />
         )}
 
         {/* ADMISSION MODAL */}
@@ -1618,23 +1638,25 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* 30% FOREST GREEN COLLAPSIBLE & SCROLLABLE SIDEBAR */}
-        <aside className={`fixed lg:sticky top-0 left-0 z-50 h-[100dvh] max-h-[100dvh] w-72 bg-[#16382B] text-[#F6EFE2] border-r border-[#0E241B] p-5 pb-8 lg:pb-5 flex flex-col overflow-y-auto overscroll-contain transition-transform duration-300 shrink-0 shadow-2xl ${
-          isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}>
+        {/* 30% FOREST GREEN ADAPTIVE & SCROLLABLE SIDEBAR */}
+        <aside className={`${
+          isMobileView
+            ? `fixed top-0 left-0 z-50 w-72 ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`
+            : 'sticky top-0 left-0 z-30 w-64 translate-x-0'
+        } h-[100dvh] max-h-[100dvh] bg-[#16382B] text-[#F6EFE2] border-r border-[#0E241B] p-5 pb-8 flex flex-col overflow-y-auto overscroll-contain transition-transform duration-300 shrink-0 shadow-2xl`}>
           <div className="flex flex-col flex-1 min-h-0">
-            <div className="flex items-center justify-between mb-6 shrink-0">
+            <div className="flex items-center justify-between mb-5 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 {school.logo_url ? (
-                  <img src={school.logo_url} alt="Logo" className="w-11 h-11 rounded-2xl object-contain bg-[#FFFDF8] p-1 shrink-0" />
+                  <img src={school.logo_url} alt="Logo" className="w-10 h-10 rounded-xl object-contain bg-[#FFFDF8] p-1 shrink-0" />
                 ) : (
-                  <div className="w-11 h-11 rounded-2xl bg-[#F6EFE2] text-[#16382B] flex items-center justify-center shrink-0">
-                    <School size={22} />
+                  <div className="w-10 h-10 rounded-xl bg-[#F6EFE2] text-[#16382B] flex items-center justify-center shrink-0">
+                    <School size={20} />
                   </div>
                 )}
                 <div className="min-w-0">
-                  <h1 className="text-base font-serif italic font-bold text-[#FFFDF8] truncate">
-                    {school.school_name || 'EduAdmin Pro'}
+                  <h1 className="text-sm font-serif italic font-bold text-[#FFFDF8] truncate">
+                    {schoolLoaded ? (school.school_name || 'School Portal') : '...'}
                   </h1>
                   <p className="text-[10px] text-[#F6EFE2]/75 font-bold uppercase tracking-wider flex items-center gap-1.5 mt-0.5 truncate">
                     <span className="w-2 h-2 rounded-full bg-[#FF3EA5] live-dot shrink-0"></span>
@@ -1642,9 +1664,11 @@ export default function Dashboard() {
                   </p>
                 </div>
               </div>
-              <button onClick={() => setIsMobileMenuOpen(false)} className="lg:hidden text-[#F6EFE2]/70 hover:text-white p-1.5">
-                <X size={18} />
-              </button>
+              {isMobileView && (
+                <button onClick={() => setIsMobileMenuOpen(false)} className="text-[#F6EFE2]/75 hover:text-white p-1.5">
+                  <X size={18} />
+                </button>
+              )}
             </div>
 
             <nav className="flex-1 min-h-0 space-y-1.5 overflow-y-auto pr-1 pb-4">
@@ -1700,94 +1724,115 @@ export default function Dashboard() {
 
         {/* MAIN CONTENT (60% BUTTER CREAM CANVAS) */}
         <div className="flex-1 flex flex-col min-w-0">
-          {/* Mobile Top Sticky Header */}
-          <header className="lg:hidden sticky top-0 z-30 bg-[#FFFDF8]/95 backdrop-blur-xl border-b border-[#16382B]/15 px-4 py-3 flex items-center justify-between">
-            <button onClick={() => setIsMobileMenuOpen(true)} className="p-2 rounded-full bg-[#EFE6D5] text-[#16382B]">
-              <Menu size={20} />
-            </button>
-            <span className="font-serif italic font-bold text-base text-[#16382B] truncate max-w-[200px]">
-              {school.school_name || 'EduAdmin Pro'}
-            </span>
-            <button onClick={() => setIsAdmissionModalOpen(true)} className="p-2 rounded-full bg-[#FF3EA5] text-white shadow-pink-pop">
-              <Plus size={18} />
-            </button>
-          </header>
+          {/* Mobile Compact Sticky Top Bar */}
+          {isMobileView && (
+            <header className="sticky top-0 z-30 bg-[#FFFDF8]/95 backdrop-blur-xl border-b border-[#16382B]/15 px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <button onClick={() => setIsMobileMenuOpen(true)} className="p-2 rounded-full bg-[#EFE6D5] text-[#16382B] shrink-0" aria-label="Open menu">
+                <Menu size={18} />
+              </button>
+              <div className="min-w-0 flex-1 text-center">
+                <span className="font-serif italic font-bold text-sm text-[#16382B] block truncate">
+                  {schoolLoaded ? (school.school_name || 'School Portal') : '...'}
+                </span>
+              </div>
+              <button onClick={() => setIsAdmissionModalOpen(true)} className="p-2 rounded-full bg-[#FF3EA5] text-white shadow-pink-pop shrink-0" aria-label="New admission">
+                <Plus size={17} />
+              </button>
+            </header>
+          )}
 
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-7">
-            {/* Editorial Top School Bar */}
-            <div className="editorial-panel rounded-3xl p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-              <div>
-                <h2 className="text-xl sm:text-2xl font-serif font-extrabold text-[#16382B] tracking-tight">
-                  {school.school_name || 'Smart Educational Institution'}
-                </h2>
-                <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs text-[#486357] font-medium">
-                  {school.address && <span className="flex items-center gap-1"><MapPin size={12} className="text-[#FF3EA5]" /> {school.address}</span>}
-                  {school.phone && <span className="flex items-center gap-1 font-mono text-[#16382B] font-semibold"><PhoneCall size={12} className="text-[#16382B]" /> {school.phone}</span>}
-                  {school.email && <span className="flex items-center gap-1"><Mail size={12} className="text-[#FF3EA5]" /> {school.email}</span>}
+          <main className={`flex-1 w-full mx-auto ${isMobileView ? 'p-3.5 pb-24 space-y-5' : 'p-6 lg:p-8 max-w-[1440px] space-y-6'}`}>
+            {/* Compact Utility Bar (Mobile) vs Full School Header Bar (Desktop) */}
+            {isMobileView ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <LiveClock />
+                <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact />
+              </div>
+            ) : (
+              <div className="editorial-panel rounded-3xl px-6 py-4 flex justify-between items-center gap-4">
+                <div className="min-w-0">
+                  <h2 className="text-xl font-serif font-extrabold text-[#16382B] tracking-tight truncate">
+                    {schoolLoaded ? (school.school_name || 'School Portal') : '...'}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-[#486357] font-medium">
+                    {school.address && <span className="flex items-center gap-1"><MapPin size={12} className="text-[#FF3EA5]" /> {school.address}</span>}
+                    {school.phone && <span className="flex items-center gap-1 font-mono text-[#16382B] font-semibold"><PhoneCall size={12} className="text-[#16382B]" /> {school.phone}</span>}
+                    {school.email && <span className="flex items-center gap-1"><Mail size={12} className="text-[#FF3EA5]" /> {school.email}</span>}
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <LiveClock />
+                  <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} />
                 </div>
               </div>
-              <LiveClock />
-            </div>
+            )}
 
             {/* ================= DASHBOARD TAB ================= */}
             {activeTab === 'dashboard' && (
-              <div className="space-y-7 animate-fade-in">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+              <div className={`${isMobileView ? 'space-y-5' : 'space-y-6'} animate-fade-in`}>
+                <div className={`flex ${isMobileView ? 'flex-col gap-3' : 'flex-row justify-between items-end gap-4'}`}>
                   <div>
-                    <p className="text-[11px] font-extrabold uppercase tracking-widest text-[#FF3EA5] mb-1">Campus Snapshot</p>
-                    <h3 className="font-serif text-3xl sm:text-4xl font-bold text-[#16382B] tracking-tight">
-                      Executive <span className="italic text-[#FF3EA5] pink-underline">Overview</span>
+                    <h3 className={`font-serif ${isMobileView ? 'text-2xl' : 'text-3xl'} font-bold text-[#16382B] tracking-tight`}>
+                      Dashboard <span className="italic text-[#FF3EA5]">Overview</span>
                     </h3>
                   </div>
-                  <div className="flex gap-2.5 flex-wrap">
-                    <button onClick={() => setIsNoticeModalOpen(true)} className="btn-outline-forest px-5 py-2.5 text-xs flex items-center gap-2">
-                      <Megaphone size={15} /> Publish Notice
+                  <div className="flex gap-2 flex-wrap">
+                    <button onClick={() => setIsNoticeModalOpen(true)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
+                      <Megaphone size={14} /> Notice
                     </button>
-                    <button onClick={() => setIsAdmissionModalOpen(true)} className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2">
-                      <Plus size={15} /> New Admission
+                    <button onClick={() => setIsAdmissionModalOpen(true)} className="btn-pink px-4 py-2 text-xs flex items-center gap-1.5">
+                      <Plus size={14} /> New Admission
                     </button>
                   </div>
                 </div>
 
-                {/* KPI Strip */}
-                <div className={`grid grid-cols-1 sm:grid-cols-2 ${teacherSession ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-5`}>
-                  <div className="editorial-card editorial-card-hover rounded-3xl p-5 flex items-center gap-4">
-                    <div className="p-3.5 bg-[#EFE6D5] text-[#16382B] rounded-2xl"><Users size={24} /></div>
-                    <div>
-                      <p className="text-[11px] text-[#486357] font-bold uppercase tracking-wider">Active Students</p>
-                      <h4 className="text-3xl font-serif font-extrabold text-[#16382B] mt-0.5 tabular-nums">{activeStudentsList.length}</h4>
+                {/* Adaptive KPI Grid: Compact 2x2 on Mobile, 4-col on Desktop */}
+                <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : teacherSession ? 'grid-cols-3 gap-5' : 'grid-cols-4 gap-5'}`}>
+                  <div className={`editorial-card editorial-card-hover ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}>
+                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#EFE6D5] text-[#16382B] shrink-0`}>
+                      <Users size={isMobileView ? 18 : 22} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] text-[#486357] font-bold uppercase tracking-wider truncate">Students</p>
+                      <h4 className={`${isMobileView ? 'text-xl' : 'text-3xl'} font-serif font-extrabold text-[#16382B] tabular-nums`}>{activeStudentsList.length}</h4>
                     </div>
                   </div>
 
-                  <div className="editorial-card editorial-card-hover rounded-3xl p-5 flex items-center gap-4">
-                    <div className="p-3.5 bg-[#FFE4F2] text-[#FF3EA5] rounded-2xl"><Briefcase size={24} /></div>
-                    <div>
-                      <p className="text-[11px] text-[#486357] font-bold uppercase tracking-wider">
-                        {teacherSession ? 'Your Role' : 'Total Staff'}
+                  <div className={`editorial-card editorial-card-hover ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}>
+                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#FFE4F2] text-[#FF3EA5] shrink-0`}>
+                      <Briefcase size={isMobileView ? 18 : 22} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] text-[#486357] font-bold uppercase tracking-wider truncate">
+                        {teacherSession ? 'Role' : 'Staff'}
                       </p>
-                      <h4 className="text-2xl font-serif font-extrabold text-[#16382B] mt-0.5 tabular-nums">
+                      <h4 className={`${isMobileView ? 'text-lg' : 'text-2xl'} font-serif font-extrabold text-[#16382B] truncate tabular-nums`}>
                         {teacherSession ? teacherSession.role : staffList.length}
                       </h4>
                     </div>
                   </div>
 
                   {!teacherSession && (
-                    <div className="editorial-card editorial-card-hover rounded-3xl p-5 flex items-center gap-4">
-                      <div className="p-3.5 bg-[#16382B] text-[#F6EFE2] rounded-2xl"><DollarSign size={24} /></div>
-                      <div>
-                        <p className="text-[11px] text-[#486357] font-bold uppercase tracking-wider">Fees Collected</p>
-                        <h4 className="text-2xl font-serif font-extrabold text-emerald-700 mt-0.5 tabular-nums">
+                    <div className={`editorial-card editorial-card-hover ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}>
+                      <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#16382B] text-[#F6EFE2] shrink-0`}>
+                        <DollarSign size={isMobileView ? 18 : 22} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] text-[#486357] font-bold uppercase tracking-wider truncate">Collected</p>
+                        <h4 className={`${isMobileView ? 'text-lg' : 'text-2xl'} font-serif font-extrabold text-emerald-700 truncate tabular-nums`}>
                           ₹{totalCollectedRevenue.toLocaleString('en-IN')}
                         </h4>
                       </div>
                     </div>
                   )}
 
-                  <div className="editorial-card editorial-card-hover rounded-3xl p-5 flex items-center gap-4">
-                    <div className="p-3.5 bg-[#EFE6D5] text-[#FF3EA5] rounded-2xl"><Megaphone size={24} /></div>
-                    <div>
-                      <p className="text-[11px] text-[#486357] font-bold uppercase tracking-wider">Active Notices</p>
-                      <h4 className="text-3xl font-serif font-extrabold text-[#16382B] mt-0.5 tabular-nums">{notices.length}</h4>
+                  <div className={`editorial-card editorial-card-hover ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}>
+                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#EFE6D5] text-[#FF3EA5] shrink-0`}>
+                      <Megaphone size={isMobileView ? 18 : 22} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] text-[#486357] font-bold uppercase tracking-wider truncate">Notices</p>
+                      <h4 className={`${isMobileView ? 'text-xl' : 'text-3xl'} font-serif font-extrabold text-[#16382B] tabular-nums`}>{notices.length}</h4>
                     </div>
                   </div>
                 </div>
@@ -3071,6 +3116,44 @@ export default function Dashboard() {
               </div>
             )}
           </main>
+
+          {/* Dedicated Mobile Bottom Navigation Bar */}
+          {isMobileView && (
+            <nav className="fixed bottom-0 left-0 right-0 z-30 bg-[#16382B] text-[#F6EFE2] border-t border-[#0E241B] px-2 py-2 shadow-2xl">
+              <div className="max-w-[440px] mx-auto grid grid-cols-5 gap-1">
+                {[
+                  { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+                  { id: 'students', label: 'Students', icon: Users },
+                  { id: 'attendance', label: 'Attend', icon: CalendarCheck },
+                  teacherSession
+                    ? { id: 'idcard', label: 'ID Card', icon: CreditCard }
+                    : { id: 'erp', label: 'Fees', icon: DollarSign },
+                ].map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => handleNavClick(tab.id)}
+                      className={`flex flex-col items-center justify-center py-1.5 rounded-2xl transition ${
+                        active ? 'bg-[#F6EFE2] text-[#16382B] font-bold' : 'text-[#F6EFE2]/75 hover:text-white'
+                      }`}
+                    >
+                      <Icon size={17} className={active ? 'text-[#FF3EA5]' : ''} />
+                      <span className="text-[10px] mt-0.5 leading-none">{tab.label}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  onClick={() => setIsMobileMenuOpen(true)}
+                  className="flex flex-col items-center justify-center py-1.5 rounded-2xl text-[#F6EFE2]/75 hover:text-white transition"
+                >
+                  <Menu size={17} />
+                  <span className="text-[10px] mt-0.5 leading-none">More</span>
+                </button>
+              </div>
+            </nav>
+          )}
         </div>
       </div>
     </>

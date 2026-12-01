@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
 import {
   ArrowLeft, Printer, X, Save, CheckCircle2, AlertCircle, Loader2, Award, FileSpreadsheet,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ export default function MarkEntryPage() {
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
 
   const router = useRouter();
+  const { viewMode, setViewMode, isMobileView, screenIsMobile } = useViewMode();
 
   const showToast = (message, type = 'success') => {
     setToast({ show: true, message, type });
@@ -216,7 +218,7 @@ export default function MarkEntryPage() {
   }
 
   return (
-    <div className="min-h-screen cream-canvas text-[#16382B] p-4 sm:p-6 md:p-8 font-sans">
+    <div className={`min-h-screen cream-canvas text-[#16382B] ${isMobileView ? "p-3.5" : "p-6 md:p-8"} font-sans ${viewMode === "mobile" && !screenIsMobile ? "max-w-[440px] mx-auto border-x border-[#16382B]/15 shadow-editorial-lg" : ""} ${viewMode === "desktop" && screenIsMobile ? "min-w-[1040px]" : ""}`}>
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
           @page { size: A4 landscape; margin: 0; }
@@ -365,11 +367,14 @@ export default function MarkEntryPage() {
             </div>
           </div>
 
-          {saveStatus && (
-            <div className="flex items-center gap-2 text-[#16382B] font-bold bg-[#DCFCE7] border border-emerald-600/25 px-4 py-1.5 rounded-full text-xs">
-              <CheckCircle2 size={15} className="text-emerald-700" /> {saveStatus}
-            </div>
-          )}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {saveStatus && (
+              <div className="flex items-center gap-2 text-[#16382B] font-bold bg-[#DCFCE7] border border-emerald-600/25 px-3.5 py-1.5 rounded-full text-xs">
+                <CheckCircle2 size={14} className="text-emerald-700" /> {saveStatus}
+              </div>
+            )}
+            <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact={isMobileView} />
+          </div>
         </div>
 
         {/* Class Pills */}
