@@ -180,6 +180,15 @@ export default function Dashboard() {
   const getPaidAmount = (tx) =>
     tx.paid_amount != null ? Number(tx.paid_amount) : Number(tx.final_amount || 0);
 
+  const getSettledAmount = (tx) => getPaidAmount(tx) + Number(tx.discount || 0);
+
+  const getClassConfigFor = (cls) => {
+    if (!cls) return {};
+    if (allClassConfigs[cls]) return allClassConfigs[cls];
+    const matchedKey = Object.keys(allClassConfigs).find((k) => isSameClass(k, cls));
+    return matchedKey ? allClassConfigs[matchedKey] : {};
+  };
+
   const getExpectedAmountForFee = (feeType, configData, aMonthly, aAdmission) => {
     if (feeType === 'Tuition Fee') {
       const currentMonth = new Date().getMonth() + 1;
@@ -269,7 +278,7 @@ export default function Dashboard() {
     setLoading(true);
     const [{ data: stData }, { data: txData }] = await Promise.all([
       supabase.from('students').select('*').order('student_class', { ascending: true }).order('roll_no', { ascending: true }),
-      supabase.from('erp_transactions').select('*, students(name, roll_no, student_class, phone, status)').order('created_at', { ascending: false }),
+      supabase.from('erp_transactions').select('*').order('created_at', { ascending: false }),
     ]);
     setStudents(stData || []);
     setAllErpTransactions(txData || []);
@@ -881,7 +890,7 @@ export default function Dashboard() {
       .eq('student_id', st.id)
       .order('created_at', { ascending: false });
     setErpTransactions(txData || []);
-    const cConfig = allClassConfigs[st.student_class] || {};
+    const cConfig = getClassConfigFor(st.student_class);
     setErpClassConfig(cConfig);
     const aMonthly =
       st.agreed_monthly_fee !== null && st.agreed_monthly_fee !== '' && st.agreed_monthly_fee !== undefined
@@ -902,7 +911,7 @@ export default function Dashboard() {
       const payable = getExpectedAmountForFee(feeType, configData, aMonthly, aAdmission);
       const alreadyPaid = studentTx
         .filter((tx) => tx.fee_type === feeType)
-        .reduce((s, tx) => s + getPaidAmount(tx), 0);
+        .reduce((s, tx) => s + getSettledAmount(tx), 0);
       totalDue += Math.max(0, payable - alreadyPaid);
     });
     setErpBaseAmount(totalDue);
@@ -942,7 +951,7 @@ export default function Dashboard() {
       const payable = getExpectedAmountForFee(feeType, erpClassConfig, agreedFees.monthly, agreedFees.admission);
       const alreadyPaid = erpTransactions
         .filter((tx) => tx.fee_type === feeType)
-        .reduce((s, tx) => s + getPaidAmount(tx), 0);
+        .reduce((s, tx) => s + getSettledAmount(tx), 0);
       const due = Math.max(0, payable - alreadyPaid);
       const allocateAmount =
         feeType === 'Tuition Fee' || i === erpSelectedFeeTypes.length - 1
@@ -1031,6 +1040,7 @@ export default function Dashboard() {
         agreed_admission_fee: Number(agreedFees.admission),
       };
       setErpStudent(updatedStudent);
+      setStudents((prev) => prev.map((s) => (String(s.id) === String(updatedStudent.id) ? updatedStudent : s)));
       fetchData();
       calculateTotalDues(
         erpSelectedFeeTypes,
@@ -1063,13 +1073,16 @@ export default function Dashboard() {
     if (monthIndex < startM) {
       return { label: 'N/A', bg: 'bg-[#EFE6D5]/50', text: 'text-[#647F73]', border: 'border-[#16382B]/10', badgeBg: 'bg-[#E3D5BD]/60' };
     }
-    const totalTuitionPaid = tx.filter((t) => t.fee_type === 'Tuition Fee').reduce((s, t) => s + getPaidAmount(t), 0);
+    const totalTuitionPaid = tx.filter((t) => t.fee_type === 'Tuition Fee').reduce((s, t) => s + getSettledAmount(t), 0);
     const feePerMonth =
       st?.agreed_monthly_fee !== null && st?.agreed_monthly_fee !== '' && st?.agreed_monthly_fee !== undefined
         ? Number(st.agreed_monthly_fee)
         : Number(config?.tuition_fee || 0);
+    if (feePerMonth <= 0) {
+      return { label: 'N/A', bg: 'bg-[#EFE6D5]/50', text: 'text-[#647F73]', border: 'border-[#16382B]/10', badgeBg: 'bg-[#E3D5BD]/60' };
+    }
     const availableForThisMonth = Math.max(0, totalTuitionPaid - (monthIndex - startM) * feePerMonth);
-    if (feePerMonth > 0 && availableForThisMonth >= feePerMonth) {
+    if (availableForThisMonth >= feePerMonth) {
       return { label: 'Paid', subText: `₹${feePerMonth}`, bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-300', badgeBg: 'bg-emerald-200/70' };
     }
     if (availableForThisMonth > 0) {
@@ -1119,7 +1132,7 @@ export default function Dashboard() {
   // STUDENT PORTAL VIEW (60% Butter Cream / 30% Forest Green / 10% Hot Pink)
   // ==============================================================
   if (studentSession) {
-    const config = allClassConfigs[studentSession.student_class] || {};
+    const config = getClassConfigFor(studentSession.student_class);
     const aMonthly =
       studentSession.agreed_monthly_fee !== null && studentSession.agreed_monthly_fee !== '' && studentSession.agreed_monthly_fee !== undefined
         ? Number(studentSession.agreed_monthly_fee)
@@ -1132,8 +1145,8 @@ export default function Dashboard() {
     const currentMonth = new Date().getMonth() + 1;
     const activeMonths = Math.max(1, currentMonth - (config.start_month || 1) + 1);
     const expectedTuition = aMonthly * activeMonths;
-    const tuitionPaid = studentPortalData.tx.filter((t) => t.fee_type === 'Tuition Fee').reduce((s, t) => s + getPaidAmount(t), 0);
-    const admissionPaid = studentPortalData.tx.filter((t) => t.fee_type === 'Admission Fee').reduce((s, t) => s + getPaidAmount(t), 0);
+    const tuitionPaid = studentPortalData.tx.filter((t) => t.fee_type === 'Tuition Fee').reduce((s, t) => s + getSettledAmount(t), 0);
+    const admissionPaid = studentPortalData.tx.filter((t) => t.fee_type === 'Admission Fee').reduce((s, t) => s + getSettledAmount(t), 0);
     const totalDue = Math.max(0, expectedTuition - tuitionPaid) + Math.max(0, aAdmission - admissionPaid);
 
     const studentNotices = notices.filter(
@@ -1330,12 +1343,15 @@ export default function Dashboard() {
 
   const pendingTransactionsList = (() => {
     const pendingList = [];
+    const currentMonth = new Date().getMonth() + 1;
+
     activeStudentsList.forEach((st) => {
-      const config = allClassConfigs[st.student_class];
-      if (!config) return;
-      const currentMonth = new Date().getMonth() + 1;
-      const activeMonths = Math.max(1, currentMonth - (config.start_month || 1) + 1);
-      const studentTx = allErpTransactions.filter((tx) => tx.student_id === st.id);
+      // Never skip students even if class_configs row is missing — fall back to {} and student's custom agreed fees
+      const config = getClassConfigFor(st.student_class);
+      const startMonth = Number(config.start_month) || 1;
+      const activeMonths = Math.max(1, currentMonth - startMonth + 1);
+      const studentTx = allErpTransactions.filter((tx) => String(tx.student_id) === String(st.id));
+
       const monthlyFee =
         st.agreed_monthly_fee !== null && st.agreed_monthly_fee !== '' && st.agreed_monthly_fee !== undefined
           ? Number(st.agreed_monthly_fee)
@@ -1345,18 +1361,34 @@ export default function Dashboard() {
           ? Number(st.agreed_admission_fee)
           : Number(config.admission_fee || 0);
 
-      const tuitionDue = Math.max(
-        0,
-        monthlyFee * activeMonths -
-          studentTx.filter((tx) => tx.fee_type === 'Tuition Fee').reduce((s, tx) => s + getPaidAmount(tx), 0)
-      );
-      const admissionDue = Math.max(
-        0,
-        admFee -
-          studentTx.filter((tx) => tx.fee_type === 'Admission Fee').reduce((s, tx) => s + getPaidAmount(tx), 0)
-      );
-      if (tuitionDue > 0) pendingList.push({ id: `${st.id}_tui`, students: st, fee_type: 'Tuition Fee', pending_amount: tuitionDue });
-      if (admissionDue > 0) pendingList.push({ id: `${st.id}_adm`, students: st, fee_type: 'Admission Fee', pending_amount: admissionDue });
+      const tuitionSettled = studentTx
+        .filter((tx) => tx.fee_type === 'Tuition Fee')
+        .reduce((s, tx) => s + getSettledAmount(tx), 0);
+      const admissionSettled = studentTx
+        .filter((tx) => tx.fee_type === 'Admission Fee')
+        .reduce((s, tx) => s + getSettledAmount(tx), 0);
+
+      const tuitionDue = Math.max(0, monthlyFee * activeMonths - tuitionSettled);
+      const admissionDue = Math.max(0, admFee - admissionSettled);
+
+      if (tuitionDue > 0) {
+        pendingList.push({ id: `${st.id}_tui`, students: st, fee_type: 'Tuition Fee', pending_amount: tuitionDue });
+      }
+      if (admissionDue > 0) {
+        pendingList.push({ id: `${st.id}_adm`, students: st, fee_type: 'Admission Fee', pending_amount: admissionDue });
+      }
+
+      // Also include any partially-paid Exam or Custom fees that still have a balance
+      ['Term 1 Exam Fee', 'Term 2 Exam Fee', 'Term 3 Exam Fee', 'Custom Fee'].forEach((otherFee) => {
+        const otherTx = studentTx.filter((tx) => tx.fee_type === otherFee);
+        if (otherTx.length === 0) return;
+        const expected = getExpectedAmountForFee(otherFee, config, monthlyFee, admFee) || Number(otherTx[0].amount || 0);
+        const settled = otherTx.reduce((s, tx) => s + getSettledAmount(tx), 0);
+        const due = Math.max(0, expected - settled);
+        if (due > 0) {
+          pendingList.push({ id: `${st.id}_${otherFee}`, students: st, fee_type: otherFee, pending_amount: due });
+        }
+      });
     });
     return pendingList;
   })();
@@ -2757,18 +2789,50 @@ export default function Dashboard() {
                               <Calendar size={16} className="text-[#FF3EA5]" /> Fee Status Tracker ({erpClassConfig.academic_year || '2026'})
                             </h4>
                             {(() => {
-                              const admFee = agreedFees.admission;
-                              const admPaid = erpTransactions.filter((tx) => tx.fee_type === 'Admission Fee').reduce((s, tx) => s + getPaidAmount(tx), 0);
-                              const isPaid = admPaid >= admFee && admFee > 0;
+                              const admFee = Number(agreedFees.admission || 0);
+                              const admSettled = erpTransactions.filter((tx) => tx.fee_type === 'Admission Fee').reduce((s, tx) => s + getSettledAmount(tx), 0);
+                              const admDue = Math.max(0, admFee - admSettled);
+                              const isPaid = admFee > 0 && admDue === 0;
                               return (
                                 <span className={`px-3.5 py-1 rounded-full border text-xs font-bold ${
                                   isPaid ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-[#FFE4F2] text-[#C81B78] border-[#FF3EA5]/35'
                                 }`}>
-                                  Admission: {isPaid ? 'PAID' : `DUE ₹${Math.max(0, admFee - admPaid)}`}
+                                  Admission: {isPaid ? 'PAID' : `DUE ₹${admDue.toLocaleString('en-IN')}`}
                                 </span>
                               );
                             })()}
                           </div>
+
+                          {/* Selected Student Clear Due Breakdown */}
+                          {(() => {
+                            const currentM = new Date().getMonth() + 1;
+                            const startM = Number(erpClassConfig.start_month) || 1;
+                            const activeM = Math.max(1, currentM - startM + 1);
+                            const tuitionExp = Number(agreedFees.monthly || 0) * activeM;
+                            const tuitionSet = erpTransactions.filter((tx) => tx.fee_type === 'Tuition Fee').reduce((s, tx) => s + getSettledAmount(tx), 0);
+                            const tuitionDueNow = Math.max(0, tuitionExp - tuitionSet);
+                            const admSet = erpTransactions.filter((tx) => tx.fee_type === 'Admission Fee').reduce((s, tx) => s + getSettledAmount(tx), 0);
+                            const admDueNow = Math.max(0, Number(agreedFees.admission || 0) - admSet);
+                            const studentGrandDue = tuitionDueNow + admDueNow;
+                            return (
+                              <div className="grid grid-cols-3 gap-2.5 mb-4">
+                                <div className="bg-[#FAF5EA] border border-[#16382B]/15 rounded-2xl p-3">
+                                  <p className="text-[10px] font-bold uppercase text-[#647F73]">Tuition Due</p>
+                                  <p className="text-base font-serif font-extrabold text-[#16382B] tabular-nums">₹{tuitionDueNow.toLocaleString('en-IN')}</p>
+                                </div>
+                                <div className="bg-[#FAF5EA] border border-[#16382B]/15 rounded-2xl p-3">
+                                  <p className="text-[10px] font-bold uppercase text-[#647F73]">Admission Due</p>
+                                  <p className="text-base font-serif font-extrabold text-[#16382B] tabular-nums">₹{admDueNow.toLocaleString('en-IN')}</p>
+                                </div>
+                                <div className={`rounded-2xl p-3 border ${studentGrandDue > 0 ? 'bg-[#FFE4F2] border-[#FF3EA5]/35' : 'bg-emerald-50 border-emerald-300'}`}>
+                                  <p className="text-[10px] font-bold uppercase text-[#486357]">Student Total Due</p>
+                                  <p className={`text-base font-serif font-extrabold tabular-nums ${studentGrandDue > 0 ? 'text-[#C81B78]' : 'text-emerald-800'}`}>
+                                    ₹{studentGrandDue.toLocaleString('en-IN')}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })()}
 
                           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
                             {MONTHS_NAME.map((m, idx) => {
@@ -2905,13 +2969,26 @@ export default function Dashboard() {
                               <td className="p-3.5 text-[#486357] text-xs font-semibold">{tx.fee_type}</td>
                               <td className="p-3.5 text-right font-extrabold text-[#C81B78] tabular-nums">₹{tx.pending_amount}</td>
                               <td className="p-3.5 text-center">
-                                {tx.students?.phone ? (
-                                  <a href={`tel:${tx.students.phone}`} className="btn-forest px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5">
-                                    <PhoneCall size={13} /> Call Parent
-                                  </a>
-                                ) : (
-                                  <span className="text-xs text-[#647F73]">No Phone</span>
-                                )}
+                                <div className="inline-flex items-center gap-2 flex-wrap justify-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setShowOnlyPendingList(false);
+                                      setErpSelectedClass(tx.students.student_class);
+                                      handleSelectErpStudent(tx.students);
+                                    }}
+                                    className="btn-pink px-3 py-1.5 text-xs inline-flex items-center gap-1"
+                                  >
+                                    <CreditCard size={12} /> Collect
+                                  </button>
+                                  {tx.students?.phone ? (
+                                    <a href={`tel:${tx.students.phone}`} className="btn-forest px-3 py-1.5 text-xs inline-flex items-center gap-1">
+                                      <PhoneCall size={12} /> Call
+                                    </a>
+                                  ) : (
+                                    <span className="text-xs text-[#647F73]">No Phone</span>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           ))}
