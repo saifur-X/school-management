@@ -16,10 +16,10 @@
 @layer components {
   /* 60% Butter Cream Panels & Cards */
   .editorial-panel {
-    @apply bg-[#FFFDF8] border border-[#16382B]/12 shadow-editorial;
+    @apply bg-[#FFFDF8] border border-[#16382B]/15 shadow-editorial;
   }
   .editorial-card {
-    @apply bg-[#FFFDF8] border border-[#16382B]/12 shadow-editorial transition-all duration-300;
+    @apply bg-[#FFFDF8] border border-[#16382B]/15 shadow-editorial transition-all duration-300;
   }
   .editorial-card-hover {
     @apply hover:-translate-y-0.5 hover:border-[#16382B]/25 hover:shadow-editorial-lg;
@@ -46,7 +46,7 @@
   }
   /* Subtle Tonal Button */
   .btn-soft {
-    @apply bg-[#EFE6D5]/80 hover:bg-[#E3D5BD] border border-[#16382B]/12 text-[#16382B] font-semibold rounded-xl transition-all duration-200 active:scale-[0.98];
+    @apply bg-[#EFE6D5]/80 hover:bg-[#E3D5BD] border border-[#16382B]/15 text-[#16382B] font-semibold rounded-xl transition-all duration-200 active:scale-[0.98];
   }
 }
 

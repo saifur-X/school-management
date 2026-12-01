@@ -1044,7 +1044,7 @@ export default function Dashboard() {
     if (monthIndex <= currentMonth) {
       return { label: 'Due', subText: `Due ₹${feePerMonth}`, bg: 'bg-[#FFE4F2]', text: 'text-[#B8166D]', border: 'border-[#FF3EA5]/40', badgeBg: 'bg-[#FF3EA5]/15' };
     }
-    return { label: 'Upcoming', bg: 'bg-[#FAF5EA]', text: 'text-[#486357]', border: 'border-[#16382B]/12', badgeBg: 'bg-[#EFE6D5]' };
+    return { label: 'Upcoming', bg: 'bg-[#FAF5EA]', text: 'text-[#486357]', border: 'border-[#16382B]/15', badgeBg: 'bg-[#EFE6D5]' };
   };
 
   const handleLogout = async () => {
@@ -1180,7 +1180,7 @@ export default function Dashboard() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {studentNotices.length > 0 ? (
                   studentNotices.map((n) => (
-                    <div key={n.id} className="bg-[#FAF5EA] border border-[#16382B]/12 rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[#FF3EA5]/50 transition">
+                    <div key={n.id} className="bg-[#FAF5EA] border border-[#16382B]/15 rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[#FF3EA5]/50 transition">
                       <div>
                         <div className="flex justify-between items-start gap-2">
                           <h4 className="font-bold text-[#16382B] text-sm">{n.title}</h4>
@@ -1231,7 +1231,7 @@ export default function Dashboard() {
                 {studentPortalData.marks.length > 0 ? (
                   <div className="space-y-4">
                     {studentPortalData.marks.map((mRecord, i) => (
-                      <div key={i} className="bg-[#FAF5EA] border border-[#16382B]/12 p-4 rounded-2xl">
+                      <div key={i} className="bg-[#FAF5EA] border border-[#16382B]/15 p-4 rounded-2xl">
                         <p className="text-sm font-bold text-[#16382B] mb-3">{mRecord.exam_name}</p>
                         <div className="space-y-2">
                           {Object.keys(mRecord.marks_data || {})
@@ -1701,7 +1701,7 @@ export default function Dashboard() {
         {/* MAIN CONTENT (60% BUTTER CREAM CANVAS) */}
         <div className="flex-1 flex flex-col min-w-0">
           {/* Mobile Top Sticky Header */}
-          <header className="lg:hidden sticky top-0 z-30 bg-[#FFFDF8]/95 backdrop-blur-xl border-b border-[#16382B]/12 px-4 py-3 flex items-center justify-between">
+          <header className="lg:hidden sticky top-0 z-30 bg-[#FFFDF8]/95 backdrop-blur-xl border-b border-[#16382B]/15 px-4 py-3 flex items-center justify-between">
             <button onClick={() => setIsMobileMenuOpen(true)} className="p-2 rounded-full bg-[#EFE6D5] text-[#16382B]">
               <Menu size={20} />
             </button>
@@ -1802,7 +1802,7 @@ export default function Dashboard() {
 
                 {/* Notice Board */}
                 <div className="editorial-panel rounded-3xl p-6 space-y-4">
-                  <div className="flex justify-between items-center border-b border-[#16382B]/12 pb-3.5">
+                  <div className="flex justify-between items-center border-b border-[#16382B]/15 pb-3.5">
                     <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2">
                       <Megaphone size={18} className="text-[#FF3EA5]" /> School Notice Board
                     </h3>
@@ -1814,11 +1814,11 @@ export default function Dashboard() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {notices.length > 0 ? (
                       notices.map((n) => (
-                        <div key={n.id} className="bg-[#FAF5EA] border border-[#16382B]/12 rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[#FF3EA5]/50 transition">
+                        <div key={n.id} className="bg-[#FAF5EA] border border-[#16382B]/15 rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[#FF3EA5]/50 transition">
                           <div>
                             <div className="flex justify-between items-start gap-2">
                               <h4 className="font-bold text-[#16382B] text-sm">{n.title}</h4>
-                              <span className="bg-[#FFFDF8] text-[#486357] border border-[#16382B]/12 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0">
+                              <span className="bg-[#FFFDF8] text-[#486357] border border-[#16382B]/15 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0">
                                 {n.publish_date}
                               </span>
                             </div>
@@ -1865,7 +1865,7 @@ export default function Dashboard() {
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    <div className="bg-[#EFE6D5] border border-[#16382B]/12 p-1 rounded-full flex gap-1">
+                    <div className="bg-[#EFE6D5] border border-[#16382B]/15 p-1 rounded-full flex gap-1">
                       <button
                         onClick={() => setAttendanceMode('students')}
                         className={`px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition ${
@@ -1884,7 +1884,7 @@ export default function Dashboard() {
                       </button>
                     </div>
 
-                    <div className="bg-[#EFE6D5] border border-[#16382B]/12 p-1 rounded-full flex gap-1">
+                    <div className="bg-[#EFE6D5] border border-[#16382B]/15 p-1 rounded-full flex gap-1">
                       <button
                         onClick={() => setAttendanceView('daily')}
                         className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${
@@ -2019,7 +2019,7 @@ export default function Dashboard() {
                   <div className="editorial-panel rounded-3xl overflow-hidden">
                     <div className="overflow-x-auto">
                       <table className="w-full text-left min-w-[680px]">
-                        <thead className="bg-[#EFE6D5] text-[#16382B] text-[11px] uppercase tracking-wider border-b border-[#16382B]/12">
+                        <thead className="bg-[#EFE6D5] text-[#16382B] text-[11px] uppercase tracking-wider border-b border-[#16382B]/15">
                           <tr>
                             <th className="p-4">Name & Identity</th>
                             <th className="p-4">Phone</th>
@@ -2097,7 +2097,7 @@ export default function Dashboard() {
                 {/* Monthly Register */}
                 {attendanceView === 'monthly' && (
                   <div className="editorial-panel rounded-3xl p-6 space-y-4">
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#16382B]/12 pb-4">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#16382B]/15 pb-4">
                       <div>
                         <h4 className="text-base font-serif font-bold text-[#16382B] flex items-center gap-2">
                           <PieChart size={18} className="text-[#FF3EA5]" /> Monthly Register ({attendanceMonth})
@@ -2132,7 +2132,7 @@ export default function Dashboard() {
                       </button>
                     </div>
 
-                    <div className="overflow-x-auto rounded-2xl border border-[#16382B]/12">
+                    <div className="overflow-x-auto rounded-2xl border border-[#16382B]/15">
                       <table className="w-full text-left min-w-[650px] text-xs">
                         <thead className="bg-[#EFE6D5] text-[#16382B] uppercase">
                           <tr>
@@ -2200,7 +2200,7 @@ export default function Dashboard() {
                   </button>
                 </div>
 
-                <div className="flex bg-[#EFE6D5] border border-[#16382B]/12 p-1 rounded-full w-fit gap-1">
+                <div className="flex bg-[#EFE6D5] border border-[#16382B]/15 p-1 rounded-full w-fit gap-1">
                   {[
                     { id: 'Active', label: 'Active', activeCls: 'bg-[#16382B] text-[#F6EFE2]' },
                     { id: 'Passout', label: 'Alumni', activeCls: 'bg-emerald-800 text-white' },
@@ -2253,7 +2253,7 @@ export default function Dashboard() {
                   <div className="overflow-x-auto">
                     {getFilteredStudents().length > 0 ? (
                       <table className="w-full text-left min-w-[700px]">
-                        <thead className="bg-[#EFE6D5] text-[#16382B] text-[11px] uppercase tracking-wider border-b border-[#16382B]/12">
+                        <thead className="bg-[#EFE6D5] text-[#16382B] text-[11px] uppercase tracking-wider border-b border-[#16382B]/15">
                           <tr>
                             <th className="p-4">ID & Roll</th>
                             <th className="p-4">Student Info</th>
@@ -2357,7 +2357,7 @@ export default function Dashboard() {
                 <div className="editorial-panel rounded-3xl overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left min-w-[640px]">
-                      <thead className="bg-[#EFE6D5] text-[#16382B] text-[11px] uppercase tracking-wider border-b border-[#16382B]/12">
+                      <thead className="bg-[#EFE6D5] text-[#16382B] text-[11px] uppercase tracking-wider border-b border-[#16382B]/15">
                         <tr>
                           <th className="p-4">Name & Role</th>
                           <th className="p-4">Login Mobile</th>
@@ -2692,7 +2692,7 @@ export default function Dashboard() {
                             ))}
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#FAF5EA] p-4 rounded-2xl border border-[#16382B]/12">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#FAF5EA] p-4 rounded-2xl border border-[#16382B]/15">
                             <div>
                               <span className="text-[10px] uppercase tracking-wider text-[#486357] font-bold">Total Arrears</span>
                               <p className="text-2xl font-serif font-extrabold text-[#C81B78] mt-1 tabular-nums">₹{erpBaseAmount}</p>
@@ -2724,7 +2724,7 @@ export default function Dashboard() {
                         <div className="editorial-panel rounded-3xl p-6 space-y-4">
                           <h4 className="text-base font-serif font-bold text-[#16382B]">Transaction History</h4>
                           {erpTransactions.length > 0 ? (
-                            <div className="overflow-x-auto rounded-2xl border border-[#16382B]/12">
+                            <div className="overflow-x-auto rounded-2xl border border-[#16382B]/15">
                               <table className="w-full text-left text-xs min-w-[480px]">
                                 <thead className="bg-[#EFE6D5] text-[#16382B]">
                                   <tr>
@@ -2772,7 +2772,7 @@ export default function Dashboard() {
                         Close List
                       </button>
                     </div>
-                    <div className="overflow-x-auto rounded-2xl border border-[#16382B]/12">
+                    <div className="overflow-x-auto rounded-2xl border border-[#16382B]/15">
                       <table className="w-full text-left text-xs min-w-[580px]">
                         <thead className="bg-[#EFE6D5] text-[#16382B] uppercase">
                           <tr>
@@ -2855,7 +2855,7 @@ export default function Dashboard() {
                   </div>
 
                   {selectedIdStudent && (
-                    <div className="pt-6 border-t border-[#16382B]/12 flex flex-col md:flex-row gap-8 items-center md:items-start">
+                    <div className="pt-6 border-t border-[#16382B]/15 flex flex-col md:flex-row gap-8 items-center md:items-start">
                       {/* Editorial Forest Green + Cream + Hot Pink CR80 Preview */}
                       <div className="w-[204px] h-[323px] bg-[#16382B] overflow-hidden relative flex flex-col text-[#F6EFE2] rounded-2xl border-2 border-[#16382B] shadow-editorial-lg shrink-0">
                         <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2.5 pb-2 text-center border-b-2 border-[#FF3EA5]">
@@ -3038,7 +3038,7 @@ export default function Dashboard() {
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 p-6 sm:p-8">
-                      <div className="bg-[#FAF5EA] border border-[#16382B]/12 p-5 rounded-2xl space-y-3.5 text-xs">
+                      <div className="bg-[#FAF5EA] border border-[#16382B]/15 p-5 rounded-2xl space-y-3.5 text-xs">
                         <h4 className="uppercase tracking-widest font-bold text-[#486357] border-b border-[#16382B]/10 pb-2">Contact</h4>
                         <p className="flex items-center gap-2.5"><PhoneCall size={15} className="text-[#FF3EA5]" /> <strong>{school.phone || 'N/A'}</strong></p>
                         <p className="flex items-center gap-2.5"><Phone size={15} className="text-[#16382B]" /> <span>{school.alternate_phone || 'N/A'}</span></p>
@@ -3046,7 +3046,7 @@ export default function Dashboard() {
                         <p className="flex items-center gap-2.5"><Globe size={15} className="text-[#16382B]" /> <span>{school.website || 'N/A'}</span></p>
                       </div>
 
-                      <div className="bg-[#FAF5EA] border border-[#16382B]/12 p-5 rounded-2xl space-y-3.5 text-xs">
+                      <div className="bg-[#FAF5EA] border border-[#16382B]/15 p-5 rounded-2xl space-y-3.5 text-xs">
                         <h4 className="uppercase tracking-widest font-bold text-[#486357] border-b border-[#16382B]/10 pb-2">Academic</h4>
                         <p className="flex items-center gap-2.5"><FileText size={15} className="text-[#FF3EA5]" /> Reg: <strong>{school.reg_no || 'N/A'}</strong></p>
                         <p className="flex items-center gap-2.5"><BookOpen size={15} className="text-[#16382B]" /> Board: <strong>{school.board || 'N/A'}</strong></p>

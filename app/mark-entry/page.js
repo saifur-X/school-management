@@ -395,7 +395,7 @@ export default function MarkEntryPage() {
 
         {selectedClass && (
           <div className="editorial-panel rounded-3xl p-5 sm:p-6 space-y-5">
-            <div className="flex flex-col md:flex-row gap-3 justify-between bg-[#FAF5EA] p-4 rounded-2xl border border-[#16382B]/12">
+            <div className="flex flex-col md:flex-row gap-3 justify-between bg-[#FAF5EA] p-4 rounded-2xl border border-[#16382B]/15">
               <div className="flex-1">
                 <label className="text-[10px] uppercase tracking-wider font-bold text-[#486357] block mb-1">
                   Examination Title
@@ -413,7 +413,7 @@ export default function MarkEntryPage() {
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-[#16382B]/12">
+            <div className="overflow-x-auto rounded-2xl border border-[#16382B]/15">
               <table className="w-full text-left text-xs border-collapse min-w-[850px]">
                 <thead className="bg-[#EFE6D5] text-[#16382B] border-b border-[#16382B]/15">
                   <tr>
