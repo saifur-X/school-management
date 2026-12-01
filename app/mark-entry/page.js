@@ -219,14 +219,17 @@ export default function MarkEntryPage() {
   }
 
   return (
-    <div className={`min-h-screen cream-canvas text-[#16382B] ${isMobileView ? "p-3.5" : "p-6 md:p-8"} font-sans ${viewMode === "mobile" && !screenIsMobile ? "max-w-[440px] mx-auto border-x border-[#16382B]/15 shadow-editorial-lg" : ""} ${viewMode === "desktop" && screenIsMobile ? "min-w-[1040px]" : ""}`}>
+    <div className={`marksheet-page-shell min-h-screen cream-canvas text-[#16382B] ${isMobileView ? "p-3.5" : "p-6 md:p-8"} font-sans ${viewMode === "mobile" && !screenIsMobile ? "max-w-[440px] mx-auto border-x border-[#16382B]/15 shadow-editorial-lg" : ""} ${viewMode === "desktop" && screenIsMobile ? "min-w-[1040px]" : ""}`}>
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
-          @page { size: A4 landscape; margin: 0; }
-          html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; background: #ffffff !important; color: #0f172a !important; }
+          @page { size: A4 landscape; margin: 6mm; }
+          html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; min-height: 0 !important; height: auto !important; background: #ffffff !important; color: #0f172a !important; overflow: visible !important; }
           .no-print { display: none !important; }
-          .print-wrapper { width: 297mm !important; height: 209mm !important; margin: 0 auto !important; display: flex !important; justify-content: center !important; align-items: center !important; page-break-after: always !important; page-break-inside: avoid !important; }
-          .print-card { width: 277mm !important; height: 189mm !important; border: 3px solid #16382B !important; border-radius: 10px !important; padding: 18px !important; box-sizing: border-box !important; display: flex !important; flex-direction: column !important; justify-content: space-between !important; }
+          .marksheet-page-shell { min-height: 0 !important; height: auto !important; padding: 0 !important; margin: 0 !important; max-width: none !important; min-width: 0 !important; border: none !important; box-shadow: none !important; background: #ffffff !important; }
+          .marksheet-print-overlay { position: static !important; inset: auto !important; width: 100% !important; height: auto !important; min-height: 0 !important; overflow: visible !important; padding: 0 !important; margin: 0 !important; display: block !important; background: #ffffff !important; }
+          .print-wrapper { width: 100% !important; height: auto !important; margin: 0 !important; padding: 0 !important; display: block !important; page-break-inside: avoid !important; break-inside: avoid !important; }
+          .print-wrapper:not(:last-child) { page-break-after: always !important; break-after: page !important; }
+          .print-card { width: 100% !important; max-width: 100% !important; min-height: 185mm !important; height: auto !important; border: 3px solid #16382B !important; border-radius: 10px !important; padding: 14px 18px !important; box-sizing: border-box !important; box-shadow: none !important; margin: 0 !important; display: flex !important; flex-direction: column !important; justify-content: space-between !important; }
         }
       ` }} />
 
@@ -242,7 +245,7 @@ export default function MarkEntryPage() {
 
       {/* PRINT MARKSHEET OVERLAY */}
       {printData && (
-        <div className="fixed inset-0 bg-white text-slate-900 z-50 overflow-y-auto p-4 print:p-0 print:overflow-visible flex flex-col items-center">
+        <div className="marksheet-print-overlay fixed inset-0 bg-white text-slate-900 z-50 overflow-y-auto p-4 print:p-0 print:overflow-visible flex flex-col items-center">
           <div className="max-w-5xl w-full flex justify-between items-center mb-4 no-print">
             <button onClick={() => setPrintData(null)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
               <X size={16} /> Close Preview
@@ -260,12 +263,20 @@ export default function MarkEntryPage() {
               <div key={st.id} className="print-wrapper bg-white mb-8 print:mb-0">
                 <div className="print-card bg-white border-4 border-[#16382B] p-6 rounded-xl shadow-xl flex flex-col justify-between max-w-5xl w-full">
                   <div>
-                    <div className="text-center border-b-2 border-[#16382B] pb-2.5 mb-3 relative">
-                      {school.logo_url && <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} className="absolute left-0 top-0 w-16 h-16 object-contain" alt="Logo" />}
-                      <h1 className="text-2xl font-serif font-extrabold uppercase tracking-wider text-[#16382B]">
+                    <div className="flex flex-col items-center text-center border-b-2 border-[#16382B] pb-2.5 mb-3">
+                      {school.logo_url && (
+                        <img
+                          src={normalizeImageUrl(school.logo_url, 600)}
+                          referrerPolicy="no-referrer"
+                          onError={handleImgError(school.logo_url, false)}
+                          className="w-14 h-14 object-contain mb-1.5 rounded-xl"
+                          alt="Logo"
+                        />
+                      )}
+                      <h1 className="text-2xl font-serif font-extrabold uppercase tracking-wider text-[#16382B] leading-tight">
                         {school.school_name || 'SCHOOL MANAGEMENT SYSTEM'}
                       </h1>
-                      <p className="text-[11px] font-semibold text-slate-600">
+                      <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
                         {school.address} {school.phone ? `| Contact: ${school.phone}` : ''}
                       </p>
                       <div className="mt-1.5 inline-block bg-[#16382B] text-[#F6EFE2] font-bold px-4 py-0.5 rounded-full text-[11px] uppercase tracking-wider">

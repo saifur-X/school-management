@@ -75,7 +75,7 @@ export default function PrintModals({
     <>
       {/* 1. OFFICIAL FEE RECEIPT MODAL */}
       {receiptData && (
-        <div className="fixed inset-0 bg-[#16382B]/75 backdrop-blur-md z-[80] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+        <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/75 backdrop-blur-md z-[80] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
           <div className="max-w-2xl w-full flex justify-between items-center mb-4 no-print">
             <button onClick={() => setReceiptData(null)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
               <X size={16} /> Close
@@ -291,7 +291,7 @@ export default function PrintModals({
 
       {/* 4. TRANSFER CERTIFICATE (TC) PRINT MODAL */}
       {tcPrintData && (
-        <div className="fixed inset-0 bg-[#16382B]/75 backdrop-blur-md z-[80] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+        <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/75 backdrop-blur-md z-[80] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
           <div className="max-w-3xl w-full flex justify-between items-center mb-4 no-print">
             <button onClick={() => setTcPrintData(null)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
               <X size={16} /> Close
@@ -354,7 +354,7 @@ export default function PrintModals({
 
       {/* 5. OFFICIAL NOTICE LETTERHEAD PRINT MODAL */}
       {selectedNoticeToPrint && (
-        <div className="fixed inset-0 bg-[#16382B]/75 backdrop-blur-md z-[80] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+        <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/75 backdrop-blur-md z-[80] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
           <div className="max-w-3xl w-full flex justify-between items-center mb-4 no-print">
             <button onClick={() => setSelectedNoticeToPrint(null)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
               <X size={16} /> Close
@@ -411,9 +411,10 @@ export default function PrintModals({
         </div>
       )}
 
-      {/* 6. PVC ID CARD PRINT MODAL (Editorial Forest Green + Cream + Hot Pink CR80) */}
+      {/* 6. PVC ID CARD PRINT MODAL (Editorial Forest Green + Cream + Hot Pink CR80 — Strictly 1 Page) */}
       {printIdCard && selectedIdStudent && (
         <div className="pvc-print-container fixed inset-0 bg-[#16382B]/85 backdrop-blur-md z-[85] flex flex-col items-center justify-center p-6">
+          <style dangerouslySetInnerHTML={{ __html: `@media print { @page { size: 54mm 85.6mm; margin: 0; } }` }} />
           <div className="flex gap-3 mb-6 no-print">
             <button onClick={() => setPrintIdCard(false)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
               <X size={16} /> Close
@@ -424,49 +425,56 @@ export default function PrintModals({
           </div>
 
           <div className="pvc-card-print w-[204px] h-[323px] bg-[#16382B] overflow-hidden relative flex flex-col text-[#F6EFE2] rounded-2xl border-2 border-[#F6EFE2]/30 shadow-2xl">
-            <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2.5 pb-2 text-center border-b-2 border-[#FF3EA5]">
-              <div className="flex items-center justify-between gap-1 px-1">
-                {school.logo_url ? (
-                  <img src={normalizeImageUrl(school.logo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} className="w-6 h-6 rounded-full border border-[#16382B]/20 bg-white object-contain" alt="Logo" />
-                ) : (
-                  <School size={16} className="text-[#16382B]" />
-                )}
-                <div className="flex-1 truncate">
-                  <h2 className="font-black text-[9.5px] uppercase tracking-wide text-[#16382B] truncate leading-tight">
-                    {school.school_name || 'SCHOOL NAME'}
-                  </h2>
-                  <p className="text-[5.5px] text-[#486357] truncate leading-none mt-0.5">
-                    {school.address || 'Institution Address'}
-                  </p>
-                </div>
+            {/* Header: Centered Logo ABOVE Full School Name (no truncation) + compact top-right QR */}
+            <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#FF3EA5] relative flex flex-col items-center">
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(portalUrl)}`}
+                className="w-5 h-5 rounded bg-white p-0.5 absolute top-1.5 right-1.5 border border-[#16382B]/15"
+                alt="QR"
+              />
+              {school.logo_url ? (
                 <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(portalUrl)}`}
-                  className="w-6 h-6 rounded bg-white p-0.5"
-                  alt="QR"
+                  src={normalizeImageUrl(school.logo_url, 400)}
+                  referrerPolicy="no-referrer"
+                  onError={handleImgError(school.logo_url, false)}
+                  className="w-6 h-6 rounded-full border border-[#16382B]/20 bg-white object-contain p-0.5 mb-1 shrink-0"
+                  alt="Logo"
                 />
-              </div>
+              ) : (
+                <div className="w-6 h-6 rounded-full bg-[#16382B] text-[#F6EFE2] flex items-center justify-center mb-1 shrink-0">
+                  <School size={13} />
+                </div>
+              )}
+              <h2 className="font-black text-[8.5px] uppercase tracking-wide text-[#16382B] leading-[1.15] whitespace-normal break-words w-full px-1">
+                {school.school_name || 'SCHOOL NAME'}
+              </h2>
+              {school.address && (
+                <p className="text-[5.5px] text-[#486357] leading-[1.2] mt-0.5 whitespace-normal break-words w-full px-1 line-clamp-2">
+                  {school.address}
+                </p>
+              )}
             </div>
 
-            <div className="flex justify-center mt-2.5">
-              <div className="p-[2.5px] bg-[#FF3EA5] rounded-full shadow-md">
+            <div className="flex justify-center mt-2">
+              <div className="p-[2px] bg-[#FF3EA5] rounded-full shadow-md">
                 <img
                   src={getPhotoSrc(selectedIdStudent.photo_url, 500)}
                   referrerPolicy="no-referrer"
                   onError={handleImgError(selectedIdStudent.photo_url)}
-                  className="w-14 h-14 rounded-full object-cover bg-[#0E241B]"
+                  className="w-12 h-12 rounded-full object-cover bg-[#0E241B]"
                   alt="Student"
                 />
               </div>
             </div>
 
-            <div className="text-center w-full mt-1.5 px-2">
-              <h3 className="font-serif font-bold text-[12px] leading-tight text-[#FFFDF8]">{selectedIdStudent.name}</h3>
-              <span className="inline-block mt-1 bg-[#FF3EA5] text-white font-bold text-[8px] px-2.5 py-0.5 rounded-full">
+            <div className="text-center w-full mt-1 px-2">
+              <h3 className="font-serif font-bold text-[11px] leading-tight text-[#FFFDF8] break-words">{selectedIdStudent.name}</h3>
+              <span className="inline-block mt-1 bg-[#FF3EA5] text-white font-bold text-[7.5px] px-2.5 py-0.5 rounded-full">
                 {selectedIdStudent.student_class} · Roll #{selectedIdStudent.roll_no}
               </span>
             </div>
 
-            <div className="bg-[#0E241B]/80 mx-2.5 rounded-xl p-2 text-[7.5px] space-y-1 mt-2 border border-[#F6EFE2]/15">
+            <div className="bg-[#0E241B]/80 mx-2.5 rounded-xl px-2 py-1.5 text-[7px] space-y-1 mt-1.5 border border-[#F6EFE2]/15">
               <div className="flex justify-between">
                 <span className="text-[#F6EFE2]/65">Student ID:</span>
                 <span className="font-black text-[#FF8DC7]">{selectedIdStudent.unique_id}</span>
@@ -486,7 +494,7 @@ export default function PrintModals({
             </div>
 
             {selectedIdStudent.unique_id && (
-              <div className="flex justify-center items-center mt-auto mb-2 bg-[#FFFDF8] px-2 py-0.5 mx-4 rounded h-6">
+              <div className="flex justify-center items-center mt-auto mb-1.5 bg-[#FFFDF8] px-2 py-0.5 mx-4 rounded h-5">
                 <img
                   src={`https://bwipjs-api.metafloor.com/?bcid=code128&text=${selectedIdStudent.unique_id}&scale=2&height=8&includetext=false`}
                   alt="barcode"
@@ -494,7 +502,7 @@ export default function PrintModals({
                 />
               </div>
             )}
-            <div className="w-full h-1.5 bg-[#FF3EA5]"></div>
+            <div className="w-full h-1.5 bg-[#FF3EA5] shrink-0"></div>
           </div>
         </div>
       )}
