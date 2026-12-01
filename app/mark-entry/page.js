@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
+import { normalizeImageUrl, handleImgError } from '../../lib/imageUrl';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
@@ -260,7 +261,7 @@ export default function MarkEntryPage() {
                 <div className="print-card bg-white border-4 border-[#16382B] p-6 rounded-xl shadow-xl flex flex-col justify-between max-w-5xl w-full">
                   <div>
                     <div className="text-center border-b-2 border-[#16382B] pb-2.5 mb-3 relative">
-                      {school.logo_url && <img src={school.logo_url} className="absolute left-0 top-0 w-16 h-16 object-contain" alt="Logo" />}
+                      {school.logo_url && <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} className="absolute left-0 top-0 w-16 h-16 object-contain" alt="Logo" />}
                       <h1 className="text-2xl font-serif font-extrabold uppercase tracking-wider text-[#16382B]">
                         {school.school_name || 'SCHOOL MANAGEMENT SYSTEM'}
                       </h1>

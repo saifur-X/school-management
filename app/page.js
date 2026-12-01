@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
+import { normalizeImageUrl, getPhotoSrc, isGoogleDriveUrl, handleImgError } from '../lib/imageUrl';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -51,6 +52,7 @@ export default function Dashboard() {
 
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isAdmissionModalOpen, setIsAdmissionModalOpen] = useState(false);
   const fileInputRef = useRef(null);
 
@@ -192,45 +194,56 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    if (typeof window !== 'undefined') setPortalUrl(window.location.origin);
+    // Preload /login & /mark-entry so logout and navigation feel instantaneous
+    router.prefetch('/login');
+    router.prefetch('/mark-entry');
+
+    if (typeof window !== 'undefined') {
+      setPortalUrl(window.location.origin);
+      // Hydrate school branding immediately from cache (0ms header render)
+      try {
+        const cached = localStorage.getItem('school_brand_cache');
+        if (cached) {
+          setSchool((prev) => ({ ...prev, ...JSON.parse(cached) }));
+          setSchoolLoaded(true);
+        }
+      } catch (_) {}
+    }
+
     const checkAuth = async () => {
-      const { data: { session: adminSession } } = await supabase.auth.getSession();
       const localTeacher = typeof window !== 'undefined' ? localStorage.getItem('teacher_session') : null;
       const localStudent = typeof window !== 'undefined' ? localStorage.getItem('student_session') : null;
 
-      if (adminSession) {
-        setSession(adminSession);
-        fetchSchoolDetails();
-        loadClassConfigs();
-        fetchData();
-        fetchStaff();
-        fetchNotices();
-      } else if (localTeacher) {
+      // Fast path: Teacher or Student local sessions open immediately without waiting for Supabase Auth
+      if (localTeacher) {
         try {
           const teacher = JSON.parse(localTeacher);
           setTeacherSession(teacher);
-          fetchSchoolDetails();
-          loadClassConfigs();
-          fetchData();
-          fetchNotices();
+          Promise.all([fetchSchoolDetails(), loadClassConfigs(), fetchData(), fetchNotices()]);
+          return;
         } catch {
           localStorage.removeItem('teacher_session');
-          router.push('/login');
         }
-      } else if (localStudent) {
+      }
+
+      if (localStudent) {
         try {
           const student = JSON.parse(localStudent);
           setStudentSession(student);
-          fetchSchoolDetails();
-          loadClassConfigs();
-          fetchNotices();
-          fetchStudentSpecificData(student.id);
+          Promise.all([fetchSchoolDetails(), loadClassConfigs(), fetchNotices(), fetchStudentSpecificData(student.id)]);
+          return;
         } catch {
           localStorage.removeItem('student_session');
-          router.push('/login');
         }
+      }
+
+      // Admin Supabase Auth check
+      const { data: { session: adminSession } } = await supabase.auth.getSession();
+      if (adminSession) {
+        setSession(adminSession);
+        Promise.all([fetchSchoolDetails(), loadClassConfigs(), fetchData(), fetchStaff(), fetchNotices()]);
       } else {
-        router.push('/login');
+        router.replace('/login');
       }
     };
     checkAuth();
@@ -276,7 +289,12 @@ export default function Dashboard() {
   const fetchSchoolDetails = async () => {
     try {
       const { data } = await supabase.from('school_settings').select('*').eq('id', 1).maybeSingle();
-      if (data) setSchool((prev) => ({ ...prev, ...data }));
+      if (data) {
+        setSchool((prev) => ({ ...prev, ...data }));
+        try {
+          localStorage.setItem('school_brand_cache', JSON.stringify(data));
+        } catch (_) {}
+      }
     } finally {
       setSchoolLoaded(true);
     }
@@ -492,7 +510,7 @@ export default function Dashboard() {
           blood_group: formData.bloodGroup,
           address: formData.address,
           gender: formData.gender,
-          photo_url: formData.photoUrl || 'https://via.placeholder.com/150',
+          photo_url: normalizeImageUrl(formData.photoUrl, 1000) || null,
           aadhar_no: formData.aadharNo,
           religion: formData.religion,
           category: formData.category,
@@ -520,7 +538,7 @@ export default function Dashboard() {
           address: formData.address,
           gender: formData.gender,
           status: 'Active',
-          photo_url: formData.photoUrl || 'https://via.placeholder.com/150',
+          photo_url: normalizeImageUrl(formData.photoUrl, 1000) || null,
           email: `student_${formData.studentClass.replace(/\s+/g, '')}_${roll}@school.com`,
           aadhar_no: formData.aadharNo,
           religion: formData.religion,
@@ -695,8 +713,17 @@ export default function Dashboard() {
   const handleUpdateSchool = async (e) => {
     e.preventDefault();
     setIsProcessing(true);
-    const { error } = await supabase.from('school_settings').upsert({ id: 1, ...school }, { onConflict: 'id' });
+    const normalizedSchool = {
+      ...school,
+      logo_url: normalizeImageUrl(school.logo_url, 800),
+      cover_url: normalizeImageUrl(school.cover_url, 1600),
+    };
+    setSchool(normalizedSchool);
+    const { error } = await supabase.from('school_settings').upsert({ id: 1, ...normalizedSchool }, { onConflict: 'id' });
     if (!error) {
+      try {
+        localStorage.setItem('school_brand_cache', JSON.stringify(normalizedSchool));
+      } catch (_) {}
       showToast('স্কুল প্রোফাইল আপডেট হয়েছে!');
       setEditSchool(false);
     } else showToast('Update failed: ' + error.message, 'error');
@@ -1055,14 +1082,29 @@ export default function Dashboard() {
   };
 
   const handleLogout = async () => {
-    if (studentSession) {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    setIsMobileMenuOpen(false);
+
+    // Clear all local role sessions immediately
+    try {
       localStorage.removeItem('student_session');
-    } else if (teacherSession) {
       localStorage.removeItem('teacher_session');
-    } else {
-      await supabase.auth.signOut();
+    } catch (_) {}
+
+    // Local scope clears Supabase browser token in <5ms with zero network wait
+    if (session) {
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch (_) {}
+      // Fire remote token revocation silently in background without blocking UI
+      supabase.auth.signOut().catch(() => {});
     }
-    router.push('/login');
+
+    setSession(null);
+    setTeacherSession(null);
+    setStudentSession(null);
+    router.replace('/login');
   };
 
   if (!session && !studentSession && !teacherSession) {
@@ -1122,7 +1164,7 @@ export default function Dashboard() {
             <div className={`editorial-panel rounded-3xl ${isMobileView ? 'p-4' : 'p-6'} flex ${isMobileView ? 'flex-col gap-3' : 'flex-row justify-between items-center gap-5'}`}>
               <div className="flex items-center gap-3.5 min-w-0">
                 {school.logo_url ? (
-                  <img src={school.logo_url} alt="Logo" className={`${isMobileView ? 'w-11 h-11' : 'w-14 h-14'} rounded-2xl bg-white object-contain p-1 border border-[#16382B]/15 shrink-0`} />
+                  <img src={normalizeImageUrl(school.logo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className={`${isMobileView ? 'w-11 h-11' : 'w-14 h-14'} rounded-2xl bg-white object-contain p-1 border border-[#16382B]/15 shrink-0`} />
                 ) : (
                   <div className={`${isMobileView ? 'w-11 h-11' : 'w-14 h-14'} rounded-2xl bg-[#16382B] text-[#F6EFE2] flex items-center justify-center shrink-0`}>
                     <School size={isMobileView ? 22 : 28} />
@@ -1144,8 +1186,9 @@ export default function Dashboard() {
                   <span className="w-2 h-2 rounded-full bg-[#FF3EA5] live-dot"></span>
                   Student Portal
                 </span>
-                <button onClick={handleLogout} className="btn-outline-forest px-3.5 py-1.5 text-xs flex items-center gap-1.5">
-                  <LogOut size={13} /> Logout
+                <button onClick={handleLogout} disabled={isLoggingOut} className="btn-outline-forest px-3.5 py-1.5 text-xs flex items-center gap-1.5">
+                  {isLoggingOut ? <Loader2 className="animate-spin" size={13} /> : <LogOut size={13} />}
+                  {isLoggingOut ? 'Logging out...' : 'Logout'}
                 </button>
               </div>
             </div>
@@ -1153,7 +1196,7 @@ export default function Dashboard() {
             {/* KPI Cards */}
             <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : 'grid-cols-4 gap-5'}`}>
               <div className={`forest-panel rounded-3xl ${isMobileView ? 'col-span-2 p-4' : 'p-5'} flex items-center gap-4`}>
-                <img src={studentSession.photo_url || 'https://via.placeholder.com/150'} alt={studentSession.name} className="w-16 h-16 rounded-2xl border-2 border-[#FF3EA5] object-cover shrink-0 bg-[#0E241B]" />
+                <img src={getPhotoSrc(studentSession.photo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(studentSession.photo_url)} alt={studentSession.name} className="w-16 h-16 rounded-2xl border-2 border-[#FF3EA5] object-cover shrink-0 bg-[#0E241B]" />
                 <div className="min-w-0">
                   <h2 className="text-base font-serif font-bold text-[#FFFDF8] truncate">{studentSession.name}</h2>
                   <p className="text-xs text-[#F6EFE2]/80 mt-0.5">{studentSession.student_class} · Roll #{studentSession.roll_no}</p>
@@ -1519,15 +1562,38 @@ export default function Dashboard() {
                     </select>
                   </div>
                   <div>
-                    <label className="text-xs text-[#16382B] font-semibold mb-1 flex items-center gap-1">
-                      <ImageIcon size={12} className="text-[#FF3EA5]" /> Photo URL (Optional)
+                    <label className="text-xs text-[#16382B] font-semibold mb-1 flex items-center justify-between gap-1">
+                      <span className="flex items-center gap-1">
+                        <ImageIcon size={12} className="text-[#FF3EA5]" /> Student Photo (Google Drive / URL)
+                      </span>
+                      {isGoogleDriveUrl(formData.photoUrl) && (
+                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                          Drive Ready
+                        </span>
+                      )}
                     </label>
                     <div className="flex gap-2 items-center">
-                      <input type="url" name="photoUrl" value={formData.photoUrl} onChange={handleInputChange} placeholder="https://..." className="input-editorial flex-1" />
+                      <input
+                        type="text"
+                        name="photoUrl"
+                        value={formData.photoUrl}
+                        onChange={handleInputChange}
+                        placeholder="Paste Google Drive share link..."
+                        className="input-editorial flex-1"
+                      />
                       {formData.photoUrl && (
-                        <img src={formData.photoUrl} alt="Preview" className="w-10 h-10 rounded-xl object-cover border border-[#16382B]/20 shrink-0" />
+                        <img
+                          src={getPhotoSrc(formData.photoUrl, 400)}
+                          referrerPolicy="no-referrer"
+                          onError={handleImgError(formData.photoUrl)}
+                          alt="Preview"
+                          className="w-10 h-10 rounded-xl object-cover border border-[#16382B]/20 shrink-0 bg-[#EFE6D5]"
+                        />
                       )}
                     </div>
+                    <p className="text-[10px] text-[#647F73] mt-1">
+                      Drive-e &quot;Anyone with the link&quot; on kore link paste korlei photo show hobe.
+                    </p>
                   </div>
                   <div className="sm:col-span-2 lg:col-span-3">
                     <label className="text-xs text-[#16382B] font-semibold mb-1 block">Full Residential Address</label>
@@ -1648,7 +1714,7 @@ export default function Dashboard() {
             <div className="flex items-center justify-between mb-5 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 {school.logo_url ? (
-                  <img src={school.logo_url} alt="Logo" className="w-10 h-10 rounded-xl object-contain bg-[#FFFDF8] p-1 shrink-0" />
+                  <img src={normalizeImageUrl(school.logo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-10 h-10 rounded-xl object-contain bg-[#FFFDF8] p-1 shrink-0" />
                 ) : (
                   <div className="w-10 h-10 rounded-xl bg-[#F6EFE2] text-[#16382B] flex items-center justify-center shrink-0">
                     <School size={20} />
@@ -1715,9 +1781,11 @@ export default function Dashboard() {
             )}
             <button
               onClick={handleLogout}
-              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs font-bold text-[#FF8DC7] bg-[#0E241B]/70 hover:bg-[#FF3EA5] hover:text-white border border-[#FF3EA5]/30 transition"
+              disabled={isLoggingOut}
+              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs font-bold text-[#FF8DC7] bg-[#0E241B]/70 hover:bg-[#FF3EA5] hover:text-white border border-[#FF3EA5]/30 transition disabled:opacity-60"
             >
-              <LogOut size={15} /> Logout Securely
+              {isLoggingOut ? <Loader2 className="animate-spin" size={15} /> : <LogOut size={15} />}
+              {isLoggingOut ? 'Logging out...' : 'Logout Securely'}
             </button>
           </div>
         </aside>
@@ -2081,7 +2149,7 @@ export default function Dashboard() {
                               <tr key={stId} className="hover:bg-[#FAF5EA] transition">
                                 <td className="p-4">
                                   <div className="flex items-center gap-3">
-                                    <img src={person.photo_url || 'https://via.placeholder.com/150'} alt="" className="w-9 h-9 rounded-xl object-cover border border-[#16382B]/15" />
+                                    <img src={getPhotoSrc(person.photo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(person.photo_url)} alt="" className="w-9 h-9 rounded-xl object-cover border border-[#16382B]/15 bg-[#EFE6D5]" />
                                     <div>
                                       <p className="font-bold text-[#16382B] text-sm">{person.name}</p>
                                       <p className="text-xs text-[#647F73]">
@@ -2318,7 +2386,7 @@ export default function Dashboard() {
                               </td>
                               <td className="p-4">
                                 <div className="flex items-center gap-3">
-                                  <img src={st.photo_url || 'https://via.placeholder.com/150'} alt="" className="w-9 h-9 rounded-xl object-cover border border-[#16382B]/15" />
+                                  <img src={getPhotoSrc(st.photo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(st.photo_url)} alt="" className="w-9 h-9 rounded-xl object-cover border border-[#16382B]/15 bg-[#EFE6D5]" />
                                   <div>
                                     <p className="font-bold text-[#16382B]">{st.name}</p>
                                     <p className="text-[11px] text-[#647F73]">DOB: {st.dob || 'N/A'}</p>
@@ -2906,7 +2974,7 @@ export default function Dashboard() {
                         <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2.5 pb-2 text-center border-b-2 border-[#FF3EA5]">
                           <div className="flex items-center justify-between gap-1 px-1">
                             {school.logo_url ? (
-                              <img src={school.logo_url} className="w-6 h-6 rounded-full border border-[#16382B]/20 bg-white object-contain" alt="Logo" />
+                              <img src={normalizeImageUrl(school.logo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} className="w-6 h-6 rounded-full border border-[#16382B]/20 bg-white object-contain" alt="Logo" />
                             ) : (
                               <School size={16} className="text-[#16382B]" />
                             )}
@@ -2928,7 +2996,7 @@ export default function Dashboard() {
 
                         <div className="flex justify-center mt-2.5">
                           <div className="p-[2.5px] bg-[#FF3EA5] rounded-full shadow-md">
-                            <img src={selectedIdStudent.photo_url || 'https://via.placeholder.com/150'} className="w-14 h-14 rounded-full object-cover bg-[#0E241B]" alt="Student" />
+                            <img src={getPhotoSrc(selectedIdStudent.photo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(selectedIdStudent.photo_url)} className="w-14 h-14 rounded-full object-cover bg-[#0E241B]" alt="Student" />
                           </div>
                         </div>
 
@@ -2998,12 +3066,56 @@ export default function Dashboard() {
                           <input type="text" value={school.estd_year || ''} onChange={(e) => setSchool({ ...school, estd_year: e.target.value })} className="input-editorial" />
                         </div>
                         <div>
-                          <label className="text-xs text-[#486357] font-semibold block mb-1">Logo URL</label>
-                          <input type="url" value={school.logo_url || ''} onChange={(e) => setSchool({ ...school, logo_url: e.target.value })} className="input-editorial" />
+                          <label className="text-xs text-[#486357] font-semibold mb-1 flex items-center justify-between">
+                            <span>Logo Link (Google Drive / URL)</span>
+                            {isGoogleDriveUrl(school.logo_url) && (
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive Ready</span>
+                            )}
+                          </label>
+                          <div className="flex gap-2 items-center">
+                            <input
+                              type="text"
+                              placeholder="Paste Google Drive share link..."
+                              value={school.logo_url || ''}
+                              onChange={(e) => setSchool({ ...school, logo_url: e.target.value })}
+                              className="input-editorial flex-1"
+                            />
+                            {school.logo_url && (
+                              <img
+                                src={normalizeImageUrl(school.logo_url, 400)}
+                                referrerPolicy="no-referrer"
+                                onError={handleImgError(school.logo_url, false)}
+                                alt="Logo preview"
+                                className="w-10 h-10 rounded-xl object-contain bg-white p-1 border border-[#16382B]/15 shrink-0"
+                              />
+                            )}
+                          </div>
                         </div>
                         <div>
-                          <label className="text-xs text-[#486357] font-semibold block mb-1">Cover Banner URL</label>
-                          <input type="url" value={school.cover_url || ''} onChange={(e) => setSchool({ ...school, cover_url: e.target.value })} className="input-editorial" />
+                          <label className="text-xs text-[#486357] font-semibold mb-1 flex items-center justify-between">
+                            <span>Cover Banner Link (Google Drive / URL)</span>
+                            {isGoogleDriveUrl(school.cover_url) && (
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive Ready</span>
+                            )}
+                          </label>
+                          <div className="flex gap-2 items-center">
+                            <input
+                              type="text"
+                              placeholder="Paste Google Drive share link..."
+                              value={school.cover_url || ''}
+                              onChange={(e) => setSchool({ ...school, cover_url: e.target.value })}
+                              className="input-editorial flex-1"
+                            />
+                            {school.cover_url && (
+                              <img
+                                src={normalizeImageUrl(school.cover_url, 600)}
+                                referrerPolicy="no-referrer"
+                                onError={handleImgError(school.cover_url, false)}
+                                alt="Banner preview"
+                                className="w-14 h-10 rounded-xl object-cover border border-[#16382B]/15 shrink-0 bg-[#EFE6D5]"
+                              />
+                            )}
+                          </div>
                         </div>
                         <div>
                           <label className="text-xs text-[#486357] font-semibold block mb-1">Govt. Registration No</label>
@@ -3056,14 +3168,14 @@ export default function Dashboard() {
                   </div>
                 ) : (
                   <div className="editorial-panel rounded-3xl overflow-hidden">
-                    <div
-                      className="h-44 w-full bg-[#16382B] relative"
-                      style={{
-                        backgroundImage: `url(${school.cover_url || 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?q=80&w=2070&auto=format&fit=crop'})`,
-                        backgroundSize: 'cover',
-                        backgroundPosition: 'center',
-                      }}
-                    >
+                    <div className="h-44 w-full bg-[#16382B] relative overflow-hidden">
+                      <img
+                        src={normalizeImageUrl(school.cover_url, 1600) || 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?q=80&w=2070&auto=format&fit=crop'}
+                        referrerPolicy="no-referrer"
+                        onError={handleImgError(school.cover_url, false)}
+                        alt="School Cover"
+                        className="w-full h-full object-cover"
+                      />
                       <div className="absolute inset-0 bg-gradient-to-t from-[#16382B]/85 via-[#16382B]/35 to-transparent" />
                       <span className="absolute top-4 right-4 bg-[#FF3EA5] text-white px-3.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-pink-pop">
                         <BadgeCheck size={13} /> Verified Campus
@@ -3072,7 +3184,7 @@ export default function Dashboard() {
 
                     <div className="px-6 sm:px-8 pb-6 -mt-14 relative flex flex-col sm:flex-row gap-5 items-center sm:items-end border-b border-[#16382B]/10">
                       <div className="w-28 h-28 rounded-3xl border-4 border-[#FFFDF8] bg-[#16382B] shadow-editorial-lg flex items-center justify-center overflow-hidden shrink-0">
-                        {school.logo_url ? <img src={school.logo_url} alt="Logo" className="w-full h-full object-contain bg-white p-1" /> : <School className="text-[#F6EFE2]" size={44} />}
+                        {school.logo_url ? <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-full h-full object-contain bg-white p-1" /> : <School className="text-[#F6EFE2]" size={44} />}
                       </div>
                       <div className="text-center sm:text-left pb-1">
                         <h2 className="text-2xl font-serif font-extrabold text-[#16382B]">{school.school_name || 'School Name Not Set'}</h2>

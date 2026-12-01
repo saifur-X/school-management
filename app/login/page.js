@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
+import { normalizeImageUrl, handleImgError } from '../../lib/imageUrl';
 import { useRouter } from 'next/navigation';
 import {
   School, User, Lock, Phone, Mail, Loader2, ShieldCheck,
@@ -15,6 +16,7 @@ export default function Login() {
 
   const [loginType, setLoginType] = useState('admin');
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingText, setLoadingText] = useState('Logging in...');
   const [errorMsg, setErrorMsg] = useState('');
   const [showPass, setShowPass] = useState(false);
 
@@ -32,7 +34,40 @@ export default function Login() {
 
   useEffect(() => {
     let isMounted = true;
-    const init = async () => {
+
+    // Preload Dashboard bundle immediately so post-login redirect is instant
+    router.prefetch('/');
+
+    // Instant local session check (0ms redirect if already logged in as Teacher/Student)
+    if (typeof window !== 'undefined') {
+      const localTeacher = localStorage.getItem('teacher_session');
+      const localStudent = localStorage.getItem('student_session');
+      if (localTeacher || localStudent) {
+        router.replace('/');
+        return;
+      }
+
+      // Instant school branding from local cache while refreshing in background
+      try {
+        const cachedBrand = localStorage.getItem('school_brand_cache');
+        if (cachedBrand) {
+          setSchoolBrand(JSON.parse(cachedBrand));
+          setSchoolLoaded(true);
+        }
+      } catch (_) {}
+    }
+
+    // Run session check & school brand refresh in parallel (non-blocking)
+    const checkAdminSession = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session && isMounted) {
+          router.replace('/');
+        }
+      } catch (_) {}
+    };
+
+    const loadBrand = async () => {
       try {
         const { data } = await supabase
           .from('school_settings')
@@ -40,28 +75,22 @@ export default function Login() {
           .eq('id', 1)
           .maybeSingle();
         if (isMounted) {
-          if (data) setSchoolBrand(data);
+          if (data) {
+            setSchoolBrand(data);
+            try {
+              localStorage.setItem('school_brand_cache', JSON.stringify(data));
+            } catch (_) {}
+          }
           setSchoolLoaded(true);
         }
       } catch (_) {
         if (isMounted) setSchoolLoaded(true);
       }
-
-      try {
-        const timeoutPromise = new Promise((resolve) => setTimeout(() => resolve(null), 900));
-        const res = await Promise.race([supabase.auth.getSession(), timeoutPromise]);
-        const session = res?.data?.session;
-        const localTeacher = typeof window !== 'undefined' ? localStorage.getItem('teacher_session') : null;
-        const localStudent = typeof window !== 'undefined' ? localStorage.getItem('student_session') : null;
-
-        if ((session || localTeacher || localStudent) && isMounted) {
-          router.replace('/');
-        }
-      } catch (err) {
-        console.error('Session check error:', err);
-      }
     };
-    init();
+
+    checkAdminSession();
+    loadBrand();
+
     return () => {
       isMounted = false;
     };
@@ -69,7 +98,9 @@ export default function Login() {
 
   const handleTeacherLogin = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setIsLoading(true);
+    setLoadingText('Verifying...');
     setErrorMsg('');
     try {
       const { data, error } = await supabase
@@ -91,17 +122,22 @@ export default function Login() {
         return;
       }
 
+      localStorage.removeItem('student_session');
       localStorage.setItem('teacher_session', JSON.stringify(data));
+      setLoadingText('Opening Portal...');
       router.replace('/');
+      return;
     } catch (_) {
       setErrorMsg('লগইন প্রক্রিয়ায় সমস্যা হয়েছে। পুনরায় চেষ্টা করুন।');
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const handleAdminLogin = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setIsLoading(true);
+    setLoadingText('Signing in...');
     setErrorMsg('');
     try {
       const { error } = await supabase.auth.signInWithPassword({
@@ -113,16 +149,22 @@ export default function Login() {
         setIsLoading(false);
         return;
       }
+      localStorage.removeItem('teacher_session');
+      localStorage.removeItem('student_session');
+      setLoadingText('Opening Dashboard...');
       router.replace('/');
+      return;
     } catch (_) {
       setErrorMsg('লগইন সম্পন্ন করা সম্ভব হয়নি।');
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const handleStudentLogin = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setIsLoading(true);
+    setLoadingText('Verifying...');
     setErrorMsg('');
     try {
       const { data, error } = await supabase
@@ -144,12 +186,15 @@ export default function Login() {
         return;
       }
 
+      localStorage.removeItem('teacher_session');
       localStorage.setItem('student_session', JSON.stringify(data));
+      setLoadingText('Opening Portal...');
       router.replace('/');
+      return;
     } catch (_) {
       setErrorMsg('লগইন ব্যর্থ হয়েছে। তথ্য যাচাই করুন।');
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   const renderFormContent = () => (
@@ -237,7 +282,7 @@ export default function Login() {
             </div>
           </div>
           <button type="submit" disabled={isLoading} className="btn-pink w-full py-3 text-sm flex justify-center items-center gap-2 mt-1">
-            {isLoading ? <Loader2 className="animate-spin" size={17} /> : <><span>Admin Login</span><ArrowRight size={15} /></>}
+            {isLoading ? <><Loader2 className="animate-spin" size={16} /><span>{loadingText}</span></> : <><span>Admin Login</span><ArrowRight size={15} /></>}
           </button>
         </form>
       )}
@@ -282,7 +327,7 @@ export default function Login() {
             </div>
           </div>
           <button type="submit" disabled={isLoading} className="btn-pink w-full py-3 text-sm flex justify-center items-center gap-2 mt-1">
-            {isLoading ? <Loader2 className="animate-spin" size={17} /> : <><span>Teacher Login</span><ArrowRight size={15} /></>}
+            {isLoading ? <><Loader2 className="animate-spin" size={16} /><span>{loadingText}</span></> : <><span>Teacher Login</span><ArrowRight size={15} /></>}
           </button>
         </form>
       )}
@@ -318,7 +363,7 @@ export default function Login() {
             </div>
           </div>
           <button type="submit" disabled={isLoading} className="btn-pink w-full py-3 text-sm flex justify-center items-center gap-2 mt-1">
-            {isLoading ? <Loader2 className="animate-spin" size={17} /> : <><span>Student Login</span><ArrowRight size={15} /></>}
+            {isLoading ? <><Loader2 className="animate-spin" size={16} /><span>{loadingText}</span></> : <><span>Student Login</span><ArrowRight size={15} /></>}
           </button>
         </form>
       )}
@@ -343,7 +388,7 @@ export default function Login() {
           {/* Sleek Compact Forest Green School Header (No giant text bloat!) */}
           <div className="bg-[#16382B] text-[#F6EFE2] px-5 py-4 flex items-center gap-3.5 border-b-2 border-[#FF3EA5]">
             {schoolBrand.logo_url ? (
-              <img src={schoolBrand.logo_url} alt="School Logo" className="w-11 h-11 rounded-2xl bg-[#FFFDF8] p-1 object-contain shrink-0" />
+              <img src={normalizeImageUrl(schoolBrand.logo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(schoolBrand.logo_url, false)} alt="School Logo" className="w-11 h-11 rounded-2xl bg-[#FFFDF8] p-1 object-contain shrink-0" />
             ) : (
               <div className="w-11 h-11 rounded-2xl bg-[#F6EFE2] text-[#16382B] flex items-center justify-center shrink-0">
                 <School size={22} />
@@ -381,7 +426,7 @@ export default function Login() {
 
               <div className="relative z-10 space-y-5">
                 {schoolBrand.logo_url ? (
-                  <img src={schoolBrand.logo_url} alt="School Logo" className="w-14 h-14 rounded-2xl bg-[#FFFDF8] p-1.5 object-contain shadow-md" />
+                  <img src={normalizeImageUrl(schoolBrand.logo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(schoolBrand.logo_url, false)} alt="School Logo" className="w-14 h-14 rounded-2xl bg-[#FFFDF8] p-1.5 object-contain shadow-md" />
                 ) : (
                   <div className="w-14 h-14 rounded-2xl bg-[#F6EFE2] text-[#16382B] flex items-center justify-center shadow-md">
                     <School size={28} />

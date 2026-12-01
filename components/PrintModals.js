@@ -5,6 +5,7 @@ import {
   X, Printer, School, Save, Loader2, FileOutput, Lock, ShieldCheck, CheckCircle,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { normalizeImageUrl, getPhotoSrc, handleImgError } from '../lib/imageUrl';
 
 export default function PrintModals({
   school,
@@ -88,7 +89,7 @@ export default function PrintModals({
             <div className="flex items-center justify-between border-b-2 border-[#16382B] pb-4 mb-6">
               <div className="flex items-center gap-4">
                 {school.logo_url ? (
-                  <img src={school.logo_url} alt="Logo" className="w-14 h-14 object-contain" />
+                  <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-14 h-14 object-contain" />
                 ) : (
                   <div className="w-14 h-14 rounded-2xl bg-[#16382B] text-[#F6EFE2] flex items-center justify-center">
                     <School size={28} />
@@ -302,7 +303,7 @@ export default function PrintModals({
 
           <div className="bg-white text-slate-900 max-w-3xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-10 border-4 border-double border-[#16382B]">
             <div className="text-center border-b-2 border-[#16382B] pb-5 mb-6 relative">
-              {school.logo_url && <img src={school.logo_url} alt="Logo" className="w-16 h-16 object-contain absolute left-0 top-0" />}
+              {school.logo_url && <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-16 h-16 object-contain absolute left-0 top-0" />}
               <h1 className="text-2xl font-serif font-extrabold uppercase tracking-wider text-[#16382B]">{school.school_name || 'SCHOOL NAME'}</h1>
               <p className="text-xs text-slate-600 mt-1">{school.address}</p>
               <p className="text-xs text-slate-600">
@@ -366,7 +367,7 @@ export default function PrintModals({
           <div className="bg-white text-slate-900 max-w-3xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-10 border border-slate-300 print:border-0">
             <div className="flex items-center gap-5 border-b-2 border-[#16382B] pb-5 mb-6">
               {school.logo_url ? (
-                <img src={school.logo_url} alt="Logo" className="w-16 h-16 object-contain" />
+                <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-16 h-16 object-contain" />
               ) : (
                 <div className="w-16 h-16 rounded-2xl bg-[#16382B] text-[#F6EFE2] flex items-center justify-center shrink-0">
                   <School size={30} />
@@ -426,7 +427,7 @@ export default function PrintModals({
             <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2.5 pb-2 text-center border-b-2 border-[#FF3EA5]">
               <div className="flex items-center justify-between gap-1 px-1">
                 {school.logo_url ? (
-                  <img src={school.logo_url} className="w-6 h-6 rounded-full border border-[#16382B]/20 bg-white object-contain" alt="Logo" />
+                  <img src={normalizeImageUrl(school.logo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} className="w-6 h-6 rounded-full border border-[#16382B]/20 bg-white object-contain" alt="Logo" />
                 ) : (
                   <School size={16} className="text-[#16382B]" />
                 )}
@@ -449,7 +450,9 @@ export default function PrintModals({
             <div className="flex justify-center mt-2.5">
               <div className="p-[2.5px] bg-[#FF3EA5] rounded-full shadow-md">
                 <img
-                  src={selectedIdStudent.photo_url || 'https://via.placeholder.com/150'}
+                  src={getPhotoSrc(selectedIdStudent.photo_url, 500)}
+                  referrerPolicy="no-referrer"
+                  onError={handleImgError(selectedIdStudent.photo_url)}
                   className="w-14 h-14 rounded-full object-cover bg-[#0E241B]"
                   alt="Student"
                 />
