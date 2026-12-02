@@ -28,10 +28,27 @@ export const metadata = {
   description: 'Editorial modern school ERP, attendance, fees, and academic portal',
 };
 
+const themeInitScript = `
+(function() {
+  try {
+    var saved = localStorage.getItem('ui_theme');
+    var isDark = saved === 'dark' || (saved !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.classList.toggle('dark', !!isDark);
+  } catch (e) {}
+})();
+`;
+
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${jakarta.variable} ${fraunces.variable} ${bengali.variable}`}>
-      <body className="bg-[#F6EFE2] text-[#16382B] min-h-screen font-sans antialiased selection:bg-[#FF3EA5]/20 selection:text-[#16382B]">
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${jakarta.variable} ${fraunces.variable} ${bengali.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
+      <body className="bg-[#F6EFE2] text-[#16382B] min-h-screen font-sans antialiased selection:bg-[#FF3EA5]/20 selection:text-[#16382B] transition-colors duration-200">
         {children}
       </body>
     </html>

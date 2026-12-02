@@ -18,6 +18,7 @@ import LiveClock from '../components/LiveClock';
 import DashboardCharts from '../components/DashboardCharts';
 import PrintModals from '../components/PrintModals';
 import ViewModeToggle, { useViewMode } from '../components/ViewModeToggle';
+import ThemeToggle from '../components/ThemeToggle';
 import StaffPermissionsModal from '../components/StaffPermissionsModal';
 import SystemResetModal from '../components/SystemResetModal';
 import {
@@ -1273,8 +1274,9 @@ export default function Dashboard() {
 
         <div className={`app-shell min-h-screen cream-canvas text-[#16382B] ${viewMode === 'mobile' && !screenIsMobile ? 'max-w-[440px] mx-auto border-x border-[#16382B]/15 shadow-editorial-lg' : ''} ${isMobileView ? 'p-3.5 pb-10' : 'p-6 md:p-8'}`}>
           <div className={`${isMobileView ? 'space-y-4' : 'max-w-6xl mx-auto space-y-6'} animate-fade-in`}>
-            {/* Top View Switcher */}
-            <div className="flex justify-end">
+            {/* Top Theme & View Switchers */}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <ThemeToggle compact={isMobileView} />
               <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact={isMobileView} />
             </div>
 
@@ -2074,7 +2076,10 @@ export default function Dashboard() {
             {isMobileView ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <LiveClock />
-                <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact />
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <ThemeToggle compact />
+                  <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact />
+                </div>
               </div>
             ) : (
               <div className="editorial-panel rounded-3xl px-6 py-4 flex justify-between items-center gap-4">
@@ -2088,8 +2093,9 @@ export default function Dashboard() {
                     {school.email && <span className="flex items-center gap-1"><Mail size={12} className="text-[#FF3EA5]" /> {school.email}</span>}
                   </div>
                 </div>
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 shrink-0">
                   <LiveClock />
+                  <ThemeToggle />
                   <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} />
                 </div>
               </div>
@@ -3328,7 +3334,7 @@ export default function Dashboard() {
                   {selectedIdStudent && (
                     <div className="pt-6 border-t border-[#16382B]/15 flex flex-col md:flex-row gap-8 items-center md:items-start">
                       {/* Editorial Forest Green + Cream + Hot Pink CR80 Preview */}
-                      <div className="w-[204px] h-[323px] bg-[#16382B] overflow-hidden relative flex flex-col text-[#F6EFE2] rounded-2xl border-2 border-[#16382B] shadow-editorial-lg shrink-0">
+                      <div className="keep-light w-[204px] h-[323px] bg-[#16382B] overflow-hidden relative flex flex-col text-[#F6EFE2] rounded-2xl border-2 border-[#16382B] shadow-editorial-lg shrink-0">
                         <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#FF3EA5] relative flex flex-col items-center">
                           <img
                             src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(portalUrl)}`}

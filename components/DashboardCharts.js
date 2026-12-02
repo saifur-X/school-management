@@ -11,11 +11,16 @@ import {
   Cell,
 } from 'recharts';
 import { BarChart3, TrendingUp } from 'lucide-react';
+import { useTheme } from './ThemeToggle';
 
-// Editorial Forest Green + Hot Pink Accent Palette
-const BAR_COLORS = [
+// Editorial Forest Green + Hot Pink Accent Palette (Light & Dark variants)
+const LIGHT_BAR_COLORS = [
   '#16382B', '#23523F', '#FF3EA5', '#2D6A52',
   '#16382B', '#3E7B62', '#FF63B6', '#1F4A39',
+];
+const DARK_BAR_COLORS = [
+  '#34D399', '#10B981', '#FF3EA5', '#2DD4BF',
+  '#6EE7B7', '#059669', '#FF63B6', '#34D399',
 ];
 
 export default function DashboardCharts({
@@ -24,6 +29,8 @@ export default function DashboardCharts({
   totalPending = 0,
   isTeacher = false,
 }) {
+  const { isDark } = useTheme();
+  const barColors = isDark ? DARK_BAR_COLORS : LIGHT_BAR_COLORS;
   const totalFeePool = totalCollected + totalPending;
   const collectionPct = totalFeePool > 0 ? Math.round((totalCollected / totalFeePool) * 100) : 100;
 
@@ -48,21 +55,21 @@ export default function DashboardCharts({
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={classData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(22, 56, 43, 0.1)" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "rgba(246, 239, 226, 0.1)" : "rgba(22, 56, 43, 0.1)"} vertical={false} />
                 <XAxis
                   dataKey="name"
-                  tick={{ fill: '#486357', fontSize: 11, fontWeight: 600 }}
-                  axisLine={{ stroke: 'rgba(22, 56, 43, 0.15)' }}
+                  tick={{ fill: isDark ? '#A8C0B5' : '#486357', fontSize: 11, fontWeight: 600 }}
+                  axisLine={{ stroke: isDark ? 'rgba(246, 239, 226, 0.15)' : 'rgba(22, 56, 43, 0.15)' }}
                   tickLine={false}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fill: '#486357', fontSize: 11, fontWeight: 600 }}
+                  tick={{ fill: isDark ? '#A8C0B5' : '#486357', fontSize: 11, fontWeight: 600 }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(22, 56, 43, 0.05)' }}
+                  cursor={{ fill: isDark ? 'rgba(246, 239, 226, 0.06)' : 'rgba(22, 56, 43, 0.05)' }}
                   contentStyle={{
                     backgroundColor: '#16382B',
                     border: '1px solid rgba(255, 62, 165, 0.45)',
@@ -84,7 +91,7 @@ export default function DashboardCharts({
                 />
                 <Bar dataKey="count" name="Students" radius={[10, 10, 0, 0]} maxBarSize={42}>
                   {classData.map((_, idx) => (
-                    <Cell key={idx} fill={BAR_COLORS[idx % BAR_COLORS.length]} />
+                    <Cell key={idx} fill={barColors[idx % barColors.length]} />
                   ))}
                 </Bar>
               </BarChart>

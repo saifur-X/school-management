@@ -85,7 +85,7 @@ export default function PrintModals({
             </button>
           </div>
 
-          <div className="bg-white text-slate-900 max-w-2xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-8 border border-[#16382B]/20 print:border-2 print:border-slate-900">
+          <div className="keep-light bg-white text-slate-900 max-w-2xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-8 border border-[#16382B]/20 print:border-2 print:border-slate-900">
             <div className="flex items-center justify-between border-b-2 border-[#16382B] pb-4 mb-6">
               <div className="flex items-center gap-4">
                 {school.logo_url ? (
@@ -301,7 +301,7 @@ export default function PrintModals({
             </button>
           </div>
 
-          <div className="bg-white text-slate-900 max-w-3xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-10 border-4 border-double border-[#16382B]">
+          <div className="keep-light bg-white text-slate-900 max-w-3xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-10 border-4 border-double border-[#16382B]">
             <div className="text-center border-b-2 border-[#16382B] pb-5 mb-6 relative">
               {school.logo_url && <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-16 h-16 object-contain absolute left-0 top-0" />}
               <h1 className="text-2xl font-serif font-extrabold uppercase tracking-wider text-[#16382B]">{school.school_name || 'SCHOOL NAME'}</h1>
@@ -364,7 +364,7 @@ export default function PrintModals({
             </button>
           </div>
 
-          <div className="bg-white text-slate-900 max-w-3xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-10 border border-slate-300 print:border-0">
+          <div className="keep-light bg-white text-slate-900 max-w-3xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-10 border border-slate-300 print:border-0">
             <div className="flex items-center gap-5 border-b-2 border-[#16382B] pb-5 mb-6">
               {school.logo_url ? (
                 <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-16 h-16 object-contain" />
@@ -424,7 +424,7 @@ export default function PrintModals({
             </button>
           </div>
 
-          <div className="pvc-card-print w-[204px] h-[323px] bg-[#16382B] overflow-hidden relative flex flex-col text-[#F6EFE2] rounded-2xl border-2 border-[#F6EFE2]/30 shadow-2xl">
+          <div className="keep-light pvc-card-print w-[204px] h-[323px] bg-[#16382B] overflow-hidden relative flex flex-col text-[#F6EFE2] rounded-2xl border-2 border-[#F6EFE2]/30 shadow-2xl">
             {/* Header: Centered Logo ABOVE Full School Name (no truncation) + compact top-right QR */}
             <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#FF3EA5] relative flex flex-col items-center">
               <img

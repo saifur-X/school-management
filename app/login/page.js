@@ -9,6 +9,7 @@ import {
   GraduationCap, Briefcase, AlertCircle, Calendar, ArrowRight, Eye, EyeOff, MapPin, PhoneCall,
 } from 'lucide-react';
 import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
+import ThemeToggle from '../../components/ThemeToggle';
 
 export default function Login() {
   const router = useRouter();
@@ -377,8 +378,9 @@ export default function Login() {
 
   return (
     <div className="min-h-[100dvh] cream-canvas flex flex-col items-center justify-center p-4 font-sans text-[#16382B]">
-      {/* Compact View Mode Switcher */}
-      <div className={`w-full ${isMobileView ? 'max-w-[400px]' : 'max-w-3xl'} flex justify-end mb-3`}>
+      {/* Compact Theme & View Mode Switchers */}
+      <div className={`w-full ${isMobileView ? 'max-w-[400px]' : 'max-w-3xl'} flex flex-wrap items-center justify-end gap-2 mb-3`}>
+        <ThemeToggle compact />
         <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact />
       </div>
 

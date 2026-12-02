@@ -117,6 +117,254 @@
   animation: pulseSoft 2s ease-in-out infinite;
 }
 
+
+/* =========================================================
+   DARK MODE THEME (Midnight Forest + Crisp Off-White + Pink)
+   Automatically applied from System Theme or Manual Toggle.
+   Excludes .keep-light printable documents & PVC ID cards.
+   ========================================================= */
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0B1210 !important;
+  color: #F2F7F4 !important;
+}
+
+html.dark .cream-canvas {
+  background-color: #0B1210 !important;
+  background-image:
+    radial-gradient(at 100% 0%, rgba(255, 62, 165, 0.12) 0px, transparent 42%),
+    radial-gradient(at 0% 100%, rgba(31, 90, 67, 0.22) 0px, transparent 48%) !important;
+}
+
+html.dark ::-webkit-scrollbar-track {
+  background: #101A17;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(242, 247, 244, 0.22);
+}
+
+/* Primary Editorial Surfaces */
+html.dark .editorial-panel:not(.keep-light),
+html.dark .editorial-card:not(.keep-light) {
+  background-color: #131E1A !important;
+  border-color: rgba(246, 239, 226, 0.12) !important;
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.65) !important;
+}
+
+html.dark .editorial-card-hover:hover {
+  border-color: rgba(255, 62, 165, 0.35) !important;
+}
+
+html.dark .forest-panel {
+  background-color: #0F2B21 !important;
+  border-color: rgba(255, 62, 165, 0.26) !important;
+}
+
+/* Inputs & Selects */
+html.dark .input-editorial {
+  background-color: #192822 !important;
+  border-color: rgba(246, 239, 226, 0.18) !important;
+  color: #F2F7F4 !important;
+}
+html.dark .input-editorial::placeholder {
+  color: #829E92 !important;
+}
+html.dark .input-editorial:focus {
+  background-color: #1E312A !important;
+  border-color: #FF3EA5 !important;
+}
+html.dark select option {
+  background-color: #131E1A;
+  color: #F2F7F4;
+}
+
+/* Buttons */
+html.dark .btn-forest {
+  background-color: #1F5440 !important;
+  color: #F6EFE2 !important;
+  border: 1px solid rgba(246, 239, 226, 0.16);
+}
+html.dark .btn-forest:hover {
+  background-color: #27684F !important;
+}
+
+html.dark .btn-outline-forest {
+  background-color: #182722 !important;
+  border-color: rgba(246, 239, 226, 0.32) !important;
+  color: #F2F7F4 !important;
+}
+html.dark .btn-outline-forest:hover {
+  background-color: #223730 !important;
+  border-color: #FF3EA5 !important;
+}
+
+html.dark .btn-soft {
+  background-color: #1B2C26 !important;
+  border-color: rgba(246, 239, 226, 0.14) !important;
+  color: #E7F0EC !important;
+}
+html.dark .btn-soft:hover {
+  background-color: #243A32 !important;
+}
+
+/* Dark Sidebar & Bottom Navigation */
+html.dark aside.bg-\[\#16382B\],
+html.dark nav.bg-\[\#16382B\] {
+  background-color: #0D1915 !important;
+  border-color: rgba(246, 239, 226, 0.1) !important;
+}
+
+/* Surface Backgrounds (Scoped away from .keep-light print sheets) */
+html.dark .bg-\[\#FFFDF8\]:not(.keep-light):not(.keep-light *),
+html.dark .bg-\[\#FFFDF8\]\/95:not(.keep-light):not(.keep-light *) {
+  background-color: #131E1A !important;
+}
+
+html.dark .bg-\[\#FAF5EA\]:not(.keep-light):not(.keep-light *),
+html.dark .bg-\[\#FAF5EA\]\/70:not(.keep-light):not(.keep-light *),
+html.dark .hover\:bg-\[\#FAF5EA\]:hover:not(.keep-light):not(.keep-light *) {
+  background-color: #192822 !important;
+}
+
+html.dark .bg-\[\#EFE6D5\]:not(.keep-light):not(.keep-light *),
+html.dark .bg-\[\#EFE6D5\]\/80:not(.keep-light):not(.keep-light *),
+html.dark .bg-\[\#EFE6D5\]\/70:not(.keep-light):not(.keep-light *),
+html.dark .bg-\[\#EFE6D5\]\/50:not(.keep-light):not(.keep-light *),
+html.dark .hover\:bg-\[\#EFE6D5\]:hover:not(.keep-light):not(.keep-light *),
+html.dark .hover\:bg-\[\#E3D5BD\]:hover:not(.keep-light):not(.keep-light *) {
+  background-color: #1F312B !important;
+}
+
+html.dark .bg-\[\#E3D5BD\]\/60:not(.keep-light):not(.keep-light *) {
+  background-color: #263B34 !important;
+}
+
+/* Active dark-green chips inside dark panels get brighter emerald pop */
+html.dark .editorial-panel .bg-\[\#16382B\]:not(.keep-light):not(.keep-light *),
+html.dark .editorial-card .bg-\[\#16382B\]:not(.keep-light):not(.keep-light *),
+html.dark .theme-toggle-track .bg-\[\#16382B\],
+html.dark [role="group"] .bg-\[\#16382B\] {
+  background-color: #1F5943 !important;
+  color: #FFFDF8 !important;
+}
+
+/* Typography Overrides (Scoped away from .keep-light) */
+html.dark .text-\[\#16382B\]:not(.keep-light):not(.keep-light *),
+html.dark .hover\:text-\[\#16382B\]:hover:not(.keep-light):not(.keep-light *) {
+  color: #F2F7F4 !important;
+}
+
+html.dark .text-\[\#486357\]:not(.keep-light):not(.keep-light *) {
+  color: #A8C0B5 !important;
+}
+
+html.dark .text-\[\#647F73\]:not(.keep-light):not(.keep-light *) {
+  color: #829E92 !important;
+}
+
+html.dark .text-\[\#C81B78\]:not(.keep-light):not(.keep-light *),
+html.dark .text-\[\#B8166D\]:not(.keep-light):not(.keep-light *) {
+  color: #FF7AC2 !important;
+}
+
+/* Preserve dark text on light butter-cream active pills (Sidebar, Bottom Nav, Logo Badges) */
+html.dark .bg-\[\#F6EFE2\].text-\[\#16382B\],
+html.dark .bg-\[\#F6EFE2\] .text-\[\#16382B\] {
+  color: #16382B !important;
+}
+
+/* Logo thumbnails stay crisp white so transparent dark logos remain visible */
+html.dark img.bg-\[\#FFFDF8\],
+html.dark img.bg-white {
+  background-color: #FFFFFF !important;
+}
+
+/* Borders & Dividers */
+html.dark .border-\[\#16382B\]\/10:not(.keep-light):not(.keep-light *),
+html.dark .border-\[\#16382B\]\/15:not(.keep-light):not(.keep-light *),
+html.dark .border-\[\#16382B\]\/20:not(.keep-light):not(.keep-light *),
+html.dark .border-\[\#16382B\]\/25:not(.keep-light):not(.keep-light *) {
+  border-color: rgba(246, 239, 226, 0.14) !important;
+}
+
+html.dark .border-\[\#16382B\]:not(.keep-light):not(.keep-light *) {
+  border-color: rgba(246, 239, 226, 0.32) !important;
+}
+
+html.dark .divide-\[\#16382B\]\/10:not(.keep-light):not(.keep-light *) > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(246, 239, 226, 0.1) !important;
+}
+
+/* Tinted Semantic Badges & Status Cards in Dark Mode */
+html.dark .bg-\[\#FFE4F2\]:not(.keep-light):not(.keep-light *) {
+  background-color: rgba(255, 62, 165, 0.16) !important;
+}
+
+html.dark .bg-emerald-50:not(.keep-light):not(.keep-light *),
+html.dark .bg-emerald-100:not(.keep-light):not(.keep-light *),
+html.dark .bg-\[\#DCFCE7\]:not(.keep-light):not(.keep-light *) {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+}
+html.dark .bg-emerald-200\/70:not(.keep-light):not(.keep-light *) {
+  background-color: rgba(16, 185, 129, 0.25) !important;
+}
+html.dark .border-emerald-300:not(.keep-light):not(.keep-light *) {
+  border-color: rgba(52, 211, 153, 0.35) !important;
+}
+html.dark .text-emerald-700:not(.keep-light):not(.keep-light *),
+html.dark .text-emerald-800:not(.keep-light):not(.keep-light *) {
+  color: #6EE7B7 !important;
+}
+
+html.dark .bg-rose-50:not(.keep-light):not(.keep-light *),
+html.dark .bg-rose-50\/70:not(.keep-light):not(.keep-light *),
+html.dark .bg-rose-50\/80:not(.keep-light):not(.keep-light *),
+html.dark .bg-rose-100:not(.keep-light):not(.keep-light *) {
+  background-color: rgba(244, 63, 94, 0.16) !important;
+}
+html.dark .hover\:bg-rose-200:hover:not(.keep-light):not(.keep-light *) {
+  background-color: rgba(244, 63, 94, 0.28) !important;
+}
+html.dark .border-rose-200:not(.keep-light):not(.keep-light *),
+html.dark .border-rose-300:not(.keep-light):not(.keep-light *) {
+  border-color: rgba(251, 113, 133, 0.35) !important;
+}
+html.dark .text-rose-700:not(.keep-light):not(.keep-light *),
+html.dark .text-rose-800:not(.keep-light):not(.keep-light *),
+html.dark .text-rose-800\/80:not(.keep-light):not(.keep-light *),
+html.dark .text-rose-800\/85:not(.keep-light):not(.keep-light *),
+html.dark .text-rose-950:not(.keep-light):not(.keep-light *) {
+  color: #FDA4AF !important;
+}
+
+html.dark .bg-amber-50:not(.keep-light):not(.keep-light *) {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+html.dark .bg-amber-200\/70:not(.keep-light):not(.keep-light *) {
+  background-color: rgba(245, 158, 11, 0.25) !important;
+}
+html.dark .border-amber-300:not(.keep-light):not(.keep-light *) {
+  border-color: rgba(251, 191, 36, 0.35) !important;
+}
+html.dark .text-amber-700:not(.keep-light):not(.keep-light *),
+html.dark .text-amber-800:not(.keep-light):not(.keep-light *),
+html.dark .text-amber-900:not(.keep-light):not(.keep-light *),
+html.dark .text-amber-950:not(.keep-light):not(.keep-light *) {
+  color: #FCD34D !important;
+}
+
+html.dark .text-sky-700:not(.keep-light):not(.keep-light *) {
+  color: #7DD3FC !important;
+}
+
+/* Mark Entry oral/theory quick input focus in dark mode */
+html.dark input.focus\:bg-white:focus {
+  background-color: #21362E !important;
+}
+
 /* Clean Print Media Rules — strictly prevents fixed-overlay 2nd page duplication */
 @media print {
   * {
@@ -124,7 +372,10 @@
     print-color-adjust: exact !important;
   }
   html,
-  body {
+  html.dark,
+  body,
+  html.dark body {
+    color-scheme: light !important;
     min-height: 0 !important;
     height: auto !important;
     margin: 0 !important;

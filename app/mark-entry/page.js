@@ -7,6 +7,7 @@ import { hasStaffPermission } from '../../lib/permissions';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
+import ThemeToggle from '../../components/ThemeToggle';
 import {
   ArrowLeft, Printer, X, Save, CheckCircle2, AlertCircle, Loader2, Award, FileSpreadsheet, ShieldAlert,
 } from 'lucide-react';
@@ -314,7 +315,7 @@ export default function MarkEntryPage() {
             const summary = computeStudentSummary(st.id);
 
             return (
-              <div key={st.id} className="print-wrapper bg-white mb-8 print:mb-0">
+              <div key={st.id} className="keep-light print-wrapper bg-white mb-8 print:mb-0">
                 <div className="print-card bg-white border-4 border-[#16382B] p-6 rounded-xl shadow-xl flex flex-col justify-between max-w-5xl w-full">
                   <div>
                     <div className="flex flex-col items-center text-center border-b-2 border-[#16382B] pb-2.5 mb-3">
@@ -439,6 +440,7 @@ export default function MarkEntryPage() {
                 <CheckCircle2 size={14} className="text-emerald-700" /> {saveStatus}
               </div>
             )}
+            <ThemeToggle compact={isMobileView} />
             <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact={isMobileView} />
           </div>
         </div>
