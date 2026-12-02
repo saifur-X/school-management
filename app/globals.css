@@ -214,7 +214,26 @@ html.dark .btn-soft:hover {
 html.dark aside.bg-\[\#16382B\],
 html.dark nav.bg-\[\#16382B\] {
   background-color: #0D1915 !important;
-  border-color: rgba(246, 239, 226, 0.1) !important;
+  border-color: rgba(246, 239, 226, 0.12) !important;
+}
+
+/* Crisp, high-contrast active pill in Dark Sidebar & Mobile Bottom Nav */
+html.dark aside button.bg-\[\#F6EFE2\],
+html.dark nav button.bg-\[\#F6EFE2\] {
+  background-color: #1C3D30 !important;
+  color: #FFFFFF !important;
+  border: 1px solid rgba(255, 62, 165, 0.45) !important;
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.55) !important;
+}
+
+/* Brighter inactive menu labels in Dark Sidebar & Mobile Bottom Nav */
+html.dark aside nav button:not(.bg-\[\#F6EFE2\]),
+html.dark nav.fixed button:not(.bg-\[\#F6EFE2\]) {
+  color: #D7E6DF !important;
+}
+html.dark aside nav button:not(.bg-\[\#F6EFE2\]):hover {
+  background-color: #162B23 !important;
+  color: #FFFFFF !important;
 }
 
 /* Surface Backgrounds (Scoped away from .keep-light print sheets) */
@@ -251,9 +270,9 @@ html.dark [role="group"] .bg-\[\#16382B\] {
   color: #FFFDF8 !important;
 }
 
-/* Typography Overrides (Scoped away from .keep-light) */
-html.dark .text-\[\#16382B\]:not(.keep-light):not(.keep-light *),
-html.dark .hover\:text-\[\#16382B\]:hover:not(.keep-light):not(.keep-light *) {
+/* Typography Overrides (Scoped away from .keep-light and cream icon badges) */
+html.dark .text-\[\#16382B\]:not(.keep-light):not(.keep-light *):not(div.bg-\[\#F6EFE2\]):not(div.bg-\[\#F6EFE2\] *),
+html.dark .hover\:text-\[\#16382B\]:hover:not(.keep-light):not(.keep-light *):not(div.bg-\[\#F6EFE2\]) {
   color: #F2F7F4 !important;
 }
 
@@ -270,9 +289,9 @@ html.dark .text-\[\#B8166D\]:not(.keep-light):not(.keep-light *) {
   color: #FF7AC2 !important;
 }
 
-/* Preserve dark text on light butter-cream active pills (Sidebar, Bottom Nav, Logo Badges) */
-html.dark .bg-\[\#F6EFE2\].text-\[\#16382B\],
-html.dark .bg-\[\#F6EFE2\] .text-\[\#16382B\] {
+/* Preserve dark forest ink on cream icon badges (Logo fallback, ERP $ icon) */
+html.dark div.bg-\[\#F6EFE2\].text-\[\#16382B\],
+html.dark div.bg-\[\#F6EFE2\] .text-\[\#16382B\] {
   color: #16382B !important;
 }
 
