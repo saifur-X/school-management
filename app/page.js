@@ -12,13 +12,14 @@ import {
   Calendar, Mail, Globe, Building, FileText, BadgeCheck, Loader2, CheckCircle,
   GraduationCap, FileOutput, File, CalendarCheck, Briefcase, UploadCloud, Download,
   Lock, Megaphone, Barcode, CheckCheck, MessageCircle, AlertTriangle, PieChart,
-  Sun, Coffee, BookMarked, ShieldAlert, Menu, Image as ImageIcon, Eye, EyeOff, Shield,
+  Sun, Coffee, BookMarked, ShieldAlert, Menu, Image as ImageIcon, Eye, EyeOff, Shield, RotateCcw,
 } from 'lucide-react';
 import LiveClock from '../components/LiveClock';
 import DashboardCharts from '../components/DashboardCharts';
 import PrintModals from '../components/PrintModals';
 import ViewModeToggle, { useViewMode } from '../components/ViewModeToggle';
 import StaffPermissionsModal from '../components/StaffPermissionsModal';
+import SystemResetModal from '../components/SystemResetModal';
 import {
   PERMISSION_MODULES,
   DEFAULT_TEACHER_PERMISSIONS,
@@ -53,6 +54,7 @@ export default function Dashboard() {
   const [schoolLoaded, setSchoolLoaded] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [isResetModalOpen, setIsResetModalOpen] = useState(false);
 
   const [students, setStudents] = useState([]);
   const [staffList, setStaffList] = useState([]);
@@ -701,6 +703,11 @@ export default function Dashboard() {
   const handleDeleteStudent = async (id, className) => {
     if (confirm('স্টুডেন্টের সকল তথ্য পার্মানেন্ট ডিলিট করতে চান?')) {
       setIsProcessing(true);
+      await Promise.all([
+        supabase.from('erp_transactions').delete().eq('student_id', id),
+        supabase.from('attendance').delete().eq('student_id', id),
+        supabase.from('marksheets').delete().eq('student_id', id),
+      ]);
       await supabase.from('students').delete().eq('id', id);
       const remaining = students.filter(
         (s) => isSameClass(s.student_class, className) && s.id !== id && isStudentActive(s)
@@ -1158,6 +1165,40 @@ export default function Dashboard() {
     return { label: 'Upcoming', bg: 'bg-[#FAF5EA]', text: 'text-[#486357]', border: 'border-[#16382B]/15', badgeBg: 'bg-[#EFE6D5]' };
   };
 
+  const handleSystemResetComplete = async (clearedFlags) => {
+    if (clearedFlags?.students || clearedFlags?.erp_transactions) {
+      setErpStudent(null);
+      setErpSelectedClass('');
+      setErpTransactions([]);
+      setSelectedIdStudent(null);
+      setIdSelectedClass('');
+      setShowOnlyPendingList(false);
+    }
+    if (clearedFlags?.attendance) {
+      setAttendanceRecords({});
+      setMonthlyAttendanceData([]);
+      setDayType('Class Day');
+    }
+    if (clearedFlags?.school_settings) {
+      setSchool({
+        school_name: '', address: '', phone: '', email: '', logo_url: '', cover_url: '',
+        estd_year: '', reg_no: '', principal_name: '', website: '', alternate_phone: '', board: '', medium: '',
+      });
+    }
+    if (clearedFlags?.class_configs) {
+      setAllClassConfigs({});
+      setClassList(DEFAULT_CLASSES);
+    }
+    await Promise.all([
+      fetchData(),
+      fetchStaff(),
+      fetchNotices(),
+      loadClassConfigs(),
+      fetchSchoolDetails(),
+    ]);
+    setActiveTab('dashboard');
+  };
+
   const handleLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
@@ -1530,6 +1571,22 @@ export default function Dashboard() {
             );
             setPermissionModalStaff(updatedStaff);
           }}
+          showToast={showToast}
+        />
+      )}
+
+      {!teacherSession && session && (
+        <SystemResetModal
+          isOpen={isResetModalOpen}
+          onClose={() => setIsResetModalOpen(false)}
+          adminEmail={session?.user?.email || ''}
+          counts={{
+            students: students.length,
+            staff: staffList.length,
+            transactions: allErpTransactions.length,
+            notices: notices.length,
+          }}
+          onResetComplete={handleSystemResetComplete}
           showToast={showToast}
         />
       )}
@@ -1963,12 +2020,20 @@ export default function Dashboard() {
 
           <div className="shrink-0 pt-4 pb-6 lg:pb-1 border-t border-[#F6EFE2]/15 space-y-1.5 mt-2">
             {!teacherSession && (
-              <button
-                onClick={() => { setIsPasswordModalOpen(true); setIsMobileMenuOpen(false); }}
-                className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs font-semibold text-[#F6EFE2]/80 hover:bg-[#1F4A39] hover:text-white transition"
-              >
-                <Key size={15} /> Change Password
-              </button>
+              <>
+                <button
+                  onClick={() => { setIsPasswordModalOpen(true); setIsMobileMenuOpen(false); }}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs font-semibold text-[#F6EFE2]/80 hover:bg-[#1F4A39] hover:text-white transition"
+                >
+                  <Key size={15} /> Change Password
+                </button>
+                <button
+                  onClick={() => { setIsResetModalOpen(true); setIsMobileMenuOpen(false); }}
+                  className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs font-semibold text-amber-200 hover:bg-rose-600 hover:text-white transition"
+                >
+                  <RotateCcw size={15} /> System Reset
+                </button>
+              </>
             )}
             <button
               onClick={handleLogout}
@@ -3522,6 +3587,29 @@ export default function Dashboard() {
                         </div>
                       </div>
                     </div>
+                  </div>
+                )}
+
+                {!teacherSession && (
+                  <div className="bg-rose-50/70 border border-rose-200 rounded-3xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      <div className="p-2.5 rounded-2xl bg-rose-600 text-white shrink-0">
+                        <RotateCcw size={18} />
+                      </div>
+                      <div>
+                        <h4 className="font-serif text-lg font-bold text-rose-950">Reset Test Data / Factory Reset</h4>
+                        <p className="text-xs text-rose-800/80 mt-0.5">
+                          Test students, fee collections, attendance ba shob data clear kore fresh vabe shuru koro (Admin password required).
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsResetModalOpen(true)}
+                      className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-5 py-2.5 rounded-full text-xs flex items-center gap-2 shrink-0 shadow-md transition"
+                    >
+                      <RotateCcw size={14} /> Open System Reset
+                    </button>
                   </div>
                 )}
               </div>
