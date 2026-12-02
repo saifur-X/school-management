@@ -184,7 +184,7 @@ export default function PrintModals({
       {/* 2. EDIT TRANSACTION MODAL */}
       {editingTx && (
         <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-[70] flex items-center justify-center p-4">
-          <div className="editorial-panel rounded-3xl max-w-md w-full p-6 relative">
+          <div className="editorial-panel rounded-3xl max-w-md w-full p-6 relative max-h-[90dvh] overflow-y-auto overscroll-contain">
             <button onClick={() => setEditingTx(null)} className="absolute top-4 right-4 text-[#486357] hover:text-[#16382B] bg-[#EFE6D5] p-2 rounded-full">
               <X size={16} />
             </button>
@@ -221,7 +221,7 @@ export default function PrintModals({
       {/* 3. STUDENT STATUS / TRANSFER MODAL */}
       {statusModalStudent && (
         <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-[70] flex items-center justify-center p-4">
-          <div className="editorial-panel rounded-3xl max-w-md w-full p-6 relative">
+          <div className="editorial-panel rounded-3xl max-w-md w-full p-6 relative max-h-[90dvh] overflow-y-auto overscroll-contain">
             <button onClick={() => setStatusModalStudent(null)} className="absolute top-4 right-4 text-[#486357] hover:text-[#16382B] bg-[#EFE6D5] p-2 rounded-full">
               <X size={16} />
             </button>
@@ -510,7 +510,7 @@ export default function PrintModals({
       {/* 7. ADMIN CHANGE PASSWORD MODAL */}
       {isPasswordModalOpen && (
         <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-[70] flex items-center justify-center p-4">
-          <div className="editorial-panel rounded-3xl max-w-md w-full p-6 relative">
+          <div className="editorial-panel rounded-3xl max-w-md w-full p-6 relative max-h-[90dvh] overflow-y-auto overscroll-contain">
             <button onClick={() => setIsPasswordModalOpen(false)} className="absolute top-4 right-4 text-[#486357] hover:text-[#16382B] bg-[#EFE6D5] p-2 rounded-full">
               <X size={16} />
             </button>

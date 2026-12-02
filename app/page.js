@@ -1558,19 +1558,27 @@ export default function Dashboard() {
           <div onClick={() => setIsMobileMenuOpen(false)} className="fixed inset-0 bg-[#16382B]/55 backdrop-blur-sm z-40" />
         )}
 
-        {/* ADMISSION MODAL */}
+        {/* ADMISSION MODAL (Pinned Header + Safe Mobile Scroll) */}
         {isAdmissionModalOpen && (
-          <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-[60] flex items-center justify-center p-4 overflow-y-auto">
-            <div className="editorial-panel p-6 sm:p-8 rounded-3xl w-full max-w-4xl relative my-8">
-              <button onClick={resetStudentForm} className="absolute top-4 right-4 text-[#486357] hover:text-[#16382B] bg-[#EFE6D5] p-2 rounded-full transition">
-                <X size={18} />
-              </button>
-              <h3 className="text-xl font-serif font-bold flex items-center gap-2.5 text-[#16382B] mb-6">
-                <span className="p-2 rounded-full bg-[#FFE4F2] text-[#FF3EA5]"><Plus size={18} /></span>
-                {isEditingStudent ? 'Update Student Profile' : 'New Student Admission'}
-              </h3>
+          <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-[60] flex items-center justify-center p-3 sm:p-4">
+            <div className="editorial-panel rounded-3xl w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden relative">
+              <div className="flex items-center justify-between gap-3 px-5 sm:px-7 py-4 border-b border-[#16382B]/15 bg-[#FFFDF8] shrink-0">
+                <h3 className="text-lg sm:text-xl font-serif font-bold flex items-center gap-2.5 text-[#16382B]">
+                  <span className="p-2 rounded-full bg-[#FFE4F2] text-[#FF3EA5] shrink-0"><Plus size={17} /></span>
+                  <span>{isEditingStudent ? 'Update Student Profile' : 'New Student Admission'}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={resetStudentForm}
+                  aria-label="Close modal"
+                  className="text-[#486357] hover:text-[#16382B] bg-[#EFE6D5] p-2 rounded-full transition shrink-0"
+                >
+                  <X size={18} />
+                </button>
+              </div>
 
-              <form onSubmit={handleSaveStudent} className="space-y-6">
+              <div className="overflow-y-auto overscroll-contain flex-1 px-5 sm:px-7 py-5">
+              <form onSubmit={handleSaveStudent} className="space-y-5 pb-3">
                 <div>
                   <label className="text-xs font-bold text-[#16382B] mb-2 flex items-center gap-1.5">
                     <BookOpen size={14} className="text-[#FF3EA5]" /> Select Class *
@@ -1710,23 +1718,29 @@ export default function Dashboard() {
                   {isEditingStudent ? 'Update Student Record' : 'Complete Admission'}
                 </button>
               </form>
+              </div>
             </div>
           </div>
         )}
 
         {/* STAFF MODAL WITH ACCESS TOGGLES */}
         {!teacherSession && isStaffModalOpen && (
-          <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
-            <div className="editorial-panel p-6 sm:p-7 rounded-3xl max-w-lg w-full relative my-6 max-h-[90dvh] overflow-y-auto">
-              <button onClick={() => setIsStaffModalOpen(false)} className="absolute top-4 right-4 text-[#486357] hover:text-[#16382B] bg-[#EFE6D5] p-2 rounded-full">
-                <X size={16} />
-              </button>
-              <h3 className="text-xl font-serif font-bold text-[#16382B] mb-1 flex items-center gap-2">
-                <Briefcase size={18} className="text-[#FF3EA5]" />
-                {staffData.id ? 'Edit Staff Profile' : 'Add New Teacher / Staff'}
-              </h3>
-              <p className="text-xs text-[#486357] mb-5">শিক্ষকরা মোবাইল নম্বর ও অ্যাসাইন করা পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।</p>
-              <form onSubmit={handleSaveStaff} className="space-y-4">
+          <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-[60] flex items-center justify-center p-3 sm:p-4">
+            <div className="editorial-panel rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden relative">
+              <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 border-b border-[#16382B]/15 bg-[#FFFDF8] shrink-0">
+                <div>
+                  <h3 className="text-lg sm:text-xl font-serif font-bold text-[#16382B] flex items-center gap-2">
+                    <Briefcase size={18} className="text-[#FF3EA5]" />
+                    {staffData.id ? 'Edit Staff Profile' : 'Add New Teacher / Staff'}
+                  </h3>
+                  <p className="text-[11px] text-[#486357] mt-0.5">শিক্ষকরা মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।</p>
+                </div>
+                <button type="button" onClick={() => setIsStaffModalOpen(false)} className="text-[#486357] hover:text-[#16382B] bg-[#EFE6D5] p-2 rounded-full shrink-0">
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="overflow-y-auto overscroll-contain flex-1 px-5 sm:px-6 py-4">
+              <form onSubmit={handleSaveStaff} className="space-y-4 pb-2">
                 <div>
                   <label className="text-xs text-[#16382B] block mb-1 font-bold">Full Name *</label>
                   <input type="text" value={staffData.name} onChange={(e) => setStaffData({ ...staffData, name: e.target.value })} className="input-editorial" required />
@@ -1826,22 +1840,28 @@ export default function Dashboard() {
                   Save Staff & Permissions
                 </button>
               </form>
+              </div>
             </div>
           </div>
         )}
 
         {/* NOTICE MODAL */}
         {isNoticeModalOpen && (
-          <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-50 flex items-center justify-center p-4">
-            <div className="editorial-panel p-6 sm:p-7 rounded-3xl max-w-lg w-full relative">
-              <button onClick={() => setIsNoticeModalOpen(false)} className="absolute top-4 right-4 text-[#486357] hover:text-[#16382B] bg-[#EFE6D5] p-2 rounded-full">
-                <X size={16} />
-              </button>
-              <h3 className="text-xl font-serif font-bold text-[#16382B] mb-1 flex items-center gap-2">
-                <Megaphone size={18} className="text-[#FF3EA5]" /> Publish Official Notice
-              </h3>
-              <p className="text-xs text-[#486357] mb-5">নোটিশটি স্টুডেন্ট পোর্টালে দেখা যাবে এবং লেটারহেড PDF প্রিন্ট করা যাবে।</p>
-              <form onSubmit={handleSaveNotice} className="space-y-4">
+          <div className="fixed inset-0 bg-[#16382B]/65 backdrop-blur-md z-[60] flex items-center justify-center p-3 sm:p-4">
+            <div className="editorial-panel rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden relative">
+              <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 border-b border-[#16382B]/15 bg-[#FFFDF8] shrink-0">
+                <div>
+                  <h3 className="text-lg sm:text-xl font-serif font-bold text-[#16382B] flex items-center gap-2">
+                    <Megaphone size={18} className="text-[#FF3EA5]" /> Publish Official Notice
+                  </h3>
+                  <p className="text-[11px] text-[#486357] mt-0.5">নোটিশটি স্টুডেন্ট পোর্টালে দেখা যাবে এবং লেটারহেড PDF প্রিন্ট করা যাবে।</p>
+                </div>
+                <button type="button" onClick={() => setIsNoticeModalOpen(false)} className="text-[#486357] hover:text-[#16382B] bg-[#EFE6D5] p-2 rounded-full shrink-0">
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="overflow-y-auto overscroll-contain flex-1 px-5 sm:px-6 py-4">
+              <form onSubmit={handleSaveNotice} className="space-y-4 pb-2">
                 <div>
                   <label className="text-xs text-[#16382B] block mb-1 font-bold">Notice Title *</label>
                   <input type="text" value={noticeFormData.title} onChange={(e) => setNoticeFormData({ ...noticeFormData, title: e.target.value })} className="input-editorial font-bold" required />
@@ -1868,6 +1888,7 @@ export default function Dashboard() {
                   Publish Notice
                 </button>
               </form>
+              </div>
             </div>
           </div>
         )}

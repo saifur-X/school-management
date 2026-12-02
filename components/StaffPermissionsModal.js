@@ -108,8 +108,8 @@ export default function StaffPermissionsModal({
   const enabledCount = PERMISSION_MODULES.filter((m) => perms[m.key]).length;
 
   return (
-    <div className="fixed inset-0 bg-[#16382B]/70 backdrop-blur-md z-[75] flex items-center justify-center p-4 overflow-y-auto">
-      <div className="editorial-panel rounded-3xl max-w-xl w-full p-5 sm:p-7 relative my-6 max-h-[90dvh] flex flex-col">
+    <div className="fixed inset-0 bg-[#16382B]/70 backdrop-blur-md z-[75] flex items-center justify-center p-3 sm:p-4">
+      <div className="editorial-panel rounded-3xl max-w-xl w-full p-5 sm:p-7 relative max-h-[90dvh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#16382B]/15 shrink-0">
           <div>
