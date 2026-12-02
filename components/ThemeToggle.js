@@ -86,39 +86,54 @@ export function useTheme() {
 export default function ThemeToggle({ compact = false }) {
   const { theme, setTheme, mounted } = useTheme();
   const activeTheme = mounted ? theme : 'light';
+  const isDark = activeTheme === 'dark';
 
   return (
     <div
-      className="theme-toggle-track inline-flex items-center p-1 rounded-full border border-[#16382B]/15 bg-[#EFE6D5] shrink-0"
+      className="theme-toggle-track relative inline-grid grid-cols-2 p-1 rounded-full border border-[#16382B]/15 bg-[#EFE6D5] shrink-0 select-none"
       role="group"
       aria-label="Theme switcher"
     >
+      {/* GPU-accelerated sliding spring pill */}
+      <span
+        aria-hidden="true"
+        className={`sliding-pill-indicator absolute top-1 bottom-1 left-1 rounded-full pointer-events-none ${
+          isDark
+            ? 'bg-[#FF3EA5] shadow-pink-pop'
+            : 'bg-[#16382B] shadow-sm'
+        }`}
+        style={{
+          width: 'calc(50% - 4px)',
+          transform: `translate3d(${isDark ? '100%' : '0%'}, 0, 0)`,
+        }}
+      />
+
       <button
         type="button"
         onClick={() => setTheme('light')}
         title="White theme"
-        aria-pressed={activeTheme === 'light'}
-        className={`inline-flex items-center gap-1 rounded-full font-bold transition-all duration-200 ${
+        aria-pressed={!isDark}
+        className={`relative z-10 inline-flex items-center justify-center gap-1 rounded-full font-bold transition-colors duration-200 active:scale-[0.96] ${
           compact ? 'px-2.5 py-1 text-[10px]' : 'px-3 py-1.5 text-[11px]'
         } ${
-          activeTheme === 'light'
-            ? 'bg-[#16382B] text-[#F6EFE2] shadow-sm'
+          !isDark
+            ? 'text-[#F6EFE2]'
             : 'text-[#486357] hover:text-[#16382B]'
         }`}
       >
-        <Sun size={compact ? 11 : 12} className={activeTheme === 'light' ? 'text-[#FF3EA5]' : ''} />
+        <Sun size={compact ? 11 : 12} className={!isDark ? 'text-[#FF3EA5]' : ''} />
         <span>White</span>
       </button>
       <button
         type="button"
         onClick={() => setTheme('dark')}
         title="Dark theme"
-        aria-pressed={activeTheme === 'dark'}
-        className={`inline-flex items-center gap-1 rounded-full font-bold transition-all duration-200 ${
+        aria-pressed={isDark}
+        className={`relative z-10 inline-flex items-center justify-center gap-1 rounded-full font-bold transition-colors duration-200 active:scale-[0.96] ${
           compact ? 'px-2.5 py-1 text-[10px]' : 'px-3 py-1.5 text-[11px]'
         } ${
-          activeTheme === 'dark'
-            ? 'bg-[#FF3EA5] text-white shadow-sm'
+          isDark
+            ? 'text-white'
             : 'text-[#486357] hover:text-[#16382B]'
         }`}
       >

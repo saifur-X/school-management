@@ -19,6 +19,7 @@ import DashboardCharts from '../components/DashboardCharts';
 import PrintModals from '../components/PrintModals';
 import ViewModeToggle, { useViewMode } from '../components/ViewModeToggle';
 import ThemeToggle from '../components/ThemeToggle';
+import AnimatedCounter from '../components/AnimatedCounter';
 import StaffPermissionsModal from '../components/StaffPermissionsModal';
 import SystemResetModal from '../components/SystemResetModal';
 import {
@@ -1275,13 +1276,13 @@ export default function Dashboard() {
         <div className={`app-shell min-h-screen cream-canvas text-[#16382B] ${viewMode === 'mobile' && !screenIsMobile ? 'max-w-[440px] mx-auto border-x border-[#16382B]/15 shadow-editorial-lg' : ''} ${isMobileView ? 'p-3.5 pb-10' : 'p-6 md:p-8'}`}>
           <div className={`${isMobileView ? 'space-y-4' : 'max-w-6xl mx-auto space-y-6'} animate-fade-in`}>
             {/* Top Theme & View Switchers */}
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2 stagger-item" style={{ '--stagger': 0 }}>
               <ThemeToggle compact={isMobileView} />
               <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact={isMobileView} />
             </div>
 
             {/* Header */}
-            <div className={`editorial-panel rounded-3xl ${isMobileView ? 'p-4' : 'p-6'} flex ${isMobileView ? 'flex-col gap-3' : 'flex-row justify-between items-center gap-5'}`}>
+            <div className={`editorial-panel rounded-3xl ${isMobileView ? 'p-4' : 'p-6'} flex ${isMobileView ? 'flex-col gap-3' : 'flex-row justify-between items-center gap-5'} stagger-item`} style={{ '--stagger': 1 }}>
               <div className="flex items-center gap-3.5 min-w-0">
                 {school.logo_url ? (
                   <img src={normalizeImageUrl(school.logo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className={`${isMobileView ? 'w-11 h-11' : 'w-14 h-14'} rounded-2xl bg-white object-contain p-1 border border-[#16382B]/15 shrink-0`} />
@@ -1315,7 +1316,7 @@ export default function Dashboard() {
 
             {/* KPI Cards */}
             <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : 'grid-cols-4 gap-5'}`}>
-              <div className={`forest-panel rounded-3xl ${isMobileView ? 'col-span-2 p-4' : 'p-5'} flex items-center gap-4`}>
+              <div className={`forest-panel rounded-3xl ${isMobileView ? 'col-span-2 p-4' : 'p-5'} flex items-center gap-4 stagger-item stat-card-interactive`} style={{ '--stagger': 2 }}>
                 <img src={getPhotoSrc(studentSession.photo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(studentSession.photo_url)} alt={studentSession.name} className="w-16 h-16 rounded-2xl border-2 border-[#FF3EA5] object-cover shrink-0 bg-[#0E241B]" />
                 <div className="min-w-0">
                   <h2 className="text-base font-serif font-bold text-[#FFFDF8] truncate">{studentSession.name}</h2>
@@ -1326,23 +1327,27 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              <div className="editorial-card editorial-card-hover rounded-3xl p-5">
+              <div className="editorial-card stat-card-interactive stat-glow-emerald rounded-3xl p-5 stagger-item" style={{ '--stagger': 3 }}>
                 <p className="text-[11px] text-[#486357] uppercase tracking-wider font-bold">Attendance Rate</p>
                 <h3 className={`text-3xl font-serif font-extrabold mt-2 tabular-nums ${attendancePct >= 75 ? 'text-[#16382B]' : 'text-[#C81B78]'}`}>
-                  {attendancePct}%
+                  <AnimatedCounter value={attendancePct} suffix="%" duration={800} formatIndian={false} />
                 </h3>
                 <p className="text-xs text-[#647F73] mt-1">{presents} / {totalWorkingDays} days present</p>
               </div>
 
-              <div className="editorial-card editorial-card-hover rounded-3xl p-5">
+              <div className="editorial-card stat-card-interactive stat-glow-emerald rounded-3xl p-5 stagger-item" style={{ '--stagger': 4 }}>
                 <p className="text-[11px] text-[#486357] uppercase tracking-wider font-bold">Total Fees Paid</p>
-                <h3 className="text-3xl font-serif font-extrabold text-emerald-700 mt-2 tabular-nums">₹{totalPaid.toLocaleString('en-IN')}</h3>
+                <h3 className="text-3xl font-serif font-extrabold text-emerald-700 mt-2 tabular-nums">
+                  <AnimatedCounter value={totalPaid} prefix="₹" duration={800} />
+                </h3>
                 <p className="text-xs text-[#647F73] mt-1">{studentPortalData.tx.length} verified receipts</p>
               </div>
 
-              <div className="editorial-card editorial-card-hover rounded-3xl p-5">
+              <div className="editorial-card stat-card-interactive stat-glow-pink rounded-3xl p-5 stagger-item" style={{ '--stagger': 5 }}>
                 <p className="text-[11px] text-[#486357] uppercase tracking-wider font-bold">Current Dues</p>
-                <h3 className="text-3xl font-serif font-extrabold text-[#C81B78] mt-2 tabular-nums">₹{totalDue.toLocaleString('en-IN')}</h3>
+                <h3 className="text-3xl font-serif font-extrabold text-[#C81B78] mt-2 tabular-nums">
+                  <AnimatedCounter value={totalDue} prefix="₹" duration={800} />
+                </h3>
                 <p className="text-xs text-[#647F73] mt-1">{totalDue === 0 ? 'All dues cleared' : 'Payable at school office'}</p>
               </div>
             </div>
@@ -1371,8 +1376,11 @@ export default function Dashboard() {
                     </div>
                   ))
                 ) : (
-                  <div className="col-span-2 text-center p-8 text-[#647F73] border border-dashed border-[#16382B]/20 rounded-2xl text-xs">
-                    কোনো নোটিশ এখনো প্রকাশিত হয়নি।
+                  <div className="col-span-2 flex flex-col items-center justify-center gap-2.5 text-center p-8 text-[#647F73] border border-dashed border-[#16382B]/20 rounded-2xl text-xs empty-breathe-box">
+                    <div className="w-11 h-11 rounded-2xl bg-[#EFE6D5] text-[#FF3EA5] flex items-center justify-center empty-float-icon">
+                      <Megaphone size={19} />
+                    </div>
+                    <span>কোনো নোটিশ এখনো প্রকাশিত হয়নি।</span>
                   </div>
                 )}
               </div>
@@ -1429,8 +1437,10 @@ export default function Dashboard() {
                     ))}
                   </div>
                 ) : (
-                  <div className="text-center p-10 border border-dashed border-[#16382B]/20 rounded-2xl text-[#647F73]">
-                    <File size={28} className="mx-auto mb-2 opacity-40" />
+                  <div className="flex flex-col items-center justify-center gap-2.5 text-center p-10 border border-dashed border-[#16382B]/20 rounded-2xl text-[#647F73] empty-breathe-box">
+                    <div className="w-11 h-11 rounded-2xl bg-[#EFE6D5] text-[#16382B] flex items-center justify-center empty-float-icon">
+                      <File size={20} />
+                    </div>
                     <p className="text-xs font-medium">No exam results published yet.</p>
                   </div>
                 )}
@@ -2074,7 +2084,7 @@ export default function Dashboard() {
           <main className={`flex-1 w-full mx-auto ${isMobileView ? 'p-3.5 pb-24 space-y-5' : 'p-6 lg:p-8 max-w-[1440px] space-y-6'}`}>
             {/* Compact Utility Bar (Mobile) vs Full School Header Bar (Desktop) */}
             {isMobileView ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 stagger-item" style={{ '--stagger': 0 }}>
                 <LiveClock />
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <ThemeToggle compact />
@@ -2082,7 +2092,7 @@ export default function Dashboard() {
                 </div>
               </div>
             ) : (
-              <div className="editorial-panel rounded-3xl px-6 py-4 flex justify-between items-center gap-4">
+              <div className="editorial-panel rounded-3xl px-6 py-4 flex justify-between items-center gap-4 stagger-item" style={{ '--stagger': 0 }}>
                 <div className="min-w-0">
                   <h2 className="text-xl font-serif font-extrabold text-[#16382B] tracking-tight truncate">
                     {schoolLoaded ? (school.school_name || 'School Portal') : '...'}
@@ -2103,8 +2113,11 @@ export default function Dashboard() {
 
             {/* ================= DASHBOARD TAB ================= */}
             {activeTab === 'dashboard' && (
-              <div className={`${isMobileView ? 'space-y-5' : 'space-y-6'} animate-fade-in`}>
-                <div className={`flex ${isMobileView ? 'flex-col gap-3' : 'flex-row justify-between items-end gap-4'}`}>
+              <div className={`${isMobileView ? 'space-y-5' : 'space-y-6'}`}>
+                <div
+                  className={`flex ${isMobileView ? 'flex-col gap-3' : 'flex-row justify-between items-end gap-4'} stagger-item`}
+                  style={{ '--stagger': 1 }}
+                >
                   <div>
                     <h3 className={`font-serif ${isMobileView ? 'text-2xl' : 'text-3xl'} font-bold text-[#16382B] tracking-tight`}>
                       Dashboard <span className="italic text-[#FF3EA5]">Overview</span>
@@ -2117,7 +2130,7 @@ export default function Dashboard() {
                       </button>
                     )}
                     {can('students') && (
-                      <button onClick={() => setIsAdmissionModalOpen(true)} className="btn-pink px-4 py-2 text-xs flex items-center gap-1.5">
+                      <button onClick={() => setIsAdmissionModalOpen(true)} className="btn-pink btn-cta-shimmer px-4 py-2 text-xs flex items-center gap-1.5">
                         <Plus size={14} /> New Admission
                       </button>
                     )}
@@ -2126,18 +2139,26 @@ export default function Dashboard() {
 
                 {/* Adaptive KPI Grid: Compact 2x2 on Mobile, 4-col on Desktop */}
                 <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : can('erp') ? 'grid-cols-4 gap-5' : 'grid-cols-3 gap-5'}`}>
-                  <div className={`editorial-card editorial-card-hover ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}>
-                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#EFE6D5] text-[#16382B] shrink-0`}>
+                  <div
+                    className={`group editorial-card stat-card-interactive stat-glow-emerald stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}
+                    style={{ '--stagger': 2 }}
+                  >
+                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#EFE6D5] text-[#16382B] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
                       <Users size={isMobileView ? 18 : 22} />
                     </div>
                     <div className="min-w-0">
                       <p className="text-[10px] text-[#486357] font-bold uppercase tracking-wider truncate">Students</p>
-                      <h4 className={`${isMobileView ? 'text-xl' : 'text-3xl'} font-serif font-extrabold text-[#16382B] tabular-nums`}>{activeStudentsList.length}</h4>
+                      <h4 className={`${isMobileView ? 'text-xl' : 'text-3xl'} font-serif font-extrabold text-[#16382B] tabular-nums`}>
+                        <AnimatedCounter value={activeStudentsList.length} duration={800} />
+                      </h4>
                     </div>
                   </div>
 
-                  <div className={`editorial-card editorial-card-hover ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}>
-                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#FFE4F2] text-[#FF3EA5] shrink-0`}>
+                  <div
+                    className={`group editorial-card stat-card-interactive stat-glow-pink stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}
+                    style={{ '--stagger': 3 }}
+                  >
+                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#FFE4F2] text-[#FF3EA5] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
                       <Briefcase size={isMobileView ? 18 : 22} />
                     </div>
                     <div className="min-w-0">
@@ -2145,32 +2166,40 @@ export default function Dashboard() {
                         {teacherSession ? 'Role' : 'Staff'}
                       </p>
                       <h4 className={`${isMobileView ? 'text-lg' : 'text-2xl'} font-serif font-extrabold text-[#16382B] truncate tabular-nums`}>
-                        {teacherSession ? teacherSession.role : staffList.length}
+                        {teacherSession ? teacherSession.role : <AnimatedCounter value={staffList.length} duration={800} />}
                       </h4>
                     </div>
                   </div>
 
                   {can('erp') && (
-                    <div className={`editorial-card editorial-card-hover ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}>
-                      <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#16382B] text-[#F6EFE2] shrink-0`}>
+                    <div
+                      className={`group editorial-card stat-card-interactive stat-glow-emerald stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}
+                      style={{ '--stagger': 4 }}
+                    >
+                      <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#16382B] text-[#F6EFE2] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
                         <DollarSign size={isMobileView ? 18 : 22} />
                       </div>
                       <div className="min-w-0">
                         <p className="text-[10px] text-[#486357] font-bold uppercase tracking-wider truncate">Collected</p>
                         <h4 className={`${isMobileView ? 'text-lg' : 'text-2xl'} font-serif font-extrabold text-emerald-700 truncate tabular-nums`}>
-                          ₹{totalCollectedRevenue.toLocaleString('en-IN')}
+                          <AnimatedCounter value={totalCollectedRevenue} prefix="₹" duration={800} />
                         </h4>
                       </div>
                     </div>
                   )}
 
-                  <div className={`editorial-card editorial-card-hover ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}>
-                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#EFE6D5] text-[#FF3EA5] shrink-0`}>
+                  <div
+                    className={`group editorial-card stat-card-interactive stat-glow-pink stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}
+                    style={{ '--stagger': can('erp') ? 5 : 4 }}
+                  >
+                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#EFE6D5] text-[#FF3EA5] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
                       <Megaphone size={isMobileView ? 18 : 22} />
                     </div>
                     <div className="min-w-0">
                       <p className="text-[10px] text-[#486357] font-bold uppercase tracking-wider truncate">Notices</p>
-                      <h4 className={`${isMobileView ? 'text-xl' : 'text-3xl'} font-serif font-extrabold text-[#16382B] tabular-nums`}>{notices.length}</h4>
+                      <h4 className={`${isMobileView ? 'text-xl' : 'text-3xl'} font-serif font-extrabold text-[#16382B] tabular-nums`}>
+                        <AnimatedCounter value={notices.length} duration={800} />
+                      </h4>
                     </div>
                   </div>
                 </div>
@@ -2184,7 +2213,7 @@ export default function Dashboard() {
                 />
 
                 {/* Notice Board */}
-                <div className="editorial-panel rounded-3xl p-6 space-y-4">
+                <div className="editorial-panel rounded-3xl p-6 space-y-4 stagger-item" style={{ '--stagger': 8 }}>
                   <div className="flex justify-between items-center border-b border-[#16382B]/15 pb-3.5">
                     <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2">
                       <Megaphone size={18} className="text-[#FF3EA5]" /> School Notice Board
@@ -2229,8 +2258,11 @@ export default function Dashboard() {
                         </div>
                       ))
                     ) : (
-                      <div className="col-span-2 text-center p-10 text-[#647F73] border border-dashed border-[#16382B]/20 rounded-2xl text-xs">
-                        কোনো নোটিশ এখনো পাবলিশ করা হয়নি।
+                      <div className="col-span-2 flex flex-col items-center justify-center gap-3 text-center p-10 text-[#647F73] border border-dashed border-[#16382B]/20 rounded-2xl text-xs empty-breathe-box">
+                        <div className="w-12 h-12 rounded-2xl bg-[#EFE6D5] text-[#FF3EA5] flex items-center justify-center shadow-sm empty-float-icon">
+                          <Megaphone size={21} />
+                        </div>
+                        <p className="font-medium text-[#486357]">কোনো নোটিশ এখনো পাবলিশ করা হয়নি।</p>
                       </div>
                     )}
                   </div>
@@ -2710,8 +2742,10 @@ export default function Dashboard() {
                         </tbody>
                       </table>
                     ) : (
-                      <div className="flex flex-col items-center justify-center p-14 text-[#647F73]">
-                        <Users size={40} className="mb-3 opacity-30" />
+                      <div className="flex flex-col items-center justify-center gap-3 p-14 text-[#647F73] empty-breathe-box">
+                        <div className="w-14 h-14 rounded-2xl bg-[#EFE6D5] text-[#16382B] flex items-center justify-center empty-float-icon">
+                          <Users size={26} />
+                        </div>
                         <p className="text-xs font-semibold">কোনো স্টুডেন্ট পাওয়া যায়নি।</p>
                       </div>
                     )}
@@ -3622,7 +3656,7 @@ export default function Dashboard() {
             )}
           </main>
 
-          {/* Dedicated Mobile Bottom Navigation Bar (Permission-aware) */}
+          {/* Dedicated Mobile Bottom Navigation Bar (Permission-aware + Sliding Cream Pill + Icon Bounce) */}
           {isMobileView && (() => {
             const quickTabs = [
               { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
@@ -3635,30 +3669,55 @@ export default function Dashboard() {
                   : null,
             ].filter(Boolean).slice(0, 4);
 
+            const totalSlots = quickTabs.length + 1;
+            const foundIdx = quickTabs.findIndex((t) => t.id === activeTab);
+            const isMoreActive = foundIdx === -1;
+            const pillIndex = isMoreActive ? quickTabs.length : foundIdx;
+
             return (
               <nav className="fixed bottom-0 left-0 right-0 z-30 bg-[#16382B] text-[#F6EFE2] border-t border-[#0E241B] px-2 py-2 shadow-2xl">
-                <div className="max-w-[440px] mx-auto flex items-center justify-around gap-1">
+                <div className="max-w-[440px] mx-auto relative flex items-center">
+                  {/* Smooth GPU-accelerated sliding active pill */}
+                  <span
+                    aria-hidden="true"
+                    className="bottom-nav-pill absolute top-0 bottom-0 left-0 rounded-2xl bg-[#F6EFE2] shadow-sm pointer-events-none"
+                    style={{
+                      width: `${100 / totalSlots}%`,
+                      transform: `translate3d(${pillIndex * 100}%, 0, 0)`,
+                    }}
+                  />
+
                   {quickTabs.map((tab) => {
                     const Icon = tab.icon;
                     const active = activeTab === tab.id;
                     return (
                       <button
                         key={tab.id}
+                        type="button"
+                        data-active={active ? 'true' : 'false'}
                         onClick={() => handleNavClick(tab.id)}
-                        className={`flex-1 flex flex-col items-center justify-center py-1.5 rounded-2xl transition ${
-                          active ? 'bg-[#F6EFE2] text-[#16382B] font-bold' : 'text-[#F6EFE2]/75 hover:text-white'
+                        className={`relative z-10 flex-1 flex flex-col items-center justify-center py-1.5 rounded-2xl transition-colors duration-200 active:scale-[0.94] ${
+                          active ? 'text-[#16382B] font-bold' : 'text-[#F6EFE2]/75 hover:text-white'
                         }`}
                       >
-                        <Icon size={17} className={active ? 'text-[#FF3EA5]' : ''} />
+                        <span key={active ? `${tab.id}-on` : `${tab.id}-off`} className={active ? 'nav-icon-bounce inline-flex' : 'inline-flex'}>
+                          <Icon size={17} className={active ? 'text-[#FF3EA5]' : ''} />
+                        </span>
                         <span className="text-[10px] mt-0.5 leading-none">{tab.label}</span>
                       </button>
                     );
                   })}
                   <button
+                    type="button"
+                    data-active={isMoreActive ? 'true' : 'false'}
                     onClick={() => setIsMobileMenuOpen(true)}
-                    className="flex-1 flex flex-col items-center justify-center py-1.5 rounded-2xl text-[#F6EFE2]/75 hover:text-white transition"
+                    className={`relative z-10 flex-1 flex flex-col items-center justify-center py-1.5 rounded-2xl transition-colors duration-200 active:scale-[0.94] ${
+                      isMoreActive ? 'text-[#16382B] font-bold' : 'text-[#F6EFE2]/75 hover:text-white'
+                    }`}
                   >
-                    <Menu size={17} />
+                    <span key={isMoreActive ? 'more-on' : 'more-off'} className={isMoreActive ? 'nav-icon-bounce inline-flex' : 'inline-flex'}>
+                      <Menu size={17} className={isMoreActive ? 'text-[#FF3EA5]' : ''} />
+                    </span>
                     <span className="text-[10px] mt-0.5 leading-none">More</span>
                   </button>
                 </div>

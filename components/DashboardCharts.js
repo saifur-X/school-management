@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { BarChart3, TrendingUp } from 'lucide-react';
 import { useTheme } from './ThemeToggle';
+import AnimatedCounter from './AnimatedCounter';
 
 // Editorial Forest Green + Hot Pink Accent Palette (Light & Dark variants)
 const LIGHT_BAR_COLORS = [
@@ -37,7 +38,10 @@ export default function DashboardCharts({
   return (
     <div className={`grid grid-cols-1 ${isTeacher ? '' : 'lg:grid-cols-12'} gap-6`}>
       {/* Class-wise Enrollment Bar Chart (Butter Cream card) */}
-      <div className={`${isTeacher ? 'col-span-1' : 'lg:col-span-8'} editorial-panel rounded-3xl p-6`}>
+      <div
+        className={`${isTeacher ? 'col-span-1' : 'lg:col-span-8'} editorial-panel rounded-3xl p-6 stagger-item`}
+        style={{ '--stagger': 6 }}
+      >
         <div className="flex items-center justify-between mb-5 gap-3">
           <div>
             <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2">
@@ -47,7 +51,7 @@ export default function DashboardCharts({
             <p className="text-xs text-[#486357] mt-0.5">Active student distribution across classes</p>
           </div>
           <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#FFE4F2] text-[#C81B78] border border-[#FF3EA5]/30 shrink-0">
-            {classData.length} Active Classes
+            <AnimatedCounter value={classData.length} duration={800} /> Active Classes
           </span>
         </div>
 
@@ -98,15 +102,24 @@ export default function DashboardCharts({
             </ResponsiveContainer>
           </div>
         ) : (
-          <div className="h-52 flex items-center justify-center text-xs text-[#647F73] border border-dashed border-[#16382B]/20 rounded-2xl bg-[#FAF5EA]">
-            No active student data to visualize yet.
+          <div className="h-52 flex flex-col items-center justify-center gap-3 text-center px-4 text-xs text-[#647F73] border border-dashed border-[#16382B]/20 rounded-2xl bg-[#FAF5EA] empty-breathe-box">
+            <div className="w-12 h-12 rounded-2xl bg-[#EFE6D5] text-[#FF3EA5] flex items-center justify-center shadow-sm empty-float-icon">
+              <BarChart3 size={22} />
+            </div>
+            <div>
+              <p className="font-semibold text-[#486357]">No active student data to visualize yet.</p>
+              <p className="text-[11px] text-[#647F73] mt-0.5">Add students to see class-wise strength live.</p>
+            </div>
           </div>
         )}
       </div>
 
       {/* Fee Collection Progress Card (30% Forest Green Feature Card) */}
       {!isTeacher && (
-        <div className="lg:col-span-4 forest-panel rounded-3xl p-6 flex flex-col justify-between relative overflow-hidden">
+        <div
+          className="lg:col-span-4 forest-panel rounded-3xl p-6 flex flex-col justify-between relative overflow-hidden stagger-item"
+          style={{ '--stagger': 7 }}
+        >
           {/* Subtle decorative sparkle */}
           <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-[#FF3EA5]/20 blur-2xl pointer-events-none" />
 
@@ -142,6 +155,7 @@ export default function DashboardCharts({
                   stroke="url(#pinkFeeGrad)"
                   strokeWidth="12"
                   strokeLinecap="round"
+                  className="progress-ring-circle"
                   strokeDasharray={`${(collectionPct / 100) * 314.16} 314.16`}
                 />
                 <defs>
@@ -152,7 +166,9 @@ export default function DashboardCharts({
                 </defs>
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-serif font-extrabold text-[#FFFDF8] tabular-nums">{collectionPct}%</span>
+                <span className="text-3xl font-serif font-extrabold text-[#FFFDF8] tabular-nums">
+                  <AnimatedCounter value={collectionPct} suffix="%" duration={800} formatIndian={false} />
+                </span>
                 <span className="text-[10px] uppercase tracking-widest text-[#F6EFE2]/70 font-semibold">Collected</span>
               </div>
             </div>
@@ -164,14 +180,18 @@ export default function DashboardCharts({
                 <span className="w-2.5 h-2.5 rounded-full bg-[#FF3EA5]"></span>
                 Collected Revenue
               </span>
-              <span className="font-bold text-[#FFFDF8] tabular-nums">₹{totalCollected.toLocaleString('en-IN')}</span>
+              <span className="font-bold text-[#FFFDF8] tabular-nums">
+                <AnimatedCounter value={totalCollected} prefix="₹" duration={800} />
+              </span>
             </div>
             <div className="flex justify-between items-center">
               <span className="flex items-center gap-2 text-[#F6EFE2]/80">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#F6EFE2]/50"></span>
                 Pending Arrears
               </span>
-              <span className="font-bold text-[#FF8DC7] tabular-nums">₹{totalPending.toLocaleString('en-IN')}</span>
+              <span className="font-bold text-[#FF8DC7] tabular-nums">
+                <AnimatedCounter value={totalPending} prefix="₹" duration={800} />
+              </span>
             </div>
           </div>
         </div>

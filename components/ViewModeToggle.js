@@ -42,9 +42,14 @@ export default function ViewModeToggle({ viewMode, setViewMode, dark = false, co
     { id: 'desktop', label: 'Desktop', icon: Monitor },
   ];
 
+  const activeIdx = Math.max(
+    0,
+    options.findIndex((opt) => opt.id === viewMode)
+  );
+
   return (
     <div
-      className={`inline-flex items-center p-1 rounded-full border shrink-0 ${
+      className={`view-toggle-track relative inline-grid grid-cols-3 p-1 rounded-full border shrink-0 select-none ${
         dark
           ? 'bg-[#0E241B] border-[#F6EFE2]/15'
           : 'bg-[#EFE6D5] border-[#16382B]/15'
@@ -52,6 +57,18 @@ export default function ViewModeToggle({ viewMode, setViewMode, dark = false, co
       role="group"
       aria-label="Layout view mode"
     >
+      {/* GPU-accelerated sliding spring pill */}
+      <span
+        aria-hidden="true"
+        className={`sliding-pill-indicator absolute top-1 bottom-1 left-1 rounded-full pointer-events-none ${
+          dark ? 'bg-[#FF3EA5] shadow-pink-pop' : 'bg-[#16382B] shadow-sm'
+        }`}
+        style={{
+          width: 'calc((100% - 8px) / 3)',
+          transform: `translate3d(${activeIdx * 100}%, 0, 0)`,
+        }}
+      />
+
       {options.map((opt) => {
         const Icon = opt.icon;
         const active = viewMode === opt.id;
@@ -61,13 +78,14 @@ export default function ViewModeToggle({ viewMode, setViewMode, dark = false, co
             type="button"
             onClick={() => setViewMode(opt.id)}
             title={`${opt.label} view`}
-            className={`inline-flex items-center gap-1 rounded-full font-bold transition-all duration-200 ${
+            aria-pressed={active}
+            className={`relative z-10 inline-flex items-center justify-center gap-1 rounded-full font-bold transition-colors duration-200 active:scale-[0.96] ${
               compact ? 'px-2.5 py-1 text-[10px]' : 'px-3 py-1.5 text-[11px]'
             } ${
               active
                 ? dark
-                  ? 'bg-[#FF3EA5] text-white shadow-sm'
-                  : 'bg-[#16382B] text-[#F6EFE2] shadow-sm'
+                  ? 'text-white'
+                  : 'text-[#F6EFE2]'
                 : dark
                   ? 'text-[#F6EFE2]/70 hover:text-white'
                   : 'text-[#486357] hover:text-[#16382B]'
