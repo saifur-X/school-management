@@ -1,8 +1,8 @@
-# Keep JS bridge class, methods, and @JavascriptInterface annotation for R8 release builds
--keepattributes JavascriptInterface
--keep class com.saifurx.ims.MainActivity$AndroidBridge {
-    @android.webkit.JavascriptInterface <methods>;
-}
--keepclassmembers class com.saifurx.ims.MainActivity$AndroidBridge {
-    @android.webkit.JavascriptInterface <methods>;
-}
+# OkHttp & optional platform annotations (prevents R8 release warnings/errors)
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

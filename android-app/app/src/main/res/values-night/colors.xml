@@ -1,9 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="surface_bg">#0B1210</color>
-    <color name="card_bg">#131E1A</color>
-    <color name="text_primary">#F2F7F4</color>
-    <color name="text_secondary">#A8C0B5</color>
-    <color name="status_bar_bg">#0B1210</color>
-    <color name="nav_bar_bg">#0D1915</color>
 </resources>

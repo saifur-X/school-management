@@ -1,4 +1,4 @@
-name: Build i MS Standalone Android APK
+name: Build i MS 100% Native Android APK
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 jobs:
-  build-apk:
+  build-native-apk:
     runs-on: ubuntu-latest
 
     steps:
@@ -47,28 +47,21 @@ jobs:
             echo "key_alias=$SECRET_KEY_ALIAS" >> $GITHUB_OUTPUT
             echo "key_pass=$SECRET_KEY_PASS" >> $GITHUB_OUTPUT
           else
-            echo "Auto-generating a dedicated Release Keystore (no debug key)..."
+            echo "Auto-generating a dedicated 2048-bit Release Keystore..."
             AUTO_PASS=$(openssl rand -hex 16)
             echo "::add-mask::$AUTO_PASS"
-            keytool -genkeypair -noprompt \
-              -keystore "$KEYSTORE_FILE" \
-              -storetype PKCS12 \
-              -alias imsrelease \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass "$AUTO_PASS" \
-              -keypass "$AUTO_PASS" \
-              -dname "CN=i MS, OU=School Portal, O=Saifur Rahaman, L=Murshidabad, ST=West Bengal, C=IN"
+            keytool -genkeypair -noprompt               -keystore "$KEYSTORE_FILE"               -storetype PKCS12               -alias imsrelease               -keyalg RSA               -keysize 2048               -validity 10000               -storepass "$AUTO_PASS"               -keypass "$AUTO_PASS"               -dname "CN=i MS, OU=School Portal, O=Saifur Rahaman, L=Murshidabad, ST=West Bengal, C=IN"
             echo "path=$KEYSTORE_FILE" >> $GITHUB_OUTPUT
             echo "store_pass=$AUTO_PASS" >> $GITHUB_OUTPUT
             echo "key_alias=imsrelease" >> $GITHUB_OUTPUT
             echo "key_pass=$AUTO_PASS" >> $GITHUB_OUTPUT
           fi
 
-      - name: Build Hardened Release APK
+      - name: Build 100% Native Release APK (Kotlin + Jetpack Compose)
         working-directory: android-app
         env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           ANDROID_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.store_pass }}
           ANDROID_KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
@@ -78,14 +71,14 @@ jobs:
       - name: Copy APK to clean filename
         run: |
           mkdir -p dist-apk
-          cp android-app/app/build/outputs/apk/release/app-release.apk dist-apk/i-MS-Android.apk
-          ls -lh dist-apk/i-MS-Android.apk
+          cp android-app/app/build/outputs/apk/release/app-release.apk dist-apk/i-MS-Native-Android.apk
+          ls -lh dist-apk/i-MS-Native-Android.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: i-MS-Android-APK
-          path: dist-apk/i-MS-Android.apk
+          name: i-MS-Native-Android-APK
+          path: dist-apk/i-MS-Native-Android.apk
           retention-days: 90
 
       - name: Publish Direct Download on GitHub Releases
@@ -93,12 +86,14 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Android App (Standalone APK)"
+          name: "i MS Native Android App (v2.0 — Phase 1)"
           body: |
-            Chrome-free standalone Android APK for **i MS — School Management Portal** (v1.0.1 — Hardened Release Build).
-            - Signed with a dedicated 2048-bit Release certificate (no debug key)
-            - Hardened WebView security & R8 release optimization
-            - Built-in Android Print / Save PDF support (Marksheets, Receipts, TC, PVC ID Cards)
-            - WhatsApp alerts, Phone dialer, CSV Import & CSV Export support
-          files: dist-apk/i-MS-Android.apk
+            100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal**.
+            - Zero WebView & Zero Chrome — pure native UI directly connected to Supabase
+            - URL opens the Vercel website; tapping the **i MS** icon opens this native app
+            - Multi-role Login (Admin, Teacher, Student) with live Teacher permission sync
+            - Live animated Dashboard KPIs, Class-wise Bar Chart, Fee Collection Ring, Notice Board & Student Directory
+            - Full Native Student Portal (Attendance %, 12-Month Fee Grid, Notices & Academic Results)
+            - System-aware Light & Dark theme with spring sliding toggle
+          files: dist-apk/i-MS-Native-Android.apk
           make_latest: true

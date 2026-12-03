@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">i MS</string>
-    <string name="portal_url">https://school-management-eight-alpha.vercel.app</string>
-    <string name="offline_title">Internet Connection Nei</string>
-    <string name="offline_desc">i MS portal kholar jonno internet connection dorkar. Mobile data ba Wi-Fi on kore Retry tap koro.</string>
-    <string name="retry_button">Try Again</string>
 </resources>
