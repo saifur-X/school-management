@@ -1,5 +1,6 @@
 import './globals.css';
 import { Plus_Jakarta_Sans, Noto_Sans_Bengali, Fraunces } from 'next/font/google';
+import PwaRegister from '../components/PwaRegister';
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -24,8 +25,28 @@ const bengali = Noto_Sans_Bengali({
 });
 
 export const metadata = {
-  title: 'School Management Portal',
+  title: 'Islamic National School',
   description: 'Editorial modern school ERP, attendance, fees, and academic portal',
+  manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'INS',
+  },
+  icons: {
+    icon: [
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
+};
+
+export const viewport = {
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#16382B' },
+    { media: '(prefers-color-scheme: dark)', color: '#0B1210' },
+  ],
 };
 
 const themeInitScript = `
@@ -49,6 +70,7 @@ export default function RootLayout({ children }) {
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="bg-[#F6EFE2] text-[#16382B] min-h-screen font-sans antialiased selection:bg-[#FF3EA5]/20 selection:text-[#16382B] transition-colors duration-200">
+        <PwaRegister />
         {children}
       </body>
     </html>

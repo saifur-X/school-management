@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Offline — Islamic National School</title>
+  <meta name="theme-color" content="#16382B" />
+  <style>
+    :root {
+      --bg: #F6EFE2;
+      --card: #FFFDF8;
+      --text: #16382B;
+      --muted: #486357;
+      --border: rgba(22, 56, 43, 0.15);
+      --pink: #FF3EA5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0B1210;
+        --card: #131E1A;
+        --text: #F2F7F4;
+        --muted: #A8C0B5;
+        --border: rgba(246, 239, 226, 0.14);
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .card {
+      width: 100%;
+      max-width: 390px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 32px 24px;
+      text-align: center;
+      box-shadow: 0 20px 44px -16px rgba(0, 0, 0, 0.18);
+    }
+    .badge {
+      width: 64px;
+      height: 64px;
+      border-radius: 20px;
+      background: #16382B;
+      color: #F6EFE2;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 18px;
+      border: 2px solid var(--pink);
+      font-weight: 800;
+      font-size: 20px;
+      letter-spacing: 1px;
+    }
+    h1 {
+      font-size: 21px;
+      font-weight: 800;
+      margin-bottom: 8px;
+    }
+    p {
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--muted);
+      margin-bottom: 22px;
+    }
+    button {
+      width: 100%;
+      background: var(--pink);
+      color: #ffffff;
+      border: none;
+      border-radius: 9999px;
+      padding: 13px 20px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 10px 24px -6px rgba(255, 62, 165, 0.45);
+    }
+    button:active { transform: scale(0.97); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">INS</div>
+    <h1>Internet Connection Nei</h1>
+    <p>Islamic National School portal kholar jonno internet connection dorkar. Mobile data ba Wi-Fi on kore abar try koro.</p>
+    <button type="button" onclick="window.location.reload()">Try Again</button>
+  </div>
+</body>
+</html>

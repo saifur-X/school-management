@@ -1,0 +1,42 @@
+{
+  "id": "/",
+  "name": "Islamic National School",
+  "short_name": "INS",
+  "description": "Editorial modern school ERP, attendance, fees, and academic portal",
+  "dir": "ltr",
+  "lang": "en",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "scope": "/",
+  "start_url": "/",
+  "background_color": "#F6EFE2",
+  "theme_color": "#16382B",
+  "categories": [
+    "education",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
