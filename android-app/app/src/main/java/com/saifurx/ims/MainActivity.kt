@@ -35,8 +35,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import java.io.File
-import java.io.FileOutputStream
 
 class MainActivity : AppCompatActivity() {
 
@@ -48,11 +46,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var retryButton: Button
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingExportBytes: ByteArray? = null
     private var lastBackPressedTime: Long = 0L
     private var initialLoadComplete: Boolean = false
     private var pageHadMainFrameError: Boolean = false
 
     private val portalUrl: String by lazy { getString(R.string.portal_url) }
+    private val trustedHost: String by lazy { Uri.parse(portalUrl).host?.lowercase() ?: "" }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -75,6 +75,25 @@ class MainActivity : AppCompatActivity() {
             null
         }
         callback.onReceiveValue(uris)
+    }
+
+    // SAF launcher for saving CSV on Android 7-9 without WRITE_EXTERNAL_STORAGE permission
+    private val createDocumentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val bytes = pendingExportBytes
+        pendingExportBytes = null
+        if (result.resultCode == RESULT_OK && bytes != null) {
+            val uri = result.data?.data
+            if (uri != null) {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    Toast.makeText(this, "File saved successfully!", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "File save error", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -134,7 +153,6 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "No internet connection", Toast.LENGTH_SHORT).show()
             }
         }
-        // Only enable pull-to-refresh when scrolled to the very top
         webView.viewTreeObserver.addOnScrollChangedListener {
             swipeRefresh.isEnabled = webView.scrollY == 0
         }
@@ -146,7 +164,8 @@ class MainActivity : AppCompatActivity() {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
-        settings.allowFileAccess = true
+        // Hardened WebView settings for Google Play Protect compliance
+        settings.allowFileAccess = false
         settings.allowContentAccess = true
         settings.loadWithOverviewMode = true
         settings.useWideViewPort = true
@@ -154,7 +173,7 @@ class MainActivity : AppCompatActivity() {
         settings.builtInZoomControls = false
         settings.displayZoomControls = false
         settings.cacheMode = WebSettings.LOAD_DEFAULT
-        settings.mediaPlaybackRequiresUserGesture = false
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
@@ -169,11 +188,9 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?
             ): Boolean {
                 val uri = request?.url ?: return false
-                val url = uri.toString()
                 val scheme = uri.scheme?.lowercase() ?: ""
                 val host = uri.host?.lowercase() ?: ""
 
-                // Open phone dialer, email, SMS, WhatsApp externally
                 if (scheme == "tel" || scheme == "mailto" || scheme == "sms" || scheme == "whatsapp") {
                     openExternalIntent(uri)
                     return true
@@ -182,19 +199,15 @@ class MainActivity : AppCompatActivity() {
                     openExternalIntent(uri)
                     return true
                 }
-                // Keep our own portal & Supabase hosts inside the app
-                if (host.contains("school-management-eight-alpha.vercel.app") ||
-                    host.contains("supabase.co") ||
-                    url.startsWith(portalUrl)
-                ) {
+                // Only load our exact HTTPS portal inside WebView
+                if (scheme == "https" && host == trustedHost) {
                     return false
                 }
-                // Open external third-party links in browser
                 if (scheme == "http" || scheme == "https") {
                     openExternalIntent(uri)
                     return true
                 }
-                return false
+                return true
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -209,7 +222,7 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 swipeRefresh.isRefreshing = false
                 topProgress.visibility = View.GONE
-                if (!pageHadMainFrameError) {
+                if (!pageHadMainFrameError && isTrustedUrl(url)) {
                     offlineView.visibility = View.GONE
                     injectNativeBridges()
                 }
@@ -264,7 +277,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Intercept blob: and regular file downloads (CSV Export)
         webView.setDownloadListener { url, _, _, mimeType, _ ->
             if (url.startsWith("blob:")) {
                 val safeMime = mimeType ?: "text/csv"
@@ -292,20 +304,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isTrustedUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = Uri.parse(url)
+        return uri.scheme?.lowercase() == "https" && uri.host?.lowercase() == trustedHost
+    }
+
     private fun injectNativeBridges() {
         val bridgeJs = """
             (function() {
               if (window.__imsNativeBridged) return;
               window.__imsNativeBridged = true;
 
-              // Route window.print() directly to Android PrintManager (Save as PDF / Print)
               window.print = function() {
                 if (window.AndroidBridge && window.AndroidBridge.printPage) {
                   window.AndroidBridge.printPage(document.title || 'i MS Document');
                 }
               };
 
-              // Capture filename for CSV / Blob downloads
               document.addEventListener('click', function(e) {
                 var a = e.target && e.target.closest ? e.target.closest('a[download]') : null;
                 if (a && a.getAttribute('download')) {
@@ -363,8 +379,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openExternalIntent(uri: Uri) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, uri)
-            startActivity(intent)
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
         } catch (e: Exception) {
             Toast.makeText(this, "App open kora jayni", Toast.LENGTH_SHORT).show()
         }
@@ -386,6 +401,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun printPage(jobTitle: String?) {
             runOnUiThread {
+                if (!isTrustedUrl(webView.url)) return@runOnUiThread
                 try {
                     val printManager = getSystemService(Context.PRINT_SERVICE) as PrintManager
                     val safeTitle = if (jobTitle.isNullOrBlank()) "i MS Document" else jobTitle
@@ -396,11 +412,7 @@ class MainActivity : AppCompatActivity() {
                         PrintAttributes.Builder().build()
                     )
                 } catch (e: Exception) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Print start kora jayni: ${e.message}",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    Toast.makeText(this@MainActivity, "Print start kora jayni", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -408,40 +420,39 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun saveBase64File(fileName: String?, mimeType: String?, base64Data: String?) {
             if (base64Data.isNullOrBlank()) return
-            val safeName = if (fileName.isNullOrBlank()) "iMS_Export.csv" else fileName
-            val safeMime = if (mimeType.isNullOrBlank()) "text/csv" else mimeType
-            try {
-                val bytes = Base64.decode(base64Data, Base64.DEFAULT)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-                        put(MediaStore.Downloads.MIME_TYPE, safeMime)
-                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            runOnUiThread {
+                if (!isTrustedUrl(webView.url)) return@runOnUiThread
+                val safeName = (if (fileName.isNullOrBlank()) "iMS_Export.csv" else fileName)
+                    .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val safeMime = if (mimeType.isNullOrBlank()) "text/csv" else mimeType
+                try {
+                    val bytes = Base64.decode(base64Data, Base64.DEFAULT)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                            put(MediaStore.Downloads.MIME_TYPE, safeMime)
+                            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        }
+                        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        if (uri != null) {
+                            contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        }
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Saved to Downloads: $safeName",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        pendingExportBytes = bytes
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = safeMime
+                            putExtra(Intent.EXTRA_TITLE, safeName)
+                        }
+                        createDocumentLauncher.launch(intent)
                     }
-                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    if (uri != null) {
-                        contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                    }
-                } else {
-                    val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    if (!downloadsDir.exists()) downloadsDir.mkdirs()
-                    val outFile = File(downloadsDir, safeName)
-                    FileOutputStream(outFile).use { it.write(bytes) }
-                }
-                runOnUiThread {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Saved to Downloads: $safeName",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "File save error: ${e.message}",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "File save error", Toast.LENGTH_SHORT).show()
                 }
             }
         }

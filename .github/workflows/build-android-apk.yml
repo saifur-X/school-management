@@ -30,25 +30,49 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Prepare optional release keystore
+      - name: Prepare Release Signing Keystore
         id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          KEYSTORE_FILE="${{ runner.temp }}/ims-release.keystore"
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/ims-release.keystore"
-            echo "path=${{ runner.temp }}/ims-release.keystore" >> $GITHUB_OUTPUT
+            echo "Using custom release keystore from GitHub Secrets..."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "path=$KEYSTORE_FILE" >> $GITHUB_OUTPUT
+            echo "store_pass=$SECRET_STORE_PASS" >> $GITHUB_OUTPUT
+            echo "key_alias=$SECRET_KEY_ALIAS" >> $GITHUB_OUTPUT
+            echo "key_pass=$SECRET_KEY_PASS" >> $GITHUB_OUTPUT
           else
-            echo "path=" >> $GITHUB_OUTPUT
+            echo "Auto-generating a dedicated Release Keystore (no debug key)..."
+            AUTO_PASS=$(openssl rand -hex 16)
+            echo "::add-mask::$AUTO_PASS"
+            keytool -genkeypair -noprompt \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -alias imsrelease \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$AUTO_PASS" \
+              -keypass "$AUTO_PASS" \
+              -dname "CN=i MS, OU=School Portal, O=Saifur Rahaman, L=Murshidabad, ST=West Bengal, C=IN"
+            echo "path=$KEYSTORE_FILE" >> $GITHUB_OUTPUT
+            echo "store_pass=$AUTO_PASS" >> $GITHUB_OUTPUT
+            echo "key_alias=imsrelease" >> $GITHUB_OUTPUT
+            echo "key_pass=$AUTO_PASS" >> $GITHUB_OUTPUT
           fi
 
-      - name: Build Standalone Android APK
+      - name: Build Hardened Release APK
         working-directory: android-app
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.store_pass }}
+          ANDROID_KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
+          ANDROID_KEY_PASSWORD: ${{ steps.keystore.outputs.key_pass }}
         run: gradle assembleRelease --no-daemon
 
       - name: Copy APK to clean filename
@@ -71,8 +95,9 @@ jobs:
           tag_name: android-latest
           name: "i MS Android App (Standalone APK)"
           body: |
-            Chrome-free standalone Android APK for **i MS — School Management Portal**.
-            - Direct native WebView app (no Chrome required, no URL bar)
+            Chrome-free standalone Android APK for **i MS — School Management Portal** (v1.0.1 — Hardened Release Build).
+            - Signed with a dedicated 2048-bit Release certificate (no debug key)
+            - Hardened WebView security & R8 release optimization
             - Built-in Android Print / Save PDF support (Marksheets, Receipts, TC, PVC ID Cards)
             - WhatsApp alerts, Phone dialer, CSV Import & CSV Export support
           files: dist-apk/i-MS-Android.apk
