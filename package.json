@@ -1,7 +1,15 @@
 {
   "name": "school-management",
-  "version": "1.0.0",
+  "version": "2.0.0",
+  "description": "Cloud School Management Portal (ERP, Attendance, Marksheets, PVC ID Cards & PWA) built with Next.js and Supabase",
   "private": true,
+  "author": "Saifur Rahaman <https://saifurrahaman.vercel.app>",
+  "license": "MIT",
+  "homepage": "https://school-management-eight-alpha.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/saifur-X/school-management.git"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",

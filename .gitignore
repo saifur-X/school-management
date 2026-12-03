@@ -1,0 +1,39 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# Next.js & Build Outputs
+/.next/
+/out/
+/build
+/dist
+
+# Environment Variables & Secrets
+.env
+.env*.local
+.env.production
+
+# Android / PWABuilder Signing Keys & Packages (NEVER commit)
+*.keystore
+*.jks
+*signing-key-info*
+*.apk
+*.aab
+*Google Play package*
+Readme.html
+
+# Vercel
+.vercel
+
+# Debug & Logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Editor & OS files
+.DS_Store
+*.pem
+.vscode/
+.idea/
+*.swp
