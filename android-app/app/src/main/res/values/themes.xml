@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.IMS" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/forest_green</item>
+        <item name="colorPrimaryVariant">@color/forest_dark</item>
+        <item name="colorSecondary">@color/hot_pink</item>
+        <item name="android:statusBarColor">@color/status_bar_bg</item>
+        <item name="android:navigationBarColor">@color/nav_bar_bg</item>
+        <item name="android:windowBackground">@color/surface_bg</item>
+    </style>
+
+    <style name="Theme.IMS.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/forest_green</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.IMS</item>
+    </style>
+</resources>

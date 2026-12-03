@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="forest_green">#16382B</color>
+    <color name="forest_dark">#0B1210</color>
+    <color name="butter_cream">#F6EFE2</color>
+    <color name="hot_pink">#FF3EA5</color>
+    <color name="surface_bg">#F6EFE2</color>
+    <color name="card_bg">#FFFDF8</color>
+    <color name="text_primary">#16382B</color>
+    <color name="text_secondary">#486357</color>
+    <color name="status_bar_bg">#16382B</color>
+    <color name="nav_bar_bg">#16382B</color>
+</resources>

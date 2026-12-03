@@ -8,6 +8,13 @@
 /out/
 /build
 /dist
+/dist-apk
+
+# Android Gradle Build Outputs
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
 
 # Environment Variables & Secrets
 .env
