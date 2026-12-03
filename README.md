@@ -1,4 +1,4 @@
-# Islamic National School — School Management Portal
+# i MS — School Management Portal
 
 ![Next.js](https://img.shields.io/badge/Next.js-14-000000?style=flat-square&logo=next.js)
 ![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)
@@ -7,7 +7,7 @@
 ![PWA](https://img.shields.io/badge/PWA-Android_Ready-FF3EA5?style=flat-square)
 ![License: MIT](https://img.shields.io/badge/License-MIT-16382B?style=flat-square)
 
-A cloud-hosted, mobile-first **School Management System (ERP)** built with **Next.js (App Router)**, **Tailwind CSS**, and **Supabase**. Designed with a soft editorial Light & Dark theme, GPU-accelerated micro-animations, role-based portals, instant PDF printing, and full Progressive Web App (PWA / Android TWA) support.
+**i MS** is a cloud-hosted, mobile-first **School Management System (ERP)** built with **Next.js (App Router)**, **Tailwind CSS**, and **Supabase**. Designed with a soft editorial Light & Dark theme, GPU-accelerated micro-animations, role-based portals, instant PDF printing, and full Progressive Web App (PWA / Android TWA) support.
 
 **Live Portal:** [school-management-eight-alpha.vercel.app](https://school-management-eight-alpha.vercel.app)
 

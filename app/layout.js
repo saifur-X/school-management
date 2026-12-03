@@ -25,13 +25,13 @@ const bengali = Noto_Sans_Bengali({
 });
 
 export const metadata = {
-  title: 'Islamic National School',
-  description: 'Editorial modern school ERP, attendance, fees, and academic portal',
+  title: 'i MS — School Management Portal',
+  description: 'i MS — Editorial modern school ERP, attendance, fees, and academic portal',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'INS',
+    title: 'i MS',
   },
   icons: {
     icon: [

@@ -1,8 +1,8 @@
-// PWABuilder Offline Page Service Worker for Islamic National School
+// PWABuilder Offline Page Service Worker for i MS
 
 importScripts('https://storage.googleapis.com/workbox-cdn/releases/5.1.2/workbox-sw.js');
 
-const CACHE = "ins-pwabuilder-page-v1";
+const CACHE = "ims-pwabuilder-page-v2";
 const offlineFallbackPage = "/offline.html";
 
 self.addEventListener("message", (event) => {

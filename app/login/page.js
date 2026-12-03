@@ -401,7 +401,7 @@ export default function Login() {
                 <div className="h-4 w-36 bg-[#F6EFE2]/20 rounded-full animate-pulse" />
               ) : (
                 <h1 className="font-serif italic font-bold text-base text-[#FFFDF8] truncate">
-                  {schoolBrand.school_name || 'School Portal'}
+                  {schoolBrand.school_name || 'i MS'}
                 </h1>
               )}
               {schoolBrand.address && (
@@ -443,7 +443,7 @@ export default function Login() {
                     </div>
                   ) : (
                     <h1 className="font-serif text-2xl font-bold leading-snug text-[#FFFDF8]">
-                      {schoolBrand.school_name || 'School Portal'}
+                      {schoolBrand.school_name || 'i MS'}
                     </h1>
                   )}
 

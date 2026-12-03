@@ -1230,7 +1230,7 @@ export default function Dashboard() {
   if (!session && !studentSession && !teacherSession) {
     return (
       <div className="min-h-screen cream-canvas flex items-center justify-center text-[#16382B] font-semibold">
-        <Loader2 className="animate-spin mr-2.5 text-[#FF3EA5]" size={22} /> Loading School Portal...
+        <Loader2 className="animate-spin mr-2.5 text-[#FF3EA5]" size={22} /> Loading i MS...
       </div>
     );
   }
@@ -1980,7 +1980,7 @@ export default function Dashboard() {
                 )}
                 <div className="min-w-0">
                   <h1 className="text-sm font-serif italic font-bold text-[#FFFDF8] truncate">
-                    {schoolLoaded ? (school.school_name || 'School Portal') : '...'}
+                    {schoolLoaded ? (school.school_name || 'i MS') : '...'}
                   </h1>
                   <p className="text-[10px] text-[#F6EFE2]/75 font-bold uppercase tracking-wider flex items-center gap-1.5 mt-0.5 truncate">
                     <span className="w-2 h-2 rounded-full bg-[#FF3EA5] live-dot shrink-0"></span>
@@ -2068,7 +2068,7 @@ export default function Dashboard() {
               </button>
               <div className="min-w-0 flex-1 text-center">
                 <span className="font-serif italic font-bold text-sm text-[#16382B] block truncate">
-                  {schoolLoaded ? (school.school_name || 'School Portal') : '...'}
+                  {schoolLoaded ? (school.school_name || 'i MS') : '...'}
                 </span>
               </div>
               {can('students') ? (
@@ -2095,7 +2095,7 @@ export default function Dashboard() {
               <div className="editorial-panel rounded-3xl px-6 py-4 flex justify-between items-center gap-4 stagger-item" style={{ '--stagger': 0 }}>
                 <div className="min-w-0">
                   <h2 className="text-xl font-serif font-extrabold text-[#16382B] tracking-tight truncate">
-                    {schoolLoaded ? (school.school_name || 'School Portal') : '...'}
+                    {schoolLoaded ? (school.school_name || 'i MS') : '...'}
                   </h2>
                   <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-[#486357] font-medium">
                     {school.address && <span className="flex items-center gap-1"><MapPin size={12} className="text-[#FF3EA5]" /> {school.address}</span>}
