@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.school_management_eight_alpha.twa",
+        "sha256_cert_fingerprints": ["B9:F3:5E:4C:F5:E6:EB:2A:17:4A:31:87:6F:59:6F:A2:85:A7:48:36:46:A6:3F:F6:AC:5C:A1:CD:D3:CF:5C:5B"]
+      }
+    }]
