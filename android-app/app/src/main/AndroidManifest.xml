@@ -62,7 +62,7 @@
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="portrait"
             android:stateNotNeeded="true"
-            tools:replace="screenOrientation" />
+            tools:replace="android:screenOrientation" />
 
     </application>
 </manifest>

@@ -207,8 +207,7 @@ fun AttendanceScreen(
                 ScanOptions.CODE_128,
                 ScanOptions.QR_CODE,
                 ScanOptions.CODE_39,
-                ScanOptions.EAN_13,
-                ScanOptions.ALL_CODE_TYPES
+                ScanOptions.EAN_13
             )
             setPrompt("Scan ID Card Barcode or QR Code to mark Present")
             setCameraId(0)
