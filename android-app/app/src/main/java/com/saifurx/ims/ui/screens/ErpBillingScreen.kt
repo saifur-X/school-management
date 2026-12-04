@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +73,7 @@ import com.saifurx.ims.ui.components.AnimatedCounterText
 import com.saifurx.ims.ui.components.FloatingEmptyState
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToLong
 
@@ -85,6 +87,7 @@ fun ErpBillingScreen(
 ) {
     val palette = LocalImsPalette.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var showDefaulters by remember { mutableStateOf(false) }
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
@@ -531,8 +534,10 @@ fun ErpBillingScreen(
                                         receivingStr.toDoubleOrNull() ?: 0.0,
                                         discountStr.toDoubleOrNull() ?: 0.0
                                     ) { receipt ->
-                                        val msg = NativePdfEngine.generateAndPrintFeeReceipt(context, state.school, receipt)
-                                        onToast(msg, false)
+                                        scope.launch {
+                                            val msg = NativePdfEngine.generateAndPrintFeeReceipt(context, state.school, receipt)
+                                            onToast(msg, false)
+                                        }
                                     }
                                 },
                                 enabled = !state.isSubmitting,
@@ -656,8 +661,11 @@ fun ErpBillingScreen(
                                                         items = listOf(ReceiptLineItem(tx.feeType, tx.amount, tx.discount, tx.effectivePaid)),
                                                         totalPaid = tx.effectivePaid
                                                     )
-                                                    val msg = NativePdfEngine.generateAndPrintFeeReceipt(context, state.school, doc)
-                                                    onToast(msg, false)
+                                                    onToast("Preparing receipt PDF...", false)
+                                                    scope.launch {
+                                                        val msg = NativePdfEngine.generateAndPrintFeeReceipt(context, state.school, doc)
+                                                        onToast(msg, false)
+                                                    }
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {

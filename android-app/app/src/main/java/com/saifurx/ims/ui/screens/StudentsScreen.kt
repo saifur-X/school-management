@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +79,7 @@ import com.saifurx.ims.ui.components.FloatingEmptyState
 import com.saifurx.ims.ui.components.PersonAvatar
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
+import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 
@@ -93,6 +95,7 @@ fun StudentsScreen(
 ) {
     val palette = LocalImsPalette.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isTeacher = state.session?.role == UserRole.TEACHER
 
     var statusTab by remember { mutableStateOf("Active") }
@@ -366,8 +369,11 @@ fun StudentsScreen(
                     },
                     onStatus = { statusTarget = st },
                     onPrintTc = {
-                        val msg = NativePdfEngine.generateAndPrintTC(context, state.school, st)
-                        onToast(msg, false)
+                        onToast("Preparing TC PDF...", false)
+                        scope.launch {
+                            val msg = NativePdfEngine.generateAndPrintTC(context, state.school, st)
+                            onToast(msg, false)
+                        }
                     },
                     onDelete = { deleteTarget = st }
                 )

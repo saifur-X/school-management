@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +58,7 @@ import com.saifurx.ims.ui.components.SlidingThemeToggle
 import com.saifurx.ims.ui.components.StaggeredEntrance
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -71,6 +73,7 @@ fun StudentPortalScreen(
 ) {
     val palette = LocalImsPalette.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val student = state.session?.student ?: return
     val cfg = state.findClassConfig(student.studentClass)
     val aMonthly = student.agreedMonthlyFee ?: (cfg?.tuitionFee ?: 0.0)
@@ -389,8 +392,11 @@ fun StudentPortalScreen(
                                                 .clip(CircleShape)
                                                 .background(palette.hotPink)
                                                 .clickable {
-                                                    val msg = NativePdfEngine.generateAndPrintNotice(context, state.school, n)
-                                                    onToast(msg, false)
+                                                    onToast("Preparing notice PDF...", false)
+                                                    scope.launch {
+                                                        val msg = NativePdfEngine.generateAndPrintNotice(context, state.school, n)
+                                                        onToast(msg, false)
+                                                    }
                                                 }
                                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically,

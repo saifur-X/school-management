@@ -55,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +81,7 @@ import com.saifurx.ims.ui.components.PersonAvatar
 import com.saifurx.ims.ui.components.SchoolLogoAvatar
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 // ==============================================================
@@ -95,9 +97,11 @@ fun MarkEntryScreen(
 ) {
     val palette = LocalImsPalette.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
     var examName by remember { mutableStateOf("Annual Examination 2026") }
+    var isPrintingPdf by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.activeClasses) {
         if (selectedClass.isBlank() && state.activeClasses.isNotEmpty()) {
@@ -177,11 +181,19 @@ fun MarkEntryScreen(
                             onClick = {
                                 if (classStudents.isEmpty()) {
                                     onToast("No students to print!", true)
-                                } else {
-                                    val msg = NativePdfEngine.generateAndPrintMarksheets(
-                                        context, state.school, examName, subjects, classStudents, state.classMarks
-                                    )
-                                    onToast(msg, false)
+                                } else if (!isPrintingPdf) {
+                                    isPrintingPdf = true
+                                    onToast("Preparing bulk marksheets PDF...", false)
+                                    scope.launch {
+                                        try {
+                                            val msg = NativePdfEngine.generateAndPrintMarksheets(
+                                                context, state.school, examName, subjects, classStudents, state.classMarks
+                                            )
+                                            onToast(msg, false)
+                                        } finally {
+                                            isPrintingPdf = false
+                                        }
+                                    }
                                 }
                             },
                             enabled = classStudents.isNotEmpty(),
@@ -261,10 +273,20 @@ fun MarkEntryScreen(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    val msg = NativePdfEngine.generateAndPrintMarksheets(
-                                        context, state.school, examName, subjects, listOf(st), state.classMarks
-                                    )
-                                    onToast(msg, false)
+                                    if (!isPrintingPdf) {
+                                        isPrintingPdf = true
+                                        onToast("Preparing marksheet PDF...", false)
+                                        scope.launch {
+                                            try {
+                                                val msg = NativePdfEngine.generateAndPrintMarksheets(
+                                                    context, state.school, examName, subjects, listOf(st), state.classMarks
+                                                )
+                                                onToast(msg, false)
+                                            } finally {
+                                                isPrintingPdf = false
+                                            }
+                                        }
+                                    }
                                 },
                                 shape = CircleShape,
                                 border = BorderStroke(1.dp, palette.textPrimary),
@@ -347,9 +369,11 @@ fun IdCardScreen(
 ) {
     val palette = LocalImsPalette.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
     var selectedStudentId by remember { mutableStateOf<String?>(null) }
+    var isPrintingId by remember { mutableStateOf(false) }
 
     val classStudents = remember(selectedClass, state.activeStudents) {
         state.activeStudents.filter { Formatters.isSameClass(it.studentClass, selectedClass) }
@@ -534,16 +558,32 @@ fun IdCardScreen(
 
                     Button(
                         onClick = {
-                            val msg = NativePdfEngine.generateAndPrintPvcIdCard(context, state.school, selectedStudent)
-                            onToast(msg, false)
+                            if (isPrintingId) return@Button
+                            isPrintingId = true
+                            onToast("Loading logo & photo for ID Card PDF...", false)
+                            scope.launch {
+                                try {
+                                    val msg = NativePdfEngine.generateAndPrintPvcIdCard(context, state.school, selectedStudent)
+                                    onToast(msg, false)
+                                } finally {
+                                    isPrintingId = false
+                                }
+                            }
                         },
+                        enabled = !isPrintingId,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink),
                         modifier = Modifier.fillMaxWidth(0.85f).height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.Print, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Print / Save ISO CR80 PDF", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        if (isPrintingId) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Preparing ID Card PDF...", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        } else {
+                            Icon(Icons.Rounded.Print, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Print / Save ISO CR80 PDF", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
                     }
                 }
             }

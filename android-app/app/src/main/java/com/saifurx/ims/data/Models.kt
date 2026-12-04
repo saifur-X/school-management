@@ -196,6 +196,22 @@ data class ResetSelection(
         get() = students || erpTransactions || attendance || marksheets || notices || staff || classConfigs || schoolSettings
 }
 
+
+data class AdmitCardSubjectSlot(
+    val subject: String,
+    val date: String = "",
+    val time: String = ""
+)
+
+data class AdmitCardConfig(
+    val examName: String = "Annual Examination 2026",
+    val startDate: String = "",
+    val timing: String = "10:30 AM - 01:30 PM",
+    val venue: String = "Main School Campus",
+    val instructions: String = "1. Bring this Admit Card to every examination session.\n2. Report to the exam hall 15 minutes before the scheduled time.\n3. Electronic gadgets and calculators are strictly prohibited.",
+    val schedule: List<AdmitCardSubjectSlot> = emptyList()
+)
+
 object Formatters {
     val MONTHS_SHORT = listOf(
         "Jan", "Feb", "Mar", "Apr", "May", "Jun",

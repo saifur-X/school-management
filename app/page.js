@@ -169,6 +169,16 @@ export default function Dashboard() {
   const [selectedIdStudent, setSelectedIdStudent] = useState(null);
   const [printIdCard, setPrintIdCard] = useState(false);
 
+  // Admit Card Generator State
+  const [admitClass, setAdmitClass] = useState('');
+  const [admitStudent, setAdmitStudent] = useState(null);
+  const [admitExamName, setAdmitExamName] = useState('Annual Examination 2026');
+  const [admitStartDate, setAdmitStartDate] = useState(new Date().toISOString().split('T')[0]);
+  const [admitTiming, setAdmitTiming] = useState('10:30 AM - 01:30 PM');
+  const [admitVenue, setAdmitVenue] = useState('Main School Campus');
+  const [admitSchedule, setAdmitSchedule] = useState([]);
+  const [admitCardPrintData, setAdmitCardPrintData] = useState(null);
+
   // Class Config State
   const [selectedConfigClass, setSelectedConfigClass] = useState('Class 1');
   const [allClassConfigs, setAllClassConfigs] = useState({});
@@ -310,7 +320,7 @@ export default function Dashboard() {
 
   // Redirect teacher back to Overview if Admin revokes their current active tab
   useEffect(() => {
-    if (teacherSession && activeTab !== 'dashboard' && !hasStaffPermission(teacherSession, activeTab)) {
+    if (teacherSession && activeTab !== 'dashboard' && !(activeTab === 'admit_card' && (hasStaffPermission(teacherSession, 'mark_entry') || hasStaffPermission(teacherSession, 'idcard'))) && !hasStaffPermission(teacherSession, activeTab)) {
       setActiveTab('dashboard');
     }
   }, [teacherSession, activeTab]);
@@ -1524,10 +1534,15 @@ export default function Dashboard() {
     { id: 'staff', label: 'Staff & Teachers', icon: Briefcase, perm: 'staff' },
     { id: 'class_mgmt', label: 'Class & Fee Config', icon: Settings, perm: 'class_mgmt' },
     { id: 'erp', label: 'ERP Billing & Fees', icon: DollarSign, perm: 'erp' },
+    { id: 'admit_card', label: 'Exam Admit Cards', icon: FileText, perm: 'admit_card' },
     { id: 'idcard', label: 'PVC ID Cards', icon: CreditCard, perm: 'idcard' },
     { id: 'profile', label: 'School Profile', icon: Building, perm: 'profile' },
   ];
-  const navItems = allNavItems.filter((item) => !item.perm || can(item.perm));
+  const navItems = allNavItems.filter((item) => {
+    if (!item.perm) return true;
+    if (item.perm === 'admit_card') return can('mark_entry') || can('idcard');
+    return can(item.perm);
+  });
 
   const presentCount = Object.values(attendanceRecords).filter((v) => v === 'Present').length;
   const absentCount = Object.values(attendanceRecords).filter((v) => v === 'Absent').length;
@@ -1567,6 +1582,8 @@ export default function Dashboard() {
         printIdCard={printIdCard}
         setPrintIdCard={setPrintIdCard}
         selectedIdStudent={selectedIdStudent}
+        admitCardPrintData={admitCardPrintData}
+        setAdmitCardPrintData={setAdmitCardPrintData}
         isPasswordModalOpen={isPasswordModalOpen}
         setIsPasswordModalOpen={setIsPasswordModalOpen}
         isProcessing={isProcessing}
@@ -3320,6 +3337,334 @@ export default function Dashboard() {
                 )}
               </div>
             )}
+
+            {/* ================= EXAM ADMIT CARD TAB ================= */}
+            {activeTab === 'admit_card' && (can('mark_entry') || can('idcard')) && (() => {
+              const effectiveAdmitClass = admitClass || activeClasses[0] || '';
+              const admitClassStudents = students.filter(
+                (s) => isSameClass(s.student_class, effectiveAdmitClass) && isStudentActive(s)
+              );
+              const previewStudent =
+                admitClassStudents.find((s) => String(s.id) === String(admitStudent?.id)) ||
+                admitClassStudents[0] ||
+                null;
+
+              const selectAdmitClass = (cls) => {
+                setAdmitClass(cls);
+                setAdmitStudent(null);
+                const cfg = getClassConfigFor(cls);
+                const subs = Array.isArray(cfg?.subjects) ? cfg.subjects : [];
+                setAdmitSchedule(subs.map((sub) => ({ subject: sub.name || '', date: '', time: '' })));
+              };
+
+              const launchAdmitPrint = (targetStudents) => {
+                if (!targetStudents || targetStudents.length === 0) {
+                  return showToast('No students available to print Admit Card.', 'error');
+                }
+                setAdmitCardPrintData({
+                  examName: admitExamName || 'Examination',
+                  startDate: admitStartDate,
+                  timing: admitTiming,
+                  venue: admitVenue,
+                  schedule: admitSchedule,
+                  students: targetStudents,
+                });
+              };
+
+              return (
+                <div className="space-y-6 animate-fade-in">
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                    <div>
+                      <h3 className="font-serif text-3xl font-bold text-[#16382B]">
+                        Exam <span className="italic text-[#FF3EA5]">Admit Cards</span>
+                      </h3>
+                      <p className="text-xs text-[#486357] mt-0.5">
+                        Generate single or bulk A4 Admit Cards with school logo watermark, student photo, and timetable.
+                      </p>
+                    </div>
+                    {admitClassStudents.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => launchAdmitPrint(admitClassStudents)}
+                        className="btn-forest px-5 py-2.5 text-xs flex items-center gap-2 shrink-0"
+                      >
+                        <Printer size={15} className="text-[#FF3EA5]" />
+                        Bulk Print {effectiveAdmitClass} ({admitClassStudents.length})
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    {/* Left Config Form */}
+                    <div className="lg:col-span-5 editorial-panel rounded-3xl p-6 space-y-5">
+                      <div>
+                        <label className="text-[11px] text-[#486357] block mb-2 font-bold uppercase tracking-wider">
+                          1. Select Class
+                        </label>
+                        <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+                          {activeClasses.map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              onClick={() => selectAdmitClass(c)}
+                              className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
+                                isSameClass(effectiveAdmitClass, c)
+                                  ? 'bg-[#16382B] text-[#F6EFE2]'
+                                  : 'bg-[#FAF5EA] text-[#486357] border border-[#16382B]/15'
+                              }`}
+                            >
+                              {c}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-3">
+                        <label className="text-[11px] text-[#486357] block font-bold uppercase tracking-wider">
+                          2. Examination Details
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {['Term 1 Exam 2026', 'Term 2 Exam 2026', 'Annual Examination 2026'].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setAdmitExamName(preset)}
+                              className={`px-3 py-1 rounded-full text-[11px] font-bold transition ${
+                                admitExamName === preset
+                                  ? 'bg-[#FF3EA5] text-white'
+                                  : 'bg-[#EFE6D5] text-[#486357] hover:text-[#16382B]'
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="text"
+                          value={admitExamName}
+                          onChange={(e) => setAdmitExamName(e.target.value)}
+                          placeholder="Examination Title"
+                          className="input-editorial font-bold"
+                        />
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="text-[11px] text-[#486357] font-semibold block mb-1">Start Date</label>
+                            <input
+                              type="date"
+                              value={admitStartDate}
+                              onChange={(e) => setAdmitStartDate(e.target.value)}
+                              className="input-editorial text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[11px] text-[#486357] font-semibold block mb-1">Exam Timing</label>
+                            <input
+                              type="text"
+                              value={admitTiming}
+                              onChange={(e) => setAdmitTiming(e.target.value)}
+                              placeholder="10:30 AM - 01:30 PM"
+                              className="input-editorial text-xs"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="text-[11px] text-[#486357] font-semibold block mb-1">Venue / Exam Hall</label>
+                          <input
+                            type="text"
+                            value={admitVenue}
+                            onChange={(e) => setAdmitVenue(e.target.value)}
+                            placeholder="Main School Campus"
+                            className="input-editorial text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Optional Subject Timetable */}
+                      <div className="pt-3 border-t border-[#16382B]/10 space-y-2">
+                        <div className="flex justify-between items-center">
+                          <label className="text-[11px] text-[#486357] font-bold uppercase tracking-wider">
+                            3. Subject Schedule (Optional)
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setAdmitSchedule([...admitSchedule, { subject: '', date: '', time: '' }])}
+                            className="text-[11px] font-bold text-[#FF3EA5] hover:underline"
+                          >
+                            + Add Row
+                          </button>
+                        </div>
+                        {admitSchedule.map((slot, idx) => (
+                          <div key={idx} className="flex gap-1.5 items-center">
+                            <input
+                              type="text"
+                              placeholder="Subject"
+                              value={slot.subject}
+                              onChange={(e) => {
+                                const next = [...admitSchedule];
+                                next[idx] = { ...next[idx], subject: e.target.value };
+                                setAdmitSchedule(next);
+                              }}
+                              className="input-editorial flex-1 text-xs py-1.5 px-2.5"
+                            />
+                            <input
+                              type="text"
+                              placeholder="DD/MM"
+                              value={slot.date}
+                              onChange={(e) => {
+                                const next = [...admitSchedule];
+                                next[idx] = { ...next[idx], date: e.target.value };
+                                setAdmitSchedule(next);
+                              }}
+                              className="input-editorial w-20 text-xs py-1.5 px-2"
+                            />
+                            <input
+                              type="text"
+                              placeholder="Time"
+                              value={slot.time}
+                              onChange={(e) => {
+                                const next = [...admitSchedule];
+                                next[idx] = { ...next[idx], time: e.target.value };
+                                setAdmitSchedule(next);
+                              }}
+                              className="input-editorial w-20 text-xs py-1.5 px-2"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setAdmitSchedule(admitSchedule.filter((_, i) => i !== idx))}
+                              className="bg-rose-100 text-rose-700 p-1.5 rounded-full shrink-0"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div>
+                        <label className="text-[11px] text-[#486357] block mb-2 font-bold uppercase tracking-wider">
+                          4. Select Student for Preview
+                        </label>
+                        <select
+                          value={previewStudent?.id ? String(previewStudent.id) : ''}
+                          onChange={(e) =>
+                            setAdmitStudent(admitClassStudents.find((s) => String(s.id) === String(e.target.value)) || null)
+                          }
+                          className="input-editorial font-bold"
+                        >
+                          {admitClassStudents.length === 0 && <option value="">No students in this class</option>}
+                          {admitClassStudents.map((s) => (
+                            <option key={s.id} value={String(s.id)}>
+                              {s.name} (Roll #{s.roll_no})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Right Live Preview */}
+                    <div className="lg:col-span-7 editorial-panel rounded-3xl p-6 flex flex-col justify-between gap-5">
+                      {previewStudent ? (
+                        <>
+                          <div className="keep-light relative overflow-hidden bg-white text-slate-900 rounded-2xl border-2 border-[#16382B] shadow-md">
+                            {school.logo_url && (
+                              <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                                <img
+                                  src={normalizeImageUrl(school.logo_url, 600)}
+                                  referrerPolicy="no-referrer"
+                                  onError={handleImgError(school.logo_url, false)}
+                                  alt=""
+                                  aria-hidden="true"
+                                  className="w-44 h-44 object-contain opacity-[0.08] select-none"
+                                />
+                              </div>
+                            )}
+
+                            <div className="relative z-10 bg-[#F6EFE2] border-b-2 border-[#FF3EA5] px-4 py-3 flex items-center gap-3">
+                              {school.logo_url ? (
+                                <img
+                                  src={normalizeImageUrl(school.logo_url, 400)}
+                                  referrerPolicy="no-referrer"
+                                  onError={handleImgError(school.logo_url, false)}
+                                  alt="Logo"
+                                  className="w-11 h-11 rounded-xl bg-white p-1 object-contain border border-[#16382B]/15 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-11 h-11 rounded-xl bg-[#16382B] text-[#F6EFE2] flex items-center justify-center shrink-0">
+                                  <School size={22} />
+                                </div>
+                              )}
+                              <div className="flex-1 text-center pr-8">
+                                <h4 className="font-serif font-extrabold text-sm uppercase text-[#16382B]">
+                                  {school.school_name || 'i MS SCHOOL'}
+                                </h4>
+                                <p className="text-[10px] text-[#486357] truncate">{school.address || ''}</p>
+                                <span className="inline-block mt-1 bg-[#16382B] text-[#F6EFE2] px-3 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider">
+                                  ADMIT CARD — {admitExamName || 'EXAMINATION'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="relative z-10 p-4 space-y-3">
+                              <div className="flex gap-3 items-start">
+                                <div className="flex-1 grid grid-cols-2 gap-1.5 bg-[#FAF5EA]/90 border border-[#16382B]/15 rounded-xl p-3 text-xs">
+                                  <p className="col-span-2 font-bold text-[#16382B] text-sm">{previewStudent.name}</p>
+                                  <p><span className="text-slate-500">Class:</span> <strong>{previewStudent.student_class}</strong></p>
+                                  <p><span className="text-slate-500">Roll:</span> <strong className="text-[#C81B78]">#{previewStudent.roll_no}</strong></p>
+                                  <p><span className="text-slate-500">ID:</span> <strong className="font-mono">{previewStudent.unique_id || 'N/A'}</strong></p>
+                                  <p><span className="text-slate-500">DOB:</span> <strong>{previewStudent.dob || 'N/A'}</strong></p>
+                                  <p className="col-span-2 text-[11px]"><span className="text-slate-500">Father:</span> <strong>{previewStudent.father_name || 'N/A'}</strong></p>
+                                  <p className="col-span-2 pt-1 border-t border-[#16382B]/10 text-[10px] font-bold text-[#16382B]">
+                                    {admitStartDate ? `Start: ${admitStartDate}` : ''}
+                                    {admitTiming ? ` · ${admitTiming}` : ''}
+                                    {admitVenue ? ` · ${admitVenue}` : ''}
+                                  </p>
+                                </div>
+                                <div className="w-20 h-24 rounded-xl border-2 border-[#16382B] bg-[#FAF5EA] overflow-hidden shrink-0">
+                                  <img
+                                    src={getPhotoSrc(previewStudent.photo_url, 400)}
+                                    referrerPolicy="no-referrer"
+                                    onError={handleImgError(previewStudent.photo_url)}
+                                    alt={previewStudent.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex justify-between items-end pt-6 text-[10px] font-bold text-slate-700">
+                                <span className="border-t border-slate-500 pt-1 px-2">Candidate</span>
+                                <span className="border-t border-slate-500 pt-1 px-2">Exam Controller</span>
+                                <span className="border-t border-slate-500 pt-1 px-2">Principal</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-3">
+                            <button
+                              type="button"
+                              onClick={() => launchAdmitPrint([previewStudent])}
+                              className="btn-pink flex-1 py-3 px-5 text-xs flex items-center justify-center gap-2"
+                            >
+                              <Printer size={15} /> Print Student Admit Card PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => launchAdmitPrint(admitClassStudents)}
+                              className="btn-forest flex-1 py-3 px-5 text-xs flex items-center justify-center gap-2"
+                            >
+                              <Printer size={15} className="text-[#FF3EA5]" /> Bulk Print Class ({admitClassStudents.length})
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="flex flex-col items-center justify-center p-12 text-center text-[#647F73] border border-dashed border-[#16382B]/20 rounded-2xl empty-breathe-box">
+                          <FileText size={28} className="mb-2 text-[#FF3EA5] empty-float-icon" />
+                          <p className="text-xs font-semibold">Select a class with active students to preview Admit Cards.</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* ================= PVC ID CARD TAB ================= */}
             {activeTab === 'idcard' && can('idcard') && (

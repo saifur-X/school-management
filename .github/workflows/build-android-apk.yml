@@ -86,7 +86,7 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Native Android App (v2.1.1 — Bugfix & English Release)"
+          name: "i MS Native Android App (v2.2.0 — Admit Cards, PDF Logo & Watermark)"
           body: |
             100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal**.
             - Zero WebView & Zero Chrome — pure native UI directly connected to Supabase

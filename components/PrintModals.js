@@ -29,6 +29,8 @@ export default function PrintModals({
   printIdCard,
   setPrintIdCard,
   selectedIdStudent,
+  admitCardPrintData,
+  setAdmitCardPrintData,
   isPasswordModalOpen,
   setIsPasswordModalOpen,
   isProcessing,
@@ -39,7 +41,7 @@ export default function PrintModals({
   const [pwLoading, setPwLoading] = useState(false);
 
   useEffect(() => {
-    const isA4 = Boolean(receiptData || tcPrintData || selectedNoticeToPrint);
+    const isA4 = Boolean(receiptData || tcPrintData || selectedNoticeToPrint || admitCardPrintData);
     const isPvc = Boolean(printIdCard && selectedIdStudent);
 
     document.body.classList.toggle('printing-a4', isA4);
@@ -48,7 +50,7 @@ export default function PrintModals({
     return () => {
       document.body.classList.remove('printing-a4', 'printing-pvc');
     };
-  }, [receiptData, tcPrintData, selectedNoticeToPrint, printIdCard, selectedIdStudent]);
+  }, [receiptData, tcPrintData, selectedNoticeToPrint, admitCardPrintData, printIdCard, selectedIdStudent]);
 
   const handlePasswordChange = async (e) => {
     e.preventDefault();
@@ -542,6 +544,175 @@ export default function PrintModals({
           </div>
         </div>
       )}
+
+      {/* 7. OFFICIAL EXAM ADMIT CARD A4 PRINT MODAL (2 Cards per A4 Portrait Page + Logo Watermark) */}
+      {admitCardPrintData && admitCardPrintData.students?.length > 0 && (
+        <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+          <style dangerouslySetInnerHTML={{ __html: `@media print { @page { size: A4 portrait; margin: 7mm; } }` }} />
+          <div className="max-w-3xl w-full flex justify-between items-center mb-4 no-print">
+            <button onClick={() => setAdmitCardPrintData(null)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
+              <X size={16} /> Close
+            </button>
+            <button onClick={() => window.print()} className="btn-pink px-6 py-2.5 text-xs flex items-center gap-2">
+              <Printer size={16} /> Print / Save Admit Card PDF ({admitCardPrintData.students.length})
+            </button>
+          </div>
+
+          <div className="w-full max-w-3xl space-y-6 print:space-y-0">
+            {Array.from({ length: Math.ceil(admitCardPrintData.students.length / 2) }).map((_, pairIdx) => {
+              const pair = admitCardPrintData.students.slice(pairIdx * 2, pairIdx * 2 + 2);
+              const isLastPage = pairIdx === Math.ceil(admitCardPrintData.students.length / 2) - 1;
+              return (
+                <div
+                  key={pairIdx}
+                  className={`flex flex-col gap-5 print:gap-3 ${!isLastPage ? 'print:break-after-page' : ''}`}
+                >
+                  {pair.map((st, cardIdx) => (
+                    <div key={st.id}>
+                      <div className="keep-light relative overflow-hidden bg-white text-slate-900 rounded-2xl print:rounded-lg border-2 border-[#16382B] shadow-xl print:shadow-none">
+                        {/* Centered School Logo Watermark */}
+                        {school.logo_url && (
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                            <img
+                              src={normalizeImageUrl(school.logo_url, 600)}
+                              referrerPolicy="no-referrer"
+                              onError={handleImgError(school.logo_url, false)}
+                              alt=""
+                              aria-hidden="true"
+                              className="w-44 h-44 object-contain opacity-[0.08] select-none"
+                            />
+                          </div>
+                        )}
+
+                        {/* Cream Top Header */}
+                        <div className="relative z-10 bg-[#F6EFE2] border-b-2 border-[#FF3EA5] px-5 py-3 flex items-center gap-3">
+                          {school.logo_url ? (
+                            <img
+                              src={normalizeImageUrl(school.logo_url, 500)}
+                              referrerPolicy="no-referrer"
+                              onError={handleImgError(school.logo_url, false)}
+                              alt="Logo"
+                              className="w-12 h-12 rounded-xl bg-white p-1 object-contain border border-[#16382B]/15 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-xl bg-[#16382B] text-[#F6EFE2] flex items-center justify-center shrink-0">
+                              <School size={24} />
+                            </div>
+                          )}
+                          <div className="flex-1 text-center pr-12">
+                            <h2 className="text-base font-serif font-extrabold uppercase tracking-wide text-[#16382B] leading-tight">
+                              {school.school_name || 'SCHOOL MANAGEMENT SYSTEM'}
+                            </h2>
+                            <p className="text-[10px] text-[#486357] font-medium">
+                              {school.address || ''}
+                              {school.phone ? ` | Tel: ${school.phone}` : ''}
+                            </p>
+                            <span className="inline-block mt-1 bg-[#16382B] text-[#F6EFE2] px-4 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider">
+                              ADMIT CARD — {admitCardPrintData.examName || 'EXAMINATION'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Candidate Info + Student Photo */}
+                        <div className="relative z-10 p-4 space-y-3">
+                          <div className="flex gap-3 items-start">
+                            <div className="flex-1 grid grid-cols-2 gap-x-3 gap-y-1.5 bg-[#FAF5EA]/90 border border-[#16382B]/15 rounded-xl p-3 text-[11px]">
+                              <p className="col-span-2">
+                                <span className="text-slate-500">Candidate Name:</span>{' '}
+                                <strong className="text-[#16382B] text-xs">{st.name}</strong>
+                              </p>
+                              <p>
+                                <span className="text-slate-500">Class:</span>{' '}
+                                <strong className="text-[#16382B]">{st.student_class}</strong>
+                              </p>
+                              <p>
+                                <span className="text-slate-500">Roll No:</span>{' '}
+                                <strong className="text-[#C81B78]">#{st.roll_no}</strong>
+                              </p>
+                              <p>
+                                <span className="text-slate-500">Unique ID:</span>{' '}
+                                <strong className="font-mono text-[#16382B]">{st.unique_id || 'N/A'}</strong>
+                              </p>
+                              <p>
+                                <span className="text-slate-500">DOB:</span>{' '}
+                                <strong className="text-[#16382B]">{st.dob || 'N/A'}</strong>
+                              </p>
+                              <p className="col-span-2">
+                                <span className="text-slate-500">Father&apos;s Name:</span>{' '}
+                                <strong className="text-[#16382B]">{st.father_name || 'N/A'}</strong>
+                              </p>
+                              <p className="col-span-2 pt-1 border-t border-[#16382B]/10 text-[10px] font-bold text-[#16382B]">
+                                {admitCardPrintData.startDate ? `Start: ${admitCardPrintData.startDate}` : ''}
+                                {admitCardPrintData.timing ? `  |  Time: ${admitCardPrintData.timing}` : ''}
+                                {admitCardPrintData.venue ? `  |  Venue: ${admitCardPrintData.venue}` : ''}
+                              </p>
+                            </div>
+
+                            <div className="w-[82px] h-[96px] rounded-xl border-2 border-[#16382B] bg-[#FAF5EA] overflow-hidden shrink-0 flex items-center justify-center">
+                              <img
+                                src={getPhotoSrc(st.photo_url, 400)}
+                                referrerPolicy="no-referrer"
+                                onError={handleImgError(st.photo_url)}
+                                alt={st.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Optional Subject Schedule Grid */}
+                          {(admitCardPrintData.schedule || []).filter((s) => s.subject?.trim()).length > 0 && (
+                            <div>
+                              <p className="text-[9px] font-extrabold uppercase tracking-wider text-[#16382B] mb-1">
+                                Examination Schedule
+                              </p>
+                              <div className="grid grid-cols-2 gap-1 text-[10px]">
+                                {admitCardPrintData.schedule
+                                  .filter((s) => s.subject?.trim())
+                                  .slice(0, 8)
+                                  .map((slot, sIdx) => (
+                                    <div
+                                      key={sIdx}
+                                      className="flex justify-between items-center bg-[#FAF5EA]/90 border border-[#16382B]/15 rounded px-2 py-1"
+                                    >
+                                      <span className="font-bold text-[#16382B] truncate pr-2">{slot.subject}</span>
+                                      <span className="text-[9px] text-slate-600 shrink-0">
+                                        {[slot.date, slot.time].filter(Boolean).join(' · ') || 'As scheduled'}
+                                      </span>
+                                    </div>
+                                  ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Instructions */}
+                          <div className="text-[9px] text-slate-600 leading-snug border-t border-[#16382B]/10 pt-2">
+                            <span className="font-extrabold text-[#C81B78] uppercase mr-1">Instructions:</span>
+                            Bring this Admit Card to every examination session. Report 15 minutes before scheduled time. Electronic gadgets are prohibited.
+                          </div>
+
+                          {/* 3 Signature Blocks */}
+                          <div className="flex justify-between items-end pt-6 text-[10px] font-bold text-slate-800">
+                            <div className="text-center border-t border-slate-700 pt-1 w-32">Candidate Signature</div>
+                            <div className="text-center border-t border-slate-700 pt-1 w-32">Exam Controller</div>
+                            <div className="text-center border-t border-slate-700 pt-1 w-36">
+                              Principal Signature
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {cardIdx === 0 && pair.length > 1 && (
+                        <div className="border-t border-dashed border-slate-400 my-3 print:my-2" />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
     </>
   );
 }

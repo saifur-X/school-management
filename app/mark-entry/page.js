@@ -316,8 +316,20 @@ export default function MarkEntryPage() {
 
             return (
               <div key={st.id} className="keep-light print-wrapper bg-white mb-8 print:mb-0">
-                <div className="print-card bg-white border-4 border-[#16382B] p-6 rounded-xl shadow-xl flex flex-col justify-between max-w-5xl w-full">
-                  <div>
+                <div className="print-card relative overflow-hidden bg-white border-4 border-[#16382B] p-6 rounded-xl shadow-xl flex flex-col justify-between max-w-5xl w-full">
+                  {school.logo_url && (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                      <img
+                        src={normalizeImageUrl(school.logo_url, 600)}
+                        referrerPolicy="no-referrer"
+                        onError={handleImgError(school.logo_url, false)}
+                        alt=""
+                        aria-hidden="true"
+                        className="w-72 h-72 object-contain opacity-[0.08] select-none"
+                      />
+                    </div>
+                  )}
+                  <div className="relative z-10">
                     <div className="flex flex-col items-center text-center border-b-2 border-[#16382B] pb-2.5 mb-3">
                       {school.logo_url && (
                         <img

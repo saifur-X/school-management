@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.AssignmentInd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Business
@@ -70,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,6 +107,7 @@ import com.saifurx.ims.ui.components.SlidingThemeToggle
 import com.saifurx.ims.ui.components.StaggeredEntrance
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
+import kotlinx.coroutines.launch
 
 private enum class AppSection(val title: String) {
     HOME("Overview"),
@@ -112,6 +115,7 @@ private enum class AppSection(val title: String) {
     ATTENDANCE("Attendance"),
     ERP("ERP Billing"),
     MARK_ENTRY("Mark Entry"),
+    ADMIT_CARDS("Exam Admit Cards"),
     ID_CARDS("PVC ID Cards"),
     STAFF("Staff & Teachers"),
     CLASS_CONFIG("Class & Fee Config"),
@@ -160,6 +164,7 @@ fun AdminDashboardScreen(
 ) {
     val palette = LocalImsPalette.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isTeacher = state.session?.role == UserRole.TEACHER
 
     var activeSection by remember { mutableStateOf(AppSection.HOME) }
@@ -293,8 +298,11 @@ fun AdminDashboardScreen(
                     onSetTheme = onSetTheme,
                     onOpenNoticeDialog = { showNoticeDialog = true },
                     onPrintNotice = { notice ->
-                        val msg = NativePdfEngine.generateAndPrintNotice(context, state.school, notice)
-                        onToast(msg, false)
+                        onToast("Preparing notice PDF...", false)
+                        scope.launch {
+                            val msg = NativePdfEngine.generateAndPrintNotice(context, state.school, notice)
+                            onToast(msg, false)
+                        }
                     },
                     onRequestDeleteNotice = { noticeToDelete = it }
                 )
@@ -332,6 +340,11 @@ fun AdminDashboardScreen(
                     onLoadMarks = onLoadClassMarks,
                     onUpdateMark = onUpdateMark,
                     onSaveAllMarks = onSaveAllMarks,
+                    onToast = onToast
+                )
+
+                AppSection.ADMIT_CARDS -> AdmitCardScreen(
+                    state = state,
                     onToast = onToast
                 )
 
@@ -793,6 +806,7 @@ private fun MoreNavigationDrawerSheet(
 
         val menuItems = buildList {
             if (state.can("mark_entry")) add(Triple(AppSection.MARK_ENTRY, "Mark Entry & Transcripts PDF", Icons.Rounded.Grade))
+            if (state.can("mark_entry") || state.can("idcard")) add(Triple(AppSection.ADMIT_CARDS, "Exam Admit Cards (Single & Bulk PDF)", Icons.Rounded.AssignmentInd))
             if (state.can("idcard")) add(Triple(AppSection.ID_CARDS, "PVC ID Cards (ISO CR80)", Icons.Rounded.Badge))
             if (state.can("staff")) add(Triple(AppSection.STAFF, "Staff, Teachers & Access Control", Icons.Rounded.Work))
             if (state.can("class_mgmt")) add(Triple(AppSection.CLASS_CONFIG, "Class, Subjects & Fee Config", Icons.Rounded.Settings))
