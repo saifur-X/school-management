@@ -44,7 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saifurx.ims.data.Formatters
 import com.saifurx.ims.data.MonthBadgeKind
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.ui.platform.LocalContext
 import com.saifurx.ims.data.ThemePreference
+import com.saifurx.ims.pdf.NativePdfEngine
 import com.saifurx.ims.ui.components.AnimatedCounterText
 import com.saifurx.ims.ui.components.FloatingEmptyState
 import com.saifurx.ims.ui.components.PersonAvatar
@@ -62,9 +66,11 @@ fun StudentPortalScreen(
     state: AppUiState,
     onSetTheme: (ThemePreference) -> Unit,
     onRefresh: () -> Unit,
+    onToast: (String, Boolean) -> Unit,
     onLogout: () -> Unit
 ) {
     val palette = LocalImsPalette.current
+    val context = LocalContext.current
     val student = state.session?.student ?: return
     val cfg = state.findClassConfig(student.studentClass)
     val aMonthly = student.agreedMonthlyFee ?: (cfg?.tuitionFee ?: 0.0)
@@ -377,6 +383,22 @@ fun StudentPortalScreen(
                                         }
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Text(n.content, fontSize = 12.sp, color = palette.textSecondary, lineHeight = 18.sp)
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(palette.hotPink)
+                                                .clickable {
+                                                    val msg = NativePdfEngine.generateAndPrintNotice(context, state.school, n)
+                                                    onToast(msg, false)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Print, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                            Text("Download Official PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        }
                                     }
                                 }
                             }

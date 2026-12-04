@@ -60,10 +60,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     when {
                         !state.initialized -> {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = palette.hotPink)
                             }
                         }
@@ -85,6 +82,7 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 onSetTheme = vm::setTheme,
                                 onRefresh = vm::refreshAll,
+                                onToast = vm::showToast,
                                 onLogout = vm::logout
                             )
                         }
@@ -96,6 +94,30 @@ class MainActivity : ComponentActivity() {
                                 onRefresh = vm::refreshAll,
                                 onPublishNotice = vm::publishNotice,
                                 onDeleteNotice = vm::deleteNotice,
+                                onSaveStudent = vm::saveStudent,
+                                onUpdateStudentStatus = vm::updateStudentStatus,
+                                onDeleteStudent = vm::deleteStudent,
+                                onPromoteClass = vm::promoteClass,
+                                onImportCsvText = vm::importStudentsFromCsvText,
+                                onLoadDailyAttendance = vm::loadDailyAttendance,
+                                onLoadMonthlyAttendance = vm::loadMonthlyAttendance,
+                                onSetDayType = vm::setDayType,
+                                onMarkSingleAttendance = vm::markSingleAttendance,
+                                onMarkBulkAttendance = vm::markBulkAttendance,
+                                onSaveFeeOverride = vm::saveStudentAgreedFees,
+                                onCollectPayment = vm::collectFeePayment,
+                                onUpdateTx = vm::updateTransaction,
+                                onSaveClassConfig = vm::saveClassConfig,
+                                onSaveStaff = vm::saveStaff,
+                                onUpdateStaffAccess = vm::updateStaffAccess,
+                                onDeleteStaff = vm::deleteStaff,
+                                onLoadClassMarks = vm::loadClassMarks,
+                                onUpdateMark = vm::updateLocalMark,
+                                onSaveAllMarks = vm::saveAllMarks,
+                                onSaveSchoolProfile = vm::saveSchoolProfile,
+                                onChangeAdminPassword = vm::changeAdminPassword,
+                                onSystemReset = vm::executeSystemReset,
+                                onToast = vm::showToast,
                                 onLogout = vm::logout
                             )
                         }

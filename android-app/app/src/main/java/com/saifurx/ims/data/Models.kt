@@ -9,6 +9,14 @@ enum class UserRole { ADMIN, TEACHER, STUDENT }
 
 enum class ThemePreference { SYSTEM, LIGHT, DARK }
 
+data class SubjectConfig(
+    val name: String = "",
+    val oral: Int = 20,
+    val theory: Int = 80
+) {
+    val maxTotal: Int get() = oral + theory
+}
+
 data class SchoolSettings(
     val schoolName: String = "",
     val address: String = "",
@@ -29,30 +37,35 @@ data class ClassConfig(
     val className: String,
     val academicYear: String = "2026",
     val startMonth: Int = 1,
-    val admissionFee: Double = 0.0,
-    val tuitionFee: Double = 0.0,
-    val exam1Fee: Double = 0.0,
-    val exam2Fee: Double = 0.0,
-    val exam3Fee: Double = 0.0,
+    val subjects: List<SubjectConfig> = emptyList(),
+    val admissionFee: Double = 1000.0,
+    val tuitionFee: Double = 500.0,
+    val exam1Fee: Double = 200.0,
+    val exam2Fee: Double = 200.0,
+    val exam3Fee: Double = 200.0,
     val customFee: Double = 0.0
 )
 
 data class StudentRecord(
-    val id: Long,
+    val id: Long = 0L,
     val uniqueId: String = "",
     val rollNo: Int = 0,
     val name: String = "",
     val fatherName: String = "",
     val motherName: String = "",
     val dob: String = "",
-    val studentClass: String = "",
+    val studentClass: String = "Class 1",
     val phone: String = "",
     val bloodGroup: String = "",
     val address: String = "",
     val gender: String = "Male",
     val photoUrl: String = "",
+    val aadharNo: String = "",
+    val religion: String = "",
+    val category: String = "General",
     val status: String = "Active",
     val passoutYear: String = "",
+    val transferDate: String = "",
     val tcReason: String = "",
     val agreedMonthlyFee: Double? = null,
     val agreedAdmissionFee: Double? = null
@@ -62,10 +75,11 @@ data class StudentRecord(
 }
 
 data class StaffRecord(
-    val id: Long,
+    val id: Long = 0L,
     val name: String = "",
     val role: String = "Teacher",
     val phone: String = "",
+    val password: String = "",
     val salary: Double = 0.0,
     val status: String = "Active",
     val permissionsJson: String = "{}"
@@ -75,8 +89,8 @@ data class StaffRecord(
 }
 
 data class ErpTransaction(
-    val id: Long,
-    val studentId: Long,
+    val id: Long = 0L,
+    val studentId: Long = 0L,
     val feeType: String = "",
     val amount: Double = 0.0,
     val discount: Double = 0.0,
@@ -93,8 +107,29 @@ data class ErpTransaction(
         get() = effectivePaid + discount
 }
 
+data class PendingDueItem(
+    val student: StudentRecord,
+    val feeType: String,
+    val pendingAmount: Double
+)
+
+data class ReceiptLineItem(
+    val feeType: String,
+    val payable: Double,
+    val discount: Double,
+    val paid: Double
+)
+
+data class ReceiptDocument(
+    val invoiceNo: String,
+    val date: String,
+    val student: StudentRecord,
+    val items: List<ReceiptLineItem>,
+    val totalPaid: Double
+)
+
 data class NoticeRecord(
-    val id: Long,
+    val id: Long = 0L,
     val title: String = "",
     val content: String = "",
     val targetClass: String = "All",
@@ -114,6 +149,7 @@ data class MarksheetRecord(
     val studentId: Long = 0L,
     val className: String = "",
     val examName: String = "",
+    val marksMap: Map<String, Int> = emptyMap(),
     val subjectTotals: List<Pair<String, Int>> = emptyList()
 )
 
@@ -146,15 +182,61 @@ data class UserSession(
     val student: StudentRecord? = null
 )
 
+data class ResetSelection(
+    val students: Boolean = false,
+    val erpTransactions: Boolean = false,
+    val attendance: Boolean = false,
+    val marksheets: Boolean = false,
+    val notices: Boolean = false,
+    val staff: Boolean = false,
+    val classConfigs: Boolean = false,
+    val schoolSettings: Boolean = false
+) {
+    val hasAnySelected: Boolean
+        get() = students || erpTransactions || attendance || marksheets || notices || staff || classConfigs || schoolSettings
+}
+
 object Formatters {
     val MONTHS_SHORT = listOf(
         "Jan", "Feb", "Mar", "Apr", "May", "Jun",
         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
     )
 
+    val MONTHS_FULL = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )
+
     val DEFAULT_CLASSES = listOf(
         "Nursery", "KG", "Class 1", "Class 2", "Class 3", "Class 4", "Class 5",
         "Class 6", "Class 7", "Class 8", "Class 9", "Class 10", "Class 11", "Class 12"
+    )
+
+    val FEE_HEADS = listOf(
+        "Admission Fee", "Tuition Fee", "Term 1 Exam Fee",
+        "Term 2 Exam Fee", "Term 3 Exam Fee", "Custom Fee"
+    )
+
+    val BLOOD_GROUPS = listOf("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-")
+
+    val STAFF_ROLES = listOf("Teacher", "Senior Teacher", "Assistant Teacher", "Accountant", "Clerk")
+
+    val DAY_TYPES = listOf("Class Day", "Exam Day", "Class Off", "Holiday")
+
+    val NEXT_CLASS_MAP = mapOf(
+        "Nursery" to "KG",
+        "KG" to "Class 1",
+        "Class 1" to "Class 2",
+        "Class 2" to "Class 3",
+        "Class 3" to "Class 4",
+        "Class 4" to "Class 5",
+        "Class 5" to "Class 6",
+        "Class 6" to "Class 7",
+        "Class 7" to "Class 8",
+        "Class 8" to "Class 9",
+        "Class 9" to "Class 10",
+        "Class 10" to "Class 11",
+        "Class 11" to "Class 12"
     )
 
     fun formatInr(amount: Long, withSymbol: Boolean = true): String {
@@ -182,16 +264,48 @@ object Formatters {
         return "$sign$prefix$grouped"
     }
 
-    fun todayIso(): String {
-        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-    }
+    fun todayIso(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
-    fun currentMonthOneBased(): Int {
-        return Calendar.getInstance().get(Calendar.MONTH) + 1
-    }
+    fun todayDisplay(): String = SimpleDateFormat("dd/MM/yyyy", Locale.ENGLISH).format(Date())
+
+    fun currentYearMonth(): String = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+
+    fun currentYear(): String = SimpleDateFormat("yyyy", Locale.US).format(Date())
+
+    fun currentMonthOneBased(): Int = Calendar.getInstance().get(Calendar.MONTH) + 1
 
     fun isSameClass(c1: String?, c2: String?): Boolean {
         if (c1.isNullOrBlank() || c2.isNullOrBlank()) return false
         return c1.trim().equals(c2.trim(), ignoreCase = true)
+    }
+
+    fun calculateGrade(pct: Double): String = when {
+        pct >= 80.0 -> "A+"
+        pct >= 70.0 -> "A"
+        pct >= 60.0 -> "A-"
+        pct >= 50.0 -> "B"
+        pct >= 40.0 -> "C"
+        pct >= 33.0 -> "D"
+        else -> "F"
+    }
+
+    fun expectedFeeForHead(
+        feeType: String,
+        config: ClassConfig?,
+        agreedMonthly: Double,
+        agreedAdmission: Double
+    ): Double {
+        return when (feeType) {
+            "Tuition Fee" -> {
+                val startM = (config?.startMonth ?: 1).coerceIn(1, 12)
+                val activeMonths = kotlin.math.max(1, currentMonthOneBased() - startM + 1)
+                agreedMonthly * activeMonths
+            }
+            "Admission Fee" -> agreedAdmission
+            "Term 1 Exam Fee" -> config?.exam1Fee ?: 0.0
+            "Term 2 Exam Fee" -> config?.exam2Fee ?: 0.0
+            "Term 3 Exam Fee" -> config?.exam3Fee ?: 0.0
+            else -> config?.customFee ?: 0.0
+        }
     }
 }

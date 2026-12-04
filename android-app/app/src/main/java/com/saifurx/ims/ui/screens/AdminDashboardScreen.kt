@@ -1,7 +1,6 @@
 package com.saifurx.ims.ui.screens
 
-import android.content.Intent
-import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,26 +28,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,7 +61,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,30 +84,45 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.saifurx.ims.data.Formatters
+import com.saifurx.ims.data.ClassConfig
+import com.saifurx.ims.data.ErpTransaction
 import com.saifurx.ims.data.NoticeRecord
+import com.saifurx.ims.data.ReceiptDocument
+import com.saifurx.ims.data.ResetSelection
+import com.saifurx.ims.data.SchoolSettings
+import com.saifurx.ims.data.StaffRecord
 import com.saifurx.ims.data.StudentRecord
 import com.saifurx.ims.data.ThemePreference
 import com.saifurx.ims.data.UserRole
+import com.saifurx.ims.pdf.NativePdfEngine
 import com.saifurx.ims.ui.components.AnimatedCounterText
 import com.saifurx.ims.ui.components.ClassStrengthChartCard
 import com.saifurx.ims.ui.components.FeeCollectionProgressCard
 import com.saifurx.ims.ui.components.FloatingEmptyState
 import com.saifurx.ims.ui.components.LiveClockPill
-import com.saifurx.ims.ui.components.PersonAvatar
 import com.saifurx.ims.ui.components.SchoolLogoAvatar
 import com.saifurx.ims.ui.components.SlidingThemeToggle
 import com.saifurx.ims.ui.components.StaggeredEntrance
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
 
-private enum class NavTab(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Rounded.Home),
-    STUDENTS("Students", Icons.Rounded.People),
-    ATTEND("Attend", Icons.Rounded.EventAvailable),
-    FEES("Fees", Icons.Rounded.AccountBalanceWallet),
-    MORE("More", Icons.Rounded.Menu)
+private enum class AppSection(val title: String) {
+    HOME("Overview"),
+    STUDENTS("Students"),
+    ATTENDANCE("Attendance"),
+    ERP("ERP Billing"),
+    MARK_ENTRY("Mark Entry"),
+    ID_CARDS("PVC ID Cards"),
+    STAFF("Staff & Teachers"),
+    CLASS_CONFIG("Class & Fee Config"),
+    PROFILE("School Profile")
 }
+
+private data class BottomTabDef(
+    val section: AppSection?, // null = More drawer
+    val label: String,
+    val icon: ImageVector
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,25 +132,61 @@ fun AdminDashboardScreen(
     onRefresh: () -> Unit,
     onPublishNotice: (String, String, String, () -> Unit) -> Unit,
     onDeleteNotice: (Long) -> Unit,
+    onSaveStudent: (StudentRecord, Boolean, () -> Unit) -> Unit,
+    onUpdateStudentStatus: (StudentRecord, String, String, () -> Unit) -> Unit,
+    onDeleteStudent: (StudentRecord) -> Unit,
+    onPromoteClass: (String) -> Unit,
+    onImportCsvText: (String) -> Unit,
+    onLoadDailyAttendance: (String, String) -> Unit,
+    onLoadMonthlyAttendance: (String, String) -> Unit,
+    onSetDayType: (String, String) -> Unit,
+    onMarkSingleAttendance: (Long, String, String, String) -> Unit,
+    onMarkBulkAttendance: (List<Long>, String, String, String) -> Unit,
+    onSaveFeeOverride: (Long, Double, Double) -> Unit,
+    onCollectPayment: (StudentRecord, List<String>, Double, Double, Double, Double, (ReceiptDocument) -> Unit) -> Unit,
+    onUpdateTx: (ErpTransaction, () -> Unit) -> Unit,
+    onSaveClassConfig: (ClassConfig) -> Unit,
+    onSaveStaff: (StaffRecord, Map<String, Boolean>, () -> Unit) -> Unit,
+    onUpdateStaffAccess: (Long, Boolean, Map<String, Boolean>, () -> Unit) -> Unit,
+    onDeleteStaff: (Long) -> Unit,
+    onLoadClassMarks: (String, String) -> Unit,
+    onUpdateMark: (Long, String, Int?) -> Unit,
+    onSaveAllMarks: (String, String) -> Unit,
+    onSaveSchoolProfile: (SchoolSettings, () -> Unit) -> Unit,
+    onChangeAdminPassword: (String, () -> Unit) -> Unit,
+    onSystemReset: (String, String, ResetSelection, () -> Unit) -> Unit,
+    onToast: (String, Boolean) -> Unit,
     onLogout: () -> Unit
 ) {
     val palette = LocalImsPalette.current
+    val context = LocalContext.current
     val isTeacher = state.session?.role == UserRole.TEACHER
 
-    val visibleTabs = remember(state.session) {
-        buildList {
-            add(NavTab.HOME)
-            if (state.can("students")) add(NavTab.STUDENTS)
-            if (state.can("attendance")) add(NavTab.ATTEND)
-            if (state.can("erp")) add(NavTab.FEES)
-            add(NavTab.MORE)
-        }
-    }
-
-    var activeTab by remember { mutableStateOf(NavTab.HOME) }
+    var activeSection by remember { mutableStateOf(AppSection.HOME) }
     var showNoticeDialog by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
     var noticeToDelete by remember { mutableStateOf<NoticeRecord?>(null) }
+
+    // Pressing Android Back on any sub-tab returns smoothly to Home
+    BackHandler(enabled = activeSection != AppSection.HOME) {
+        activeSection = AppSection.HOME
+    }
+
+    val bottomTabs = remember(state.session) {
+        buildList {
+            add(BottomTabDef(AppSection.HOME, "Home", Icons.Rounded.Home))
+            if (state.can("students")) add(BottomTabDef(AppSection.STUDENTS, "Students", Icons.Rounded.People))
+            if (state.can("attendance")) add(BottomTabDef(AppSection.ATTENDANCE, "Attend", Icons.Rounded.EventAvailable))
+            if (state.can("erp")) {
+                add(BottomTabDef(AppSection.ERP, "Fees", Icons.Rounded.AccountBalanceWallet))
+            } else if (state.can("idcard")) {
+                add(BottomTabDef(AppSection.ID_CARDS, "ID Card", Icons.Rounded.Badge))
+            }
+            add(BottomTabDef(null, "More", Icons.Rounded.Menu))
+        }
+    }
+
+    val isMoreSubSection = bottomTabs.none { it.section == activeSection }
 
     Scaffold(
         containerColor = palette.canvas,
@@ -150,7 +200,7 @@ fun AdminDashboardScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -159,17 +209,26 @@ fun AdminDashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        SchoolLogoAvatar(
-                            logoUrl = state.school.logoUrl,
-                            size = 38.dp,
-                            cornerRadius = 12.dp
-                        )
+                        if (isMoreSubSection) {
+                            IconButton(
+                                onClick = { activeSection = AppSection.HOME },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = palette.textPrimary
+                                )
+                            }
+                        } else {
+                            SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 38.dp, cornerRadius = 12.dp)
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = state.school.schoolName.ifBlank { "i MS" },
+                                text = if (isMoreSubSection) activeSection.title else state.school.schoolName.ifBlank { "i MS" },
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontStyle = FontStyle.Italic,
+                                fontStyle = if (isMoreSubSection) FontStyle.Normal else FontStyle.Italic,
                                 fontFamily = FontFamily.Serif,
                                 color = palette.textPrimary,
                                 maxLines = 1,
@@ -179,7 +238,7 @@ fun AdminDashboardScreen(
                                 text = if (isTeacher) {
                                     "${state.session?.teacher?.name.orEmpty()} · ${state.session?.teacher?.role.orEmpty()}"
                                 } else {
-                                    "Administrator · 100% Native"
+                                    "Administrator · i MS Native"
                                 },
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -190,27 +249,15 @@ fun AdminDashboardScreen(
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         IconButton(onClick = onRefresh) {
                             if (state.isLoading) {
-                                CircularProgressIndicator(
-                                    color = palette.hotPink,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                CircularProgressIndicator(color = palette.hotPink, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                             } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "Refresh",
-                                    tint = palette.textPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Icon(Icons.Rounded.Refresh, "Refresh", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
                             }
                         }
-                        if (state.can("notices")) {
+                        if (state.can("notices") && activeSection == AppSection.HOME) {
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
@@ -219,12 +266,7 @@ fun AdminDashboardScreen(
                                     .clickable { showNoticeDialog = true },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Publish Notice",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Icon(Icons.Rounded.Add, "Notice", tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
@@ -233,44 +275,88 @@ fun AdminDashboardScreen(
         },
         bottomBar = {
             NativeSlidingBottomBar(
-                tabs = visibleTabs,
-                activeTab = activeTab,
-                onSelectTab = { tab ->
-                    if (tab == NavTab.MORE) {
-                        showMoreSheet = true
-                    } else {
-                        activeTab = tab
-                    }
+                tabs = bottomTabs,
+                activeSection = activeSection,
+                isMoreActive = isMoreSubSection,
+                onSelect = { tab ->
+                    if (tab.section == null) showMoreSheet = true
+                    else activeSection = tab.section
                 }
             )
         }
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            when (activeTab) {
-                NavTab.HOME -> DashboardHomeContent(
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            when (activeSection) {
+                AppSection.HOME -> DashboardHomeContent(
                     state = state,
                     isTeacher = isTeacher,
                     onSetTheme = onSetTheme,
                     onOpenNoticeDialog = { showNoticeDialog = true },
+                    onPrintNotice = { notice ->
+                        val msg = NativePdfEngine.generateAndPrintNotice(context, state.school, notice)
+                        onToast(msg, false)
+                    },
                     onRequestDeleteNotice = { noticeToDelete = it }
                 )
 
-                NavTab.STUDENTS -> StudentsDirectoryTab(state = state)
-
-                NavTab.ATTEND -> AttendanceOverviewTab(state = state)
-
-                NavTab.FEES -> FeesOverviewTab(state = state)
-
-                NavTab.MORE -> DashboardHomeContent(
+                AppSection.STUDENTS -> StudentsScreen(
                     state = state,
-                    isTeacher = isTeacher,
-                    onSetTheme = onSetTheme,
-                    onOpenNoticeDialog = { showNoticeDialog = true },
-                    onRequestDeleteNotice = { noticeToDelete = it }
+                    onSaveStudent = onSaveStudent,
+                    onUpdateStatus = onUpdateStudentStatus,
+                    onDeleteStudent = onDeleteStudent,
+                    onPromoteClass = onPromoteClass,
+                    onImportCsvText = onImportCsvText,
+                    onToast = onToast
+                )
+
+                AppSection.ATTENDANCE -> AttendanceScreen(
+                    state = state,
+                    onLoadDaily = onLoadDailyAttendance,
+                    onLoadMonthly = onLoadMonthlyAttendance,
+                    onSetDayType = onSetDayType,
+                    onMarkSingle = onMarkSingleAttendance,
+                    onMarkBulk = onMarkBulkAttendance,
+                    onToast = onToast
+                )
+
+                AppSection.ERP -> ErpBillingScreen(
+                    state = state,
+                    onSaveFeeOverride = onSaveFeeOverride,
+                    onCollectPayment = onCollectPayment,
+                    onUpdateTx = onUpdateTx,
+                    onToast = onToast
+                )
+
+                AppSection.MARK_ENTRY -> MarkEntryScreen(
+                    state = state,
+                    onLoadMarks = onLoadClassMarks,
+                    onUpdateMark = onUpdateMark,
+                    onSaveAllMarks = onSaveAllMarks,
+                    onToast = onToast
+                )
+
+                AppSection.ID_CARDS -> IdCardScreen(
+                    state = state,
+                    onToast = onToast
+                )
+
+                AppSection.STAFF -> StaffScreen(
+                    state = state,
+                    onSaveStaff = onSaveStaff,
+                    onUpdateStaffAccess = onUpdateStaffAccess,
+                    onDeleteStaff = onDeleteStaff
+                )
+
+                AppSection.CLASS_CONFIG -> ClassConfigScreen(
+                    state = state,
+                    onSaveConfig = onSaveClassConfig
+                )
+
+                AppSection.PROFILE -> SchoolProfileScreen(
+                    state = state,
+                    onSaveProfile = onSaveSchoolProfile,
+                    onChangePassword = onChangeAdminPassword,
+                    onSystemReset = onSystemReset
                 )
             }
         }
@@ -278,13 +364,11 @@ fun AdminDashboardScreen(
 
     if (showNoticeDialog) {
         PublishNoticeDialog(
-            classes = state.activeClasses,
+            classes = state.allKnownClasses,
             isSubmitting = state.isSubmitting,
             onDismiss = { showNoticeDialog = false },
             onPublish = { title, content, target ->
-                onPublishNotice(title, content, target) {
-                    showNoticeDialog = false
-                }
+                onPublishNotice(title, content, target) { showNoticeDialog = false }
             }
         )
     }
@@ -293,32 +377,15 @@ fun AdminDashboardScreen(
         AlertDialog(
             onDismissRequest = { noticeToDelete = null },
             containerColor = palette.card,
-            title = {
-                Text("Delete Notice?", fontWeight = FontWeight.Bold, color = palette.textPrimary)
-            },
-            text = {
-                Text(
-                    "আপনি কি \"${notice.title}\" নোটিশটি মুছে ফেলতে চান?",
-                    fontSize = 13.sp,
-                    color = palette.textSecondary
-                )
-            },
+            title = { Text("Delete Notice?", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
+            text = { Text("আপনি কি \"${notice.title}\" নোটিশটি মুছে ফেলতে চান?", fontSize = 13.sp, color = palette.textSecondary) },
             confirmButton = {
                 Button(
-                    onClick = {
-                        onDeleteNotice(notice.id)
-                        noticeToDelete = null
-                    },
+                    onClick = { onDeleteNotice(notice.id); noticeToDelete = null },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE11D48))
-                ) {
-                    Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                ) { Text("Delete", color = Color.White, fontWeight = FontWeight.Bold) }
             },
-            dismissButton = {
-                TextButton(onClick = { noticeToDelete = null }) {
-                    Text("Cancel", color = palette.textSecondary)
-                }
-            }
+            dismissButton = { TextButton(onClick = { noticeToDelete = null }) { Text("Cancel", color = palette.textSecondary) } }
         )
     }
 
@@ -328,10 +395,15 @@ fun AdminDashboardScreen(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = palette.card
         ) {
-            MoreMenuSheetContent(
+            MoreNavigationDrawerSheet(
                 state = state,
+                activeSection = activeSection,
                 isTeacher = isTeacher,
                 onSetTheme = onSetTheme,
+                onNavigate = { sec ->
+                    activeSection = sec
+                    showMoreSheet = false
+                },
                 onLogout = {
                     showMoreSheet = false
                     onLogout()
@@ -347,6 +419,7 @@ private fun DashboardHomeContent(
     isTeacher: Boolean,
     onSetTheme: (ThemePreference) -> Unit,
     onOpenNoticeDialog: () -> Unit,
+    onPrintNotice: (NoticeRecord) -> Unit,
     onRequestDeleteNotice: (NoticeRecord) -> Unit
 ) {
     val palette = LocalImsPalette.current
@@ -356,7 +429,6 @@ private fun DashboardHomeContent(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Utility row: Live Clock + White/Dark Toggle
         item {
             StaggeredEntrance(index = 0) {
                 Row(
@@ -365,15 +437,11 @@ private fun DashboardHomeContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LiveClockPill()
-                    SlidingThemeToggle(
-                        isDark = palette.isDark,
-                        onSelect = onSetTheme
-                    )
+                    SlidingThemeToggle(isDark = palette.isDark, onSelect = onSetTheme)
                 }
             }
         }
 
-        // Heading & Quick Action Row
         item {
             StaggeredEntrance(index = 1) {
                 Row(
@@ -382,21 +450,8 @@ private fun DashboardHomeContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "Dashboard ",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Serif,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            text = "Overview",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontStyle = FontStyle.Italic,
-                            fontFamily = FontFamily.Serif,
-                            color = palette.hotPink
-                        )
+                        Text("Dashboard ", fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                        Text("Overview", fontSize = 24.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
                     }
                     if (state.can("notices")) {
                         OutlinedButton(
@@ -406,53 +461,25 @@ private fun DashboardHomeContent(
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             modifier = Modifier.height(36.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Notifications,
-                                contentDescription = null,
-                                tint = palette.hotPink,
-                                modifier = Modifier.size(14.dp)
-                            )
+                            Icon(Icons.Rounded.Notifications, null, tint = palette.hotPink, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Notice",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = palette.textPrimary
-                            )
+                            Text("Notice", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                         }
                     }
                 }
             }
         }
 
-        // 2x2 Animated Stat Cards Grid
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StaggeredEntrance(index = 2, modifier = Modifier.weight(1f)) {
-                        KpiStatCard(
-                            label = "STUDENTS",
-                            icon = Icons.Rounded.People,
-                            iconBg = palette.chipBg,
-                            iconTint = palette.textPrimary
-                        ) {
-                            AnimatedCounterText(
-                                targetValue = state.activeStudents.size.toLong(),
-                                color = palette.textPrimary,
-                                fontSize = 22.sp
-                            )
+                        KpiStatCard("STUDENTS", Icons.Rounded.People, palette.chipBg, palette.textPrimary) {
+                            AnimatedCounterText(targetValue = state.activeStudents.size.toLong(), color = palette.textPrimary, fontSize = 22.sp)
                         }
                     }
                     StaggeredEntrance(index = 3, modifier = Modifier.weight(1f)) {
-                        KpiStatCard(
-                            label = if (isTeacher) "ROLE" else "STAFF",
-                            icon = Icons.Rounded.Work,
-                            iconBg = palette.pinkTintBg,
-                            iconTint = palette.hotPink
-                        ) {
+                        KpiStatCard(if (isTeacher) "ROLE" else "STAFF", Icons.Rounded.Work, palette.pinkTintBg, palette.hotPink) {
                             if (isTeacher) {
                                 Text(
                                     text = state.session?.teacher?.role.orEmpty().ifBlank { "Teacher" },
@@ -464,63 +491,34 @@ private fun DashboardHomeContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             } else {
-                                AnimatedCounterText(
-                                    targetValue = state.staffList.size.toLong(),
-                                    color = palette.textPrimary,
-                                    fontSize = 22.sp
-                                )
+                                AnimatedCounterText(targetValue = state.staffList.size.toLong(), color = palette.textPrimary, fontSize = 22.sp)
                             }
                         }
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (state.can("erp")) {
                         StaggeredEntrance(index = 4, modifier = Modifier.weight(1f)) {
-                            KpiStatCard(
-                                label = "COLLECTED",
-                                icon = Icons.Rounded.AccountBalanceWallet,
-                                iconBg = palette.forestBg,
-                                iconTint = Color(0xFFF6EFE2)
-                            ) {
-                                AnimatedCounterText(
-                                    targetValue = state.totalCollectedRevenue,
-                                    prefix = "₹",
-                                    color = palette.emeraldText,
-                                    fontSize = 18.sp
-                                )
+                            KpiStatCard("COLLECTED", Icons.Rounded.AccountBalanceWallet, palette.forestBg, Color(0xFFF6EFE2)) {
+                                AnimatedCounterText(targetValue = state.totalCollectedRevenue, prefix = "₹", color = palette.emeraldText, fontSize = 18.sp)
                             }
                         }
                     }
                     StaggeredEntrance(index = 5, modifier = Modifier.weight(1f)) {
-                        KpiStatCard(
-                            label = "NOTICES",
-                            icon = Icons.Rounded.Notifications,
-                            iconBg = palette.chipBg,
-                            iconTint = palette.hotPink
-                        ) {
-                            AnimatedCounterText(
-                                targetValue = state.notices.size.toLong(),
-                                color = palette.textPrimary,
-                                fontSize = 22.sp
-                            )
+                        KpiStatCard("NOTICES", Icons.Rounded.Notifications, palette.chipBg, palette.hotPink) {
+                            AnimatedCounterText(targetValue = state.notices.size.toLong(), color = palette.textPrimary, fontSize = 22.sp)
                         }
                     }
                 }
             }
         }
 
-        // Native Class-wise Student Strength Bar Chart
         item {
             StaggeredEntrance(index = 6) {
                 ClassStrengthChartCard(data = state.classStrengthData)
             }
         }
 
-        // Native Fee Collection Progress Ring (Admin or ERP-permitted Teacher)
         if (state.can("erp")) {
             item {
                 StaggeredEntrance(index = 7) {
@@ -532,7 +530,6 @@ private fun DashboardHomeContent(
             }
         }
 
-        // School Notice Board Section
         item {
             StaggeredEntrance(index = 8) {
                 Surface(
@@ -542,43 +539,23 @@ private fun DashboardHomeContent(
                     border = BorderStroke(1.dp, palette.border),
                     shadowElevation = 2.dp
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Notifications,
-                                    contentDescription = null,
-                                    tint = palette.hotPink,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "School Notice Board",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Serif,
-                                    color = palette.textPrimary
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.Notifications, null, tint = palette.hotPink, modifier = Modifier.size(18.dp))
+                                Text("School Notice Board", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
                             }
                             if (state.can("notices")) {
                                 Text(
-                                    text = "+ Create",
+                                    "+ Create",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = palette.hotPink,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable { onOpenNoticeDialog() }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    modifier = Modifier.clip(CircleShape).clickable { onOpenNoticeDialog() }.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -586,15 +563,13 @@ private fun DashboardHomeContent(
                         HorizontalDivider(color = palette.border)
 
                         if (state.notices.isEmpty()) {
-                            FloatingEmptyState(
-                                icon = Icons.Rounded.Notifications,
-                                title = "কোনো নোটিশ এখনো পাবলিশ করা হয়নি।"
-                            )
+                            FloatingEmptyState(icon = Icons.Rounded.Notifications, title = "কোনো নোটিশ এখনো পাবলিশ করা হয়নি।")
                         } else {
                             state.notices.forEach { notice ->
                                 NoticeCardItem(
                                     notice = notice,
                                     canDelete = !isTeacher,
+                                    onPrintPdf = { onPrintNotice(notice) },
                                     onDelete = { onRequestDeleteNotice(notice) }
                                 )
                             }
@@ -630,29 +605,13 @@ private fun KpiStatCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(iconBg),
+                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(iconBg),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(19.dp)
-                )
+                Icon(icon, null, tint = iconTint, modifier = Modifier.size(19.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.7.sp,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, color = palette.textSecondary, maxLines = 1)
                 Spacer(modifier = Modifier.height(2.dp))
                 valueContent()
             }
@@ -664,6 +623,7 @@ private fun KpiStatCard(
 private fun NoticeCardItem(
     notice: NoticeRecord,
     canDelete: Boolean,
+    onPrintPdf: () -> Unit,
     onDelete: () -> Unit
 ) {
     val palette = LocalImsPalette.current
@@ -674,341 +634,64 @@ private fun NoticeCardItem(
         border = BorderStroke(1.dp, palette.border)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Text(
-                    text = notice.title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Text(notice.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, modifier = Modifier.weight(1f).padding(end = 8.dp))
                 Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.card)
-                        .border(1.dp, palette.border, CircleShape)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                    modifier = Modifier.clip(CircleShape).background(palette.card).border(1.dp, palette.border, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text(
-                        text = notice.publishDate.ifBlank { "Today" },
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textSecondary
-                    )
+                    Text(notice.publishDate.ifBlank { "Today" }, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = palette.textSecondary)
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = notice.content,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                color = palette.textSecondary
-            )
+            Text(notice.content, fontSize = 12.sp, lineHeight = 18.sp, color = palette.textSecondary)
             Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = palette.border)
             Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Audience: ${notice.targetClass.ifBlank { "All" }}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.textPrimary
-                )
-                if (canDelete) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(palette.roseTintBg)
-                            .clickable { onDelete() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Delete,
-                            contentDescription = "Delete Notice",
-                            tint = palette.roseText,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StudentsDirectoryTab(state: AppUiState) {
-    val palette = LocalImsPalette.current
-    val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
-    var selectedClass by remember { mutableStateOf("All") }
-
-    val filtered = remember(state.activeStudents, query, selectedClass) {
-        val q = query.trim().lowercase()
-        state.activeStudents.filter { st ->
-            val clsMatch = selectedClass == "All" || Formatters.isSameClass(st.studentClass, selectedClass)
-            val qMatch = q.isBlank() ||
-                st.name.lowercase().contains(q) ||
-                st.rollNo.toString().contains(q) ||
-                st.uniqueId.lowercase().contains(q)
-            clsMatch && qMatch
-        }
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Students Directory",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
-                    color = palette.textPrimary
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.pinkTintBg)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "${filtered.size} Active",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.pinkTintText
-                    )
-                }
-            }
-        }
-
-        item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search name, roll, or Unique ID...", fontSize = 13.sp, color = palette.textMuted) },
-                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = palette.textMuted) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = palette.card,
-                    unfocusedContainerColor = palette.card,
-                    focusedBorderColor = palette.hotPink,
-                    unfocusedBorderColor = palette.border,
-                    focusedTextColor = palette.textPrimary,
-                    unfocusedTextColor = palette.textPrimary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                (listOf("All") + state.activeClasses).forEach { cls ->
-                    val selected = selectedClass == cls
-                    Surface(
-                        shape = CircleShape,
-                        color = if (selected) palette.forestBg else palette.card,
-                        border = BorderStroke(1.dp, if (selected) palette.forestBg else palette.border),
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Audience: ${notice.targetClass.ifBlank { "All" }}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable { selectedClass = cls }
+                            .background(palette.card)
+                            .border(1.dp, palette.textPrimary, CircleShape)
+                            .clickable { onPrintPdf() }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = cls,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) Color(0xFFF6EFE2) else palette.textSecondary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
+                        Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(13.dp))
+                        Text("Letterhead PDF", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    }
+                    if (canDelete) {
+                        Box(
+                            modifier = Modifier.size(30.dp).clip(CircleShape).background(palette.roseTintBg).clickable { onDelete() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Delete, "Delete Notice", tint = palette.roseText, modifier = Modifier.size(15.dp))
+                        }
                     }
                 }
             }
-        }
-
-        if (filtered.isEmpty()) {
-            item {
-                FloatingEmptyState(
-                    icon = Icons.Rounded.People,
-                    title = "কোনো স্টুডেন্ট পাওয়া যায়নি।",
-                    subtitle = "Phase 2-e native Admission & Edit form add hobe."
-                )
-            }
-        } else {
-            items(filtered, key = { it.id }) { st ->
-                StudentRowCard(
-                    student = st,
-                    onCall = { phoneNum ->
-                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phoneNum"))
-                        context.startActivity(intent)
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StudentRowCard(
-    student: StudentRecord,
-    onCall: (String) -> Unit
-) {
-    val palette = LocalImsPalette.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = palette.card,
-        border = BorderStroke(1.dp, palette.border),
-        shadowElevation = 1.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            PersonAvatar(photoUrl = student.photoUrl, size = 46.dp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = student.name,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${student.studentClass} · Roll #${student.rollNo} · ID: ${student.uniqueId.ifBlank { "N/A" }}",
-                    fontSize = 11.sp,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (student.fatherName.isNotBlank()) {
-                    Text(
-                        text = "Guardian: ${student.fatherName}",
-                        fontSize = 11.sp,
-                        color = palette.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            if (student.phone.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(palette.emeraldTintBg)
-                        .clickable { onCall(student.phone) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Call,
-                        contentDescription = "Call Guardian",
-                        tint = palette.emeraldText,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AttendanceOverviewTab(state: AppUiState) {
-    val palette = LocalImsPalette.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Text(
-            text = "Smart Attendance",
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Serif,
-            color = palette.textPrimary
-        )
-        FloatingEmptyState(
-            icon = Icons.Rounded.EventAvailable,
-            title = "Phase 2 Ready — ${state.activeStudents.size} Active Students across ${state.activeClasses.size} Classes",
-            subtitle = "Next step-e ekhane native Daily Attendance marking, Bulk Present, WhatsApp Alert, ar Monthly 75% Register add hobe."
-        )
-    }
-}
-
-@Composable
-private fun FeesOverviewTab(state: AppUiState) {
-    val palette = LocalImsPalette.current
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Text(
-                text = "ERP Billing & Fees",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
-                color = palette.textPrimary
-            )
-        }
-        item {
-            FeeCollectionProgressCard(
-                totalCollected = state.totalCollectedRevenue,
-                totalPending = state.totalPendingDue
-            )
-        }
-        item {
-            FloatingEmptyState(
-                icon = Icons.Rounded.AccountBalanceWallet,
-                title = "${state.transactions.size} Verified Transactions Synced",
-                subtitle = "Phase 3-e ekhane native Fee Collection, 12-Month Tracker, Defaulters list, ar Native PDF Receipt add hobe."
-            )
         }
     }
 }
 
 @Composable
 private fun NativeSlidingBottomBar(
-    tabs: List<NavTab>,
-    activeTab: NavTab,
-    onSelectTab: (NavTab) -> Unit
+    tabs: List<BottomTabDef>,
+    activeSection: AppSection,
+    isMoreActive: Boolean,
+    onSelect: (BottomTabDef) -> Unit
 ) {
     val palette = LocalImsPalette.current
-    val activeIdx = tabs.indexOf(activeTab).coerceAtLeast(0)
+    val activeIdx = if (isMoreActive) {
+        tabs.lastIndex
+    } else {
+        tabs.indexOfFirst { it.section == activeSection }.coerceAtLeast(0)
+    }
 
-    Surface(
-        color = palette.navBarBg,
-        shadowElevation = 12.dp
-    ) {
+    Surface(color = palette.navBarBg, shadowElevation = 12.dp) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1023,7 +706,6 @@ private fun NativeSlidingBottomBar(
                 label = "bottomBarPill"
             )
 
-            // Gliding Active Pill
             Box(
                 modifier = Modifier
                     .offset(x = pillOffset)
@@ -1033,27 +715,25 @@ private fun NativeSlidingBottomBar(
                     .clip(RoundedCornerShape(16.dp))
                     .background(palette.navPillBg)
                     .then(
-                        if (palette.isDark) {
-                            Modifier.border(1.dp, palette.hotPink.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                        } else Modifier
+                        if (palette.isDark) Modifier.border(1.dp, palette.hotPink.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        else Modifier
                     )
             )
 
             Row(modifier = Modifier.fillMaxSize()) {
-                tabs.forEach { tab ->
-                    val selected = tab == activeTab
+                tabs.forEachIndexed { idx, tab ->
+                    val selected = idx == activeIdx
                     val iconScale by animateFloatAsState(
                         targetValue = if (selected) 1.14f else 1f,
                         animationSpec = spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMedium),
-                        label = "iconBounce_${tab.name}"
+                        label = "iconBounce_$idx"
                     )
-
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelectTab(tab) },
+                            .clickable { onSelect(tab) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
@@ -1061,12 +741,7 @@ private fun NativeSlidingBottomBar(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
                             tint = if (selected) palette.hotPink else palette.navInactiveText,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
+                            modifier = Modifier.size(20.dp).graphicsLayer { scaleX = iconScale; scaleY = iconScale }
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -1084,10 +759,12 @@ private fun NativeSlidingBottomBar(
 }
 
 @Composable
-private fun MoreMenuSheetContent(
+private fun MoreNavigationDrawerSheet(
     state: AppUiState,
+    activeSection: AppSection,
     isTeacher: Boolean,
     onSetTheme: (ThemePreference) -> Unit,
+    onNavigate: (AppSection) -> Unit,
     onLogout: () -> Unit
 ) {
     val palette = LocalImsPalette.current
@@ -1095,28 +772,17 @@ private fun MoreMenuSheetContent(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 48.dp, cornerRadius = 15.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 46.dp, cornerRadius = 14.dp)
             Column(modifier = Modifier.weight(1f)) {
+                Text(state.school.schoolName.ifBlank { "i MS" }, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
                 Text(
-                    text = state.school.schoolName.ifBlank { "i MS" },
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
-                    color = palette.textPrimary
-                )
-                Text(
-                    text = if (isTeacher) {
-                        "${state.session?.teacher?.name} (${state.session?.teacher?.role})"
-                    } else {
-                        state.session?.adminEmail.orEmpty().ifBlank { "Administrator" }
-                    },
+                    if (isTeacher) "${state.session?.teacher?.name} (${state.session?.teacher?.role})"
+                    else state.session?.adminEmail.orEmpty().ifBlank { "Administrator" },
                     fontSize = 12.sp,
                     color = palette.textSecondary
                 )
@@ -1125,71 +791,62 @@ private fun MoreMenuSheetContent(
 
         HorizontalDivider(color = palette.border)
 
-        // School Info Summary
-        if (state.school.address.isNotBlank() || state.school.phone.isNotBlank()) {
+        val menuItems = buildList {
+            if (state.can("mark_entry")) add(Triple(AppSection.MARK_ENTRY, "Mark Entry & Transcripts PDF", Icons.Rounded.Grade))
+            if (state.can("idcard")) add(Triple(AppSection.ID_CARDS, "PVC ID Cards (ISO CR80)", Icons.Rounded.Badge))
+            if (state.can("staff")) add(Triple(AppSection.STAFF, "Staff, Teachers & Access Control", Icons.Rounded.Work))
+            if (state.can("class_mgmt")) add(Triple(AppSection.CLASS_CONFIG, "Class, Subjects & Fee Config", Icons.Rounded.Settings))
+            if (state.can("profile")) add(Triple(AppSection.PROFILE, "School Profile & System Reset", Icons.Rounded.Business))
+        }
+
+        menuItems.forEach { (sec, label, icon) ->
+            val selected = activeSection == sec
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = palette.cardAlt,
-                border = BorderStroke(1.dp, palette.border),
-                modifier = Modifier.fillMaxWidth()
+                color = if (selected) palette.forestBg else palette.cardAlt,
+                border = BorderStroke(1.dp, if (selected) palette.hotPink else palette.border),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onNavigate(sec) }
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    if (state.school.address.isNotBlank()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.LocationOn, null, tint = palette.hotPink, modifier = Modifier.size(15.dp))
-                            Text(state.school.address, fontSize = 12.sp, color = palette.textPrimary)
-                        }
-                    }
-                    if (state.school.phone.isNotBlank()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Call, null, tint = palette.emeraldText, modifier = Modifier.size(15.dp))
-                            Text(state.school.phone, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = palette.textPrimary)
-                        }
-                    }
-                    if (state.school.email.isNotBlank()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Email, null, tint = palette.hotPink, modifier = Modifier.size(15.dp))
-                            Text(state.school.email, fontSize = 12.sp, color = palette.textSecondary)
-                        }
-                    }
+                    Icon(icon, null, tint = if (selected) palette.hotPink else palette.textPrimary, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = label,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) Color(0xFFFFFDF8) else palette.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
+
+        HorizontalDivider(color = palette.border)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "App Theme",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = palette.textPrimary
-            )
+            Text("App Theme", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
             SlidingThemeToggle(isDark = palette.isDark, onSelect = onSetTheme)
         }
 
         Button(
             onClick = onLogout,
             shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = palette.roseTintBg,
-                contentColor = palette.roseText
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
+            colors = ButtonDefaults.buttonColors(containerColor = palette.roseTintBg, contentColor = palette.roseText),
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
             Icon(Icons.AutoMirrored.Rounded.Logout, null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text("Logout Securely", fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
     }
 }
 
@@ -1208,56 +865,23 @@ private fun PublishNoticeDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.card,
-        title = {
-            Text(
-                text = "Publish Official Notice",
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
-                color = palette.textPrimary
-            )
-        },
+        title = { Text("Publish Official Notice", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Notice Title *") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Notice Title *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (listOf("All") + classes).forEach { cls ->
                         val active = target == cls
                         Surface(
                             shape = CircleShape,
                             color = if (active) palette.forestBg else palette.chipBg,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { target = cls }
+                            modifier = Modifier.clip(CircleShape).clickable { target = cls }
                         ) {
-                            Text(
-                                text = cls,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (active) Color(0xFFF6EFE2) else palette.textSecondary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+                            Text(cls, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = content,
-                    onValueChange = { content = it },
-                    label = { Text("Notice Content *") },
-                    minLines = 3,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                OutlinedTextField(value = content, onValueChange = { content = it }, label = { Text("Notice Content *") }, minLines = 3, maxLines = 5, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -1265,14 +889,8 @@ private fun PublishNoticeDialog(
                 onClick = { onPublish(title, content, target) },
                 enabled = !isSubmitting,
                 colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink)
-            ) {
-                Text(if (isSubmitting) "Publishing..." else "Publish", color = Color.White, fontWeight = FontWeight.Bold)
-            }
+            ) { Text(if (isSubmitting) "Publishing..." else "Publish", color = Color.White, fontWeight = FontWeight.Bold) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = palette.textSecondary)
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = palette.textSecondary) } }
     )
 }

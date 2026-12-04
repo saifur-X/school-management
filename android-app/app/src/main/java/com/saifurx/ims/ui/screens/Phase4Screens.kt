@@ -1,0 +1,868 @@
+package com.saifurx.ims.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Business
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Grade
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.saifurx.ims.data.Formatters
+import com.saifurx.ims.data.ResetSelection
+import com.saifurx.ims.data.SchoolSettings
+import com.saifurx.ims.data.UserRole
+import com.saifurx.ims.pdf.NativePdfEngine
+import com.saifurx.ims.ui.components.FloatingEmptyState
+import com.saifurx.ims.ui.components.PersonAvatar
+import com.saifurx.ims.ui.components.SchoolLogoAvatar
+import com.saifurx.ims.ui.theme.LocalImsPalette
+import com.saifurx.ims.viewmodel.AppUiState
+import java.util.Locale
+
+// ==============================================================
+// 1. MARK ENTRY & A4 LANDSCAPE TRANSCRIPTS SCREEN
+// ==============================================================
+@Composable
+fun MarkEntryScreen(
+    state: AppUiState,
+    onLoadMarks: (String, String) -> Unit,
+    onUpdateMark: (Long, String, Int?) -> Unit,
+    onSaveAllMarks: (String, String) -> Unit,
+    onToast: (String, Boolean) -> Unit
+) {
+    val palette = LocalImsPalette.current
+    val context = LocalContext.current
+
+    var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
+    var examName by remember { mutableStateOf("Annual Examination 2026") }
+
+    LaunchedEffect(state.activeClasses) {
+        if (selectedClass.isBlank() && state.activeClasses.isNotEmpty()) {
+            selectedClass = state.activeClasses.first()
+        }
+    }
+
+    LaunchedEffect(selectedClass, examName) {
+        if (selectedClass.isNotBlank() && examName.isNotBlank()) {
+            onLoadMarks(selectedClass, examName)
+        }
+    }
+
+    val subjects = remember(selectedClass, state.classConfigs) { state.subjectsForClass(selectedClass) }
+    val classStudents = remember(selectedClass, state.activeStudents) {
+        state.activeStudents.filter { Formatters.isSameClass(it.studentClass, selectedClass) }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("Mark Entry & ", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                Text("Transcripts", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+            }
+        }
+
+        // Class selector
+        item {
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                state.activeClasses.forEach { cls ->
+                    val sel = Formatters.isSameClass(selectedClass, cls)
+                    Surface(
+                        shape = CircleShape,
+                        color = if (sel) palette.forestBg else palette.card,
+                        border = BorderStroke(1.dp, if (sel) palette.forestBg else palette.border),
+                        modifier = Modifier.clip(CircleShape).clickable { selectedClass = cls }
+                    ) {
+                        Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                    }
+                }
+            }
+        }
+
+        // Exam Title + Save / Bulk Print Controls
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = palette.card,
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = examName,
+                        onValueChange = { examName = it },
+                        label = { Text("Examination Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onSaveAllMarks(selectedClass, examName) },
+                            enabled = !state.isSubmitting && classStudents.isNotEmpty(),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Icon(Icons.Rounded.Save, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (state.isSubmitting) "Saving..." else "Save All", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = {
+                                if (classStudents.isEmpty()) {
+                                    onToast("No students to print!", true)
+                                } else {
+                                    val msg = NativePdfEngine.generateAndPrintMarksheets(
+                                        context, state.school, examName, subjects, classStudents, state.classMarks
+                                    )
+                                    onToast(msg, false)
+                                }
+                            },
+                            enabled = classStudents.isNotEmpty(),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.forestBg),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Bulk PDF (${classStudents.size})", color = Color(0xFFF6EFE2), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (state.marksLoading) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircularProgressIndicator(color = palette.hotPink, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                            Text("Loading saved marks...", fontSize = 11.sp, color = palette.textMuted)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (classStudents.isEmpty()) {
+            item {
+                FloatingEmptyState(icon = Icons.Rounded.Grade, title = "এই ক্লাসে কোনো অ্যাক্টিভ শিক্ষার্থী নেই।")
+            }
+        } else {
+            items(classStudents, key = { it.id }) { st ->
+                val stMarks = state.classMarks[st.id].orEmpty()
+                var grandTotal = 0
+                var maxTotal = 0
+                var hasFailed = false
+                subjects.forEach { sub ->
+                    val subMax = sub.maxTotal
+                    val o = stMarks["${sub.name}_oral"] ?: 0
+                    val t = stMarks["${sub.name}_theory"] ?: 0
+                    val tot = o + t
+                    val pct = if (subMax > 0) (tot * 100.0 / subMax) else 0.0
+                    if (subMax > 0 && pct < 33.0) hasFailed = true
+                    grandTotal += tot
+                    maxTotal += subMax
+                }
+                val overallPct = if (maxTotal > 0) (grandTotal * 100.0 / maxTotal) else 0.0
+                val grade = if (hasFailed) "F" else Formatters.calculateGrade(overallPct)
+                val passed = !hasFailed && maxTotal > 0
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("#${st.rollNo} ${st.name}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("$grandTotal/$maxTotal", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (passed) palette.emeraldTintBg else palette.roseTintBg)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            String.format(Locale.US, "%.0f%% (%s)", overallPct, grade),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (passed) palette.emeraldText else palette.roseText
+                                        )
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val msg = NativePdfEngine.generateAndPrintMarksheets(
+                                        context, state.school, examName, subjects, listOf(st), state.classMarks
+                                    )
+                                    onToast(msg, false)
+                                },
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, palette.textPrimary),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            }
+                        }
+
+                        HorizontalDivider(color = palette.border)
+
+                        subjects.forEach { sub ->
+                            val oralKey = "${sub.name}_oral"
+                            val theoryKey = "${sub.name}_theory"
+                            val oralVal = stMarks[oralKey]?.toString().orEmpty()
+                            val theoryVal = stMarks[theoryKey]?.toString().orEmpty()
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(sub.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                    Text("Max O:${sub.oral} | T:${sub.theory}", fontSize = 10.sp, color = palette.pinkTintText)
+                                }
+                                OutlinedTextField(
+                                    value = oralVal,
+                                    onValueChange = { raw ->
+                                        val v = raw.toIntOrNull()
+                                        if (raw.isBlank()) onUpdateMark(st.id, oralKey, null)
+                                        else if (v != null) {
+                                            val clamped = v.coerceIn(0, sub.oral)
+                                            if (v > sub.oral) onToast("${sub.name} Oral max ${sub.oral}!", true)
+                                            onUpdateMark(st.id, oralKey, clamped)
+                                        }
+                                    },
+                                    label = { Text("Oral", fontSize = 10.sp) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.width(74.dp)
+                                )
+                                OutlinedTextField(
+                                    value = theoryVal,
+                                    onValueChange = { raw ->
+                                        val v = raw.toIntOrNull()
+                                        if (raw.isBlank()) onUpdateMark(st.id, theoryKey, null)
+                                        else if (v != null) {
+                                            val clamped = v.coerceIn(0, sub.theory)
+                                            if (v > sub.theory) onToast("${sub.name} Theory max ${sub.theory}!", true)
+                                            onUpdateMark(st.id, theoryKey, clamped)
+                                        }
+                                    },
+                                    label = { Text("Theory", fontSize = 10.sp) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.width(80.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(10.dp)) }
+    }
+}
+
+// ==============================================================
+// 2. ISO CR80 PVC ID CARDS SCREEN
+// ==============================================================
+@Composable
+fun IdCardScreen(
+    state: AppUiState,
+    onToast: (String, Boolean) -> Unit
+) {
+    val palette = LocalImsPalette.current
+    val context = LocalContext.current
+
+    var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
+    var selectedStudentId by remember { mutableStateOf<Long?>(null) }
+
+    val classStudents = remember(selectedClass, state.activeStudents) {
+        state.activeStudents.filter { Formatters.isSameClass(it.studentClass, selectedClass) }
+    }
+    val selectedStudent = remember(selectedStudentId, classStudents) {
+        classStudents.firstOrNull { it.id == selectedStudentId } ?: classStudents.firstOrNull()
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("PVC ID ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                Text("Cards", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+            }
+        }
+
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = palette.card,
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("1. SELECT CLASS", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.activeClasses.forEach { cls ->
+                            val sel = Formatters.isSameClass(selectedClass, cls)
+                            Surface(
+                                shape = CircleShape,
+                                color = if (sel) palette.forestBg else palette.cardAlt,
+                                border = BorderStroke(1.dp, if (sel) palette.forestBg else palette.border),
+                                modifier = Modifier.clip(CircleShape).clickable {
+                                    selectedClass = cls
+                                    selectedStudentId = null
+                                }
+                            ) {
+                                Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                            }
+                        }
+                    }
+
+                    Text("2. SELECT STUDENT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        classStudents.forEach { st ->
+                            val sel = selectedStudent?.id == st.id
+                            Surface(
+                                shape = CircleShape,
+                                color = if (sel) palette.hotPink else palette.chipBg,
+                                modifier = Modifier.clip(CircleShape).clickable { selectedStudentId = st.id }
+                            ) {
+                                Text("#${st.rollNo} ${st.name}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color.White else palette.textPrimary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (selectedStudent == null) {
+            item {
+                FloatingEmptyState(icon = Icons.Rounded.Badge, title = "ID Card dekhar jonno student select koro.")
+            }
+        } else {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Live Exact CR80 Preview Card (Always print-faithful Forest Green + Butter Cream + Hot Pink)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF16382B),
+                        border = BorderStroke(2.dp, Color(0xFF16382B)),
+                        shadowElevation = 8.dp,
+                        modifier = Modifier.width(230.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            // Cream Header
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFFF6EFE2))
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 30.dp, cornerRadius = 15.dp)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = (state.school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color(0xFF16382B),
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 12.sp
+                                )
+                                if (state.school.address.isNotBlank()) {
+                                    Text(
+                                        text = state.school.address,
+                                        fontSize = 7.sp,
+                                        color = Color(0xFF486357),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFFFF3EA5)))
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                            PersonAvatar(photoUrl = selectedStudent.photoUrl, size = 58.dp, borderColor = Color(0xFFFF3EA5))
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Text(
+                                text = selectedStudent.name,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Serif,
+                                color = Color(0xFFFFFDF8),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFF3EA5))
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "${selectedStudent.studentClass} · Roll #${selectedStudent.rollNo}",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xCC0E241B))
+                                    .border(1.dp, Color(0x26F6EFE2), RoundedCornerShape(12.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                IdRow("Student ID:", selectedStudent.uniqueId.ifBlank { "N/A" }, Color(0xFFFF8DC7))
+                                IdRow("DOB:", selectedStudent.dob.ifBlank { "N/A" }, Color(0xFFF6EFE2))
+                                IdRow("Blood Group:", selectedStudent.bloodGroup.ifBlank { "N/A" }, Color(0xFFFF63B6))
+                                IdRow("Emergency:", selectedStudent.phone.ifBlank { "N/A" }, Color(0xFFF6EFE2))
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.White)
+                                    .padding(vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "|||||  ${selectedStudent.uniqueId.ifBlank { selectedStudent.id }}  |||||",
+                                    fontSize = 9.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color.Black
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFFFF3EA5)))
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            val msg = NativePdfEngine.generateAndPrintPvcIdCard(context, state.school, selectedStudent)
+                            onToast(msg, false)
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink),
+                        modifier = Modifier.fillMaxWidth(0.85f).height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Print, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Print / Save ISO CR80 PDF", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IdRow(label: String, value: String, valueColor: Color) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontSize = 9.sp, color = Color(0xA6F6EFE2))
+        Text(value, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// ==============================================================
+// 3. SCHOOL PROFILE + ADMIN PASSWORD + PASSWORD-PROTECTED SYSTEM RESET
+// ==============================================================
+@Composable
+fun SchoolProfileScreen(
+    state: AppUiState,
+    onSaveProfile: (SchoolSettings, () -> Unit) -> Unit,
+    onChangePassword: (String, () -> Unit) -> Unit,
+    onSystemReset: (String, String, ResetSelection, () -> Unit) -> Unit
+) {
+    val palette = LocalImsPalette.current
+    val isAdmin = state.session?.role == UserRole.ADMIN
+    var isEditing by remember { mutableStateOf(false) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
+
+    var form by remember(state.school, isEditing) { mutableStateOf(state.school) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("School ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                    Text("Profile", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+                }
+                OutlinedButton(
+                    onClick = { isEditing = !isEditing },
+                    shape = CircleShape,
+                    border = BorderStroke(1.2.dp, palette.textPrimary),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Icon(Icons.Rounded.Edit, null, tint = palette.hotPink, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(if (isEditing) "Cancel" else "Edit", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                }
+            }
+        }
+
+        if (isEditing) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(value = form.schoolName, onValueChange = { form = form.copy(schoolName = it) }, label = { Text("School Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = form.address, onValueChange = { form = form.copy(address = it) }, label = { Text("Full Postal Address") }, maxLines = 2, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = form.phone, onValueChange = { form = form.copy(phone = it) }, label = { Text("Primary Phone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = form.alternatePhone, onValueChange = { form = form.copy(alternatePhone = it) }, label = { Text("Alternate / WhatsApp") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = form.email, onValueChange = { form = form.copy(email = it) }, label = { Text("Official Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = form.website, onValueChange = { form = form.copy(website = it) }, label = { Text("Website URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = form.principalName, onValueChange = { form = form.copy(principalName = it) }, label = { Text("Principal / Headmaster") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = form.board, onValueChange = { form = form.copy(board = it) }, label = { Text("Board") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = form.medium, onValueChange = { form = form.copy(medium = it) }, label = { Text("Medium") }, singleLine = true, modifier = Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = form.regNo, onValueChange = { form = form.copy(regNo = it) }, label = { Text("Reg No") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = form.estdYear, onValueChange = { form = form.copy(estdYear = it) }, label = { Text("Estd Year") }, singleLine = true, modifier = Modifier.weight(1f))
+                        }
+                        OutlinedTextField(value = form.logoUrl, onValueChange = { form = form.copy(logoUrl = it) }, label = { Text("Logo Link (Google Drive / URL)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = form.coverUrl, onValueChange = { form = form.copy(coverUrl = it) }, label = { Text("Cover Banner Link") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                        Button(
+                            onClick = { onSaveProfile(form) { isEditing = false } },
+                            enabled = !state.isSubmitting,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Save, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(if (state.isSubmitting) "Saving..." else "Save School Settings", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        } else {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 56.dp, cornerRadius = 16.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(state.school.schoolName.ifBlank { "i MS School Portal" }, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                                Text(state.school.address.ifBlank { "Address not set" }, fontSize = 12.sp, color = palette.textSecondary)
+                            }
+                        }
+
+                        HorizontalDivider(color = palette.border)
+
+                        ProfileInfoRow(Icons.Rounded.Call, "Phone", state.school.phone.ifBlank { "N/A" })
+                        ProfileInfoRow(Icons.Rounded.Email, "Email", state.school.email.ifBlank { "N/A" })
+                        ProfileInfoRow(Icons.Rounded.Business, "Board & Medium", "${state.school.board.ifBlank { "N/A" }} · ${state.school.medium.ifBlank { "N/A" }}")
+                        ProfileInfoRow(Icons.Rounded.LocationOn, "Reg & Estd", "Reg: ${state.school.regNo.ifBlank { "N/A" }} · Estd: ${state.school.estdYear.ifBlank { "N/A" }}")
+                        ProfileInfoRow(Icons.Rounded.Badge, "Principal", state.school.principalName.ifBlank { "N/A" })
+                    }
+                }
+            }
+        }
+
+        if (isAdmin) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Admin Security & Maintenance", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                        OutlinedButton(
+                            onClick = { showPasswordDialog = true },
+                            shape = CircleShape,
+                            border = BorderStroke(1.2.dp, palette.textPrimary),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Icon(Icons.Rounded.Key, null, tint = palette.hotPink, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Change Admin Password", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                        }
+
+                        Button(
+                            onClick = { showResetDialog = true },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.roseTintBg, contentColor = palette.roseText),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Icon(Icons.Rounded.RestartAlt, null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("System Reset (Password Protected)", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(10.dp)) }
+    }
+
+    if (showPasswordDialog) {
+        ChangeAdminPasswordDialog(
+            isSubmitting = state.isSubmitting,
+            onDismiss = { showPasswordDialog = false },
+            onSave = { pw -> onChangePassword(pw) { showPasswordDialog = false } }
+        )
+    }
+
+    if (showResetDialog) {
+        SystemResetDialog(
+            state = state,
+            onDismiss = { showResetDialog = false },
+            onExecute = { pw, txt, sel ->
+                onSystemReset(pw, txt, sel) { showResetDialog = false }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ProfileInfoRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String) {
+    val palette = LocalImsPalette.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(icon, null, tint = palette.hotPink, modifier = Modifier.size(16.dp))
+        Column {
+            Text(label, fontSize = 10.sp, color = palette.textMuted, fontWeight = FontWeight.Bold)
+            Text(value, fontSize = 12.5.sp, color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun ChangeAdminPasswordDialog(
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    val palette = LocalImsPalette.current
+    var pw by remember { mutableStateOf("") }
+    var confirmPw by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.card,
+        title = { Text("Change Admin Password", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (err != null) Text(err!!, fontSize = 11.sp, color = palette.roseText, fontWeight = FontWeight.Bold)
+                OutlinedTextField(value = pw, onValueChange = { pw = it; err = null }, label = { Text("New Password (min 6)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                OutlinedTextField(value = confirmPw, onValueChange = { confirmPw = it; err = null }, label = { Text("Confirm Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    when {
+                        pw.length < 6 -> err = "Minimum 6 characters required!"
+                        pw != confirmPw -> err = "Duto password milche na!"
+                        else -> onSave(pw)
+                    }
+                },
+                enabled = !isSubmitting,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink)
+            ) { Text(if (isSubmitting) "Updating..." else "Update", color = Color.White, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = palette.textSecondary) } }
+    )
+}
+
+@Composable
+private fun SystemResetDialog(
+    state: AppUiState,
+    onDismiss: () -> Unit,
+    onExecute: (String, String, ResetSelection) -> Unit
+) {
+    val palette = LocalImsPalette.current
+    var sel by remember { mutableStateOf(ResetSelection(students = true, erpTransactions = true, attendance = true, marksheets = true)) }
+    var adminPass by remember { mutableStateOf("") }
+    var confirmText by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.card,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Warning, null, tint = Color(0xFFE11D48), modifier = Modifier.size(22.dp))
+                Text("System Data Reset", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.roseText)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Select modules to wipe permanently:", fontSize = 11.5.sp, color = palette.textSecondary)
+                ResetCheckRow("Students (${state.students.size})", sel.students) { sel = sel.copy(students = it) }
+                ResetCheckRow("Fee Transactions (${state.transactions.size})", sel.erpTransactions) { sel = sel.copy(erpTransactions = it) }
+                ResetCheckRow("Attendance Records", sel.attendance) { sel = sel.copy(attendance = it) }
+                ResetCheckRow("Exam Marksheets", sel.marksheets) { sel = sel.copy(marksheets = it) }
+                ResetCheckRow("School Notices (${state.notices.size})", sel.notices) { sel = sel.copy(notices = it) }
+                ResetCheckRow("Staff & Teachers (${state.staffList.size})", sel.staff) { sel = sel.copy(staff = it) }
+                ResetCheckRow("Class & Fee Configs", sel.classConfigs) { sel = sel.copy(classConfigs = it) }
+                ResetCheckRow("School Profile Branding", sel.schoolSettings) { sel = sel.copy(schoolSettings = it) }
+
+                HorizontalDivider(color = palette.border, modifier = Modifier.padding(vertical = 4.dp))
+                OutlinedTextField(
+                    value = adminPass,
+                    onValueChange = { adminPass = it },
+                    label = { Text("Admin Password *") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmText,
+                    onValueChange = { confirmText = it },
+                    label = { Text("Type RESET to confirm *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onExecute(adminPass, confirmText, sel) },
+                enabled = !state.isSubmitting && sel.hasAnySelected && confirmText.trim().equals("RESET", ignoreCase = true) && adminPass.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE11D48))
+            ) { Text(if (state.isSubmitting) "Resetting..." else "Confirm Reset", color = Color.White, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = palette.textSecondary) } }
+    )
+}
+
+@Composable
+private fun ResetCheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val palette = LocalImsPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = CheckboxDefaults.colors(checkedColor = Color(0xFFE11D48))
+        )
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+    }
+}

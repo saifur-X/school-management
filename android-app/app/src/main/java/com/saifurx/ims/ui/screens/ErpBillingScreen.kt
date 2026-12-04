@@ -1,0 +1,744 @@
+package com.saifurx.ims.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.saifurx.ims.data.ErpTransaction
+import com.saifurx.ims.data.Formatters
+import com.saifurx.ims.data.MonthBadgeKind
+import com.saifurx.ims.data.ReceiptDocument
+import com.saifurx.ims.data.ReceiptLineItem
+import com.saifurx.ims.data.StudentRecord
+import com.saifurx.ims.pdf.NativePdfEngine
+import com.saifurx.ims.ui.components.AnimatedCounterText
+import com.saifurx.ims.ui.components.FloatingEmptyState
+import com.saifurx.ims.ui.theme.LocalImsPalette
+import com.saifurx.ims.viewmodel.AppUiState
+import kotlin.math.max
+import kotlin.math.roundToLong
+
+@Composable
+fun ErpBillingScreen(
+    state: AppUiState,
+    onSaveFeeOverride: (Long, Double, Double) -> Unit,
+    onCollectPayment: (StudentRecord, List<String>, Double, Double, Double, Double, (ReceiptDocument) -> Unit) -> Unit,
+    onUpdateTx: (ErpTransaction, () -> Unit) -> Unit,
+    onToast: (String, Boolean) -> Unit
+) {
+    val palette = LocalImsPalette.current
+    val context = LocalContext.current
+
+    var showDefaulters by remember { mutableStateOf(false) }
+    var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
+    var selectedStudentId by remember { mutableStateOf<Long?>(null) }
+    var selectedFeeHeads by remember { mutableStateOf(listOf("Tuition Fee")) }
+
+    var agreedMonthlyStr by remember { mutableStateOf("0") }
+    var agreedAdmissionStr by remember { mutableStateOf("0") }
+    var discountStr by remember { mutableStateOf("0") }
+    var receivingStr by remember { mutableStateOf("0") }
+    var editingTx by remember { mutableStateOf<ErpTransaction?>(null) }
+
+    val classStudents = remember(selectedClass, state.activeStudents) {
+        if (selectedClass.isBlank()) emptyList()
+        else state.activeStudents.filter { Formatters.isSameClass(it.studentClass, selectedClass) }
+    }
+
+    val selectedStudent = remember(selectedStudentId, state.activeStudents) {
+        state.activeStudents.firstOrNull { it.id == selectedStudentId }
+    }
+
+    val studentTx = remember(selectedStudent?.id, state.transactions) {
+        if (selectedStudent == null) emptyList()
+        else state.transactions.filter { it.studentId == selectedStudent.id }
+    }
+
+    val selectedClassCfg = remember(selectedStudent?.studentClass, state.classConfigs) {
+        state.findClassConfig(selectedStudent?.studentClass)
+    }
+
+    fun recomputeSuggestedDue(
+        st: StudentRecord?,
+        heads: List<String>,
+        monthly: Double,
+        admission: Double,
+        txs: List<ErpTransaction>
+    ): Double {
+        if (st == null) return 0.0
+        val cfg = state.findClassConfig(st.studentClass)
+        var totalDue = 0.0
+        heads.forEach { head ->
+            val expected = Formatters.expectedFeeForHead(head, cfg, monthly, admission)
+            val settled = txs.filter { it.feeType == head }.sumOf { it.effectiveSettled }
+            totalDue += max(0.0, expected - settled)
+        }
+        return totalDue
+    }
+
+    LaunchedEffect(selectedStudent?.id, state.transactions, state.classConfigs) {
+        val st = selectedStudent
+        if (st != null) {
+            val cfg = state.findClassConfig(st.studentClass)
+            val mFee = st.agreedMonthlyFee ?: (cfg?.tuitionFee ?: 0.0)
+            val aFee = st.agreedAdmissionFee ?: (cfg?.admissionFee ?: 0.0)
+            agreedMonthlyStr = mFee.roundToLong().toString()
+            agreedAdmissionStr = aFee.roundToLong().toString()
+            val due = recomputeSuggestedDue(st, selectedFeeHeads, mFee, aFee, studentTx)
+            discountStr = "0"
+            receivingStr = due.roundToLong().toString()
+        }
+    }
+
+    val currentArrears = remember(selectedStudent, selectedFeeHeads, agreedMonthlyStr, agreedAdmissionStr, studentTx) {
+        recomputeSuggestedDue(
+            selectedStudent,
+            selectedFeeHeads,
+            agreedMonthlyStr.toDoubleOrNull() ?: 0.0,
+            agreedAdmissionStr.toDoubleOrNull() ?: 0.0,
+            studentTx
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Header
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("ERP Billing & ", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                    Text("Fees", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+                }
+                OutlinedButton(
+                    onClick = { showDefaulters = !showDefaulters },
+                    shape = CircleShape,
+                    border = BorderStroke(1.2.dp, if (showDefaulters) palette.hotPink else palette.textPrimary),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Text(
+                        if (showDefaulters) "Back to Billing" else "Defaulters (${state.pendingDuesList.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (showDefaulters) palette.hotPink else palette.textPrimary
+                    )
+                }
+            }
+        }
+
+        // Top Summary Cards
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(20.dp),
+                    color = palette.forestBg,
+                    border = BorderStroke(1.dp, palette.forestBorder)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("COLLECTED", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xB8F6EFE2))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        AnimatedCounterText(
+                            targetValue = state.totalCollectedRevenue,
+                            prefix = "₹",
+                            color = Color(0xFFFFFDF8),
+                            fontSize = 19.sp
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(20.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.border)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("PENDING DUES", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        AnimatedCounterText(
+                            targetValue = state.totalPendingDue,
+                            prefix = "₹",
+                            color = palette.pinkTintText,
+                            fontSize = 19.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showDefaulters) {
+            if (state.pendingDuesList.isEmpty()) {
+                item {
+                    FloatingEmptyState(
+                        icon = Icons.Rounded.AccountBalanceWallet,
+                        title = "All student fees are cleared!"
+                    )
+                }
+            } else {
+                items(state.pendingDuesList) { dueItem ->
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.card,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(dueItem.student.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                Text("${dueItem.student.studentClass} · Roll #${dueItem.student.rollNo} · ${dueItem.feeType}", fontSize = 11.sp, color = palette.textSecondary)
+                                Text(
+                                    "Due: ${Formatters.formatInr(dueItem.pendingAmount.roundToLong())}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = palette.pinkTintText
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.End) {
+                                Button(
+                                    onClick = {
+                                        showDefaulters = false
+                                        selectedClass = dueItem.student.studentClass
+                                        selectedStudentId = dueItem.student.id
+                                        selectedFeeHeads = listOf(dueItem.feeType)
+                                    },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(30.dp)
+                                ) {
+                                    Text("Collect", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                if (dueItem.student.phone.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(palette.emeraldTintBg)
+                                            .clickable {
+                                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${dueItem.student.phone}")))
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Call, null, tint = palette.emeraldText, modifier = Modifier.size(12.dp))
+                                        Text("Call", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.emeraldText)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Step 1: Select Class & Student
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("1. SELECT CLASS", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            state.activeClasses.forEach { cls ->
+                                val active = Formatters.isSameClass(selectedClass, cls)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (active) palette.forestBg else palette.cardAlt,
+                                    border = BorderStroke(1.dp, if (active) palette.forestBg else palette.border),
+                                    modifier = Modifier.clip(CircleShape).clickable {
+                                        selectedClass = cls
+                                        selectedStudentId = null
+                                    }
+                                ) {
+                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                }
+                            }
+                        }
+
+                        Text("2. SELECT STUDENT", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                        if (classStudents.isEmpty()) {
+                            Text("Select a class with active students.", fontSize = 12.sp, color = palette.textMuted)
+                        } else {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                classStudents.forEach { st ->
+                                    val active = selectedStudentId == st.id
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (active) palette.hotPink else palette.chipBg,
+                                        modifier = Modifier.clip(CircleShape).clickable {
+                                            selectedStudentId = st.id
+                                            selectedFeeHeads = listOf("Tuition Fee")
+                                        }
+                                    ) {
+                                        Text(
+                                            "#${st.rollNo} ${st.name}",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (active) Color.White else palette.textPrimary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (selectedStudent != null) {
+                // 12-Month Status Tracker & Admission Pill
+                item {
+                    val mFee = agreedMonthlyStr.toDoubleOrNull() ?: 0.0
+                    val aFee = agreedAdmissionStr.toDoubleOrNull() ?: 0.0
+                    val admSettled = studentTx.filter { it.feeType == "Admission Fee" }.sumOf { it.effectiveSettled }
+                    val admDue = max(0.0, aFee - admSettled)
+                    val admPaid = aFee > 0.0 && admDue <= 0.0
+                    val badges = state.computeMonthBadgesForStudent(
+                        selectedStudent.copy(agreedMonthlyFee = mFee, agreedAdmissionFee = aFee),
+                        studentTx
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = palette.card,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Fee Tracker (${selectedClassCfg?.academicYear ?: "2026"})",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Serif,
+                                    color = palette.textPrimary
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (admPaid) palette.emeraldTintBg else palette.pinkTintBg)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        if (admPaid) "Adm: PAID" else "Adm Due: ${Formatters.formatInr(admDue.roundToLong())}",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (admPaid) palette.emeraldText else palette.pinkTintText
+                                    )
+                                }
+                            }
+
+                            badges.chunked(4).forEach { rowItems ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    rowItems.forEach { b ->
+                                        val (bg, fg) = when (b.kind) {
+                                            MonthBadgeKind.PAID -> palette.emeraldTintBg to palette.emeraldText
+                                            MonthBadgeKind.PARTIAL -> palette.amberTintBg to palette.amberText
+                                            MonthBadgeKind.DUE -> palette.pinkTintBg to palette.pinkTintText
+                                            MonthBadgeKind.UPCOMING -> palette.cardAlt to palette.textSecondary
+                                            MonthBadgeKind.NA -> palette.chipBg to palette.textMuted
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(bg)
+                                                .border(1.dp, fg.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                                .padding(vertical = 8.dp, horizontal = 3.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(b.shortMonth, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = fg)
+                                            Text(b.label, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, color = fg)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Collect Payment Card
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = palette.card,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Collect Payment", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+
+                            // Fee Heads Multi-Select
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Formatters.FEE_HEADS.forEach { head ->
+                                    val sel = selectedFeeHeads.contains(head)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (sel) palette.forestBg else palette.cardAlt,
+                                        border = BorderStroke(1.dp, if (sel) palette.forestBg else palette.border),
+                                        modifier = Modifier.clip(CircleShape).clickable {
+                                            val next = if (sel) selectedFeeHeads - head else selectedFeeHeads + head
+                                            selectedFeeHeads = if (next.isEmpty()) listOf("Tuition Fee") else next
+                                            val due = recomputeSuggestedDue(
+                                                selectedStudent,
+                                                selectedFeeHeads,
+                                                agreedMonthlyStr.toDoubleOrNull() ?: 0.0,
+                                                agreedAdmissionStr.toDoubleOrNull() ?: 0.0,
+                                                studentTx
+                                            )
+                                            discountStr = "0"
+                                            receivingStr = due.roundToLong().toString()
+                                        }
+                                    ) {
+                                        Text(head, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(palette.cardAlt)
+                                    .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text("SELECTED ARREARS", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                                    Text(
+                                        Formatters.formatInr(currentArrears.roundToLong()),
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFamily = FontFamily.Serif,
+                                        color = palette.pinkTintText
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = discountStr,
+                                    onValueChange = { v ->
+                                        discountStr = v
+                                        val d = v.toDoubleOrNull() ?: 0.0
+                                        receivingStr = max(0.0, currentArrears - d).roundToLong().toString()
+                                    },
+                                    label = { Text("Discount ₹", fontSize = 11.sp) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.width(120.dp)
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = receivingStr,
+                                onValueChange = { receivingStr = it },
+                                label = { Text("Amount Receiving Now (₹)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Button(
+                                onClick = {
+                                    onCollectPayment(
+                                        selectedStudent,
+                                        selectedFeeHeads,
+                                        agreedMonthlyStr.toDoubleOrNull() ?: 0.0,
+                                        agreedAdmissionStr.toDoubleOrNull() ?: 0.0,
+                                        receivingStr.toDoubleOrNull() ?: 0.0,
+                                        discountStr.toDoubleOrNull() ?: 0.0
+                                    ) { receipt ->
+                                        val msg = NativePdfEngine.generateAndPrintFeeReceipt(context, state.school, receipt)
+                                        onToast(msg, false)
+                                    }
+                                },
+                                enabled = !state.isSubmitting,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink),
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Print, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    if (state.isSubmitting) "Processing..." else "Collect & Print Receipt PDF",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Custom Fee Override Card
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = palette.card,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Settings, null, tint = palette.hotPink, modifier = Modifier.size(16.dp))
+                                Text("Custom Student Fee Override", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = agreedMonthlyStr,
+                                    onValueChange = { agreedMonthlyStr = it },
+                                    label = { Text("Monthly ₹", fontSize = 11.sp) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = agreedAdmissionStr,
+                                    onValueChange = { agreedAdmissionStr = it },
+                                    label = { Text("Admission ₹", fontSize = 11.sp) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSaveFeeOverride(
+                                        selectedStudent.id,
+                                        agreedMonthlyStr.toDoubleOrNull() ?: 0.0,
+                                        agreedAdmissionStr.toDoubleOrNull() ?: 0.0
+                                    )
+                                },
+                                shape = CircleShape,
+                                border = BorderStroke(1.2.dp, palette.textPrimary),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.Save, null, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Save Student Fee Profile", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            }
+                        }
+                    }
+                }
+
+                // Transaction History Card
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = palette.card,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Transaction History (${studentTx.size})", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                            if (studentTx.isEmpty()) {
+                                Text("No transactions recorded yet.", fontSize = 12.sp, color = palette.textMuted)
+                            } else {
+                                studentTx.forEach { tx ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(palette.cardAlt)
+                                            .padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(tx.feeType, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                            Text(
+                                                "Date: ${tx.createdAt.take(10)} · Paid: ${Formatters.formatInr(tx.effectivePaid.roundToLong())}",
+                                                fontSize = 11.sp,
+                                                color = palette.emeraldText,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            if (tx.pendingAmount > 0.0) {
+                                                Text(
+                                                    "Balance: ${Formatters.formatInr(tx.pendingAmount.roundToLong())}",
+                                                    fontSize = 10.sp,
+                                                    color = palette.pinkTintText
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(palette.forestBg)
+                                                .clickable {
+                                                    val doc = ReceiptDocument(
+                                                        invoiceNo = "INV-${tx.id}",
+                                                        date = tx.createdAt.take(10).ifBlank { Formatters.todayDisplay() },
+                                                        student = selectedStudent,
+                                                        items = listOf(ReceiptLineItem(tx.feeType, tx.amount, tx.discount, tx.effectivePaid)),
+                                                        totalPaid = tx.effectivePaid
+                                                    )
+                                                    val msg = NativePdfEngine.generateAndPrintFeeReceipt(context, state.school, doc)
+                                                    onToast(msg, false)
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.Print, "Print Receipt", tint = Color(0xFFF6EFE2), modifier = Modifier.size(16.dp))
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(palette.chipBg)
+                                                .clickable { editingTx = tx },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, "Edit Payment", tint = palette.textPrimary, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(10.dp)) }
+    }
+
+    editingTx?.let { tx ->
+        EditTransactionDialog(
+            tx = tx,
+            isSubmitting = state.isSubmitting,
+            onDismiss = { editingTx = null },
+            onSave = { updated ->
+                onUpdateTx(updated) { editingTx = null }
+            }
+        )
+    }
+}
+
+@Composable
+private fun EditTransactionDialog(
+    tx: ErpTransaction,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (ErpTransaction) -> Unit
+) {
+    val palette = LocalImsPalette.current
+    var amountStr by remember { mutableStateOf(tx.amount.roundToLong().toString()) }
+    var discountStr by remember { mutableStateOf(tx.discount.roundToLong().toString()) }
+    var paidStr by remember { mutableStateOf(tx.effectivePaid.roundToLong().toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.card,
+        title = { Text("Edit Payment (${tx.feeType})", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = amountStr, onValueChange = { amountStr = it }, label = { Text("Payable Amount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(value = discountStr, onValueChange = { discountStr = it }, label = { Text("Discount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(value = paidStr, onValueChange = { paidStr = it }, label = { Text("Paid Amount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        tx.copy(
+                            amount = amountStr.toDoubleOrNull() ?: tx.amount,
+                            discount = discountStr.toDoubleOrNull() ?: tx.discount,
+                            paidAmount = paidStr.toDoubleOrNull() ?: tx.effectivePaid
+                        )
+                    )
+                },
+                enabled = !isSubmitting,
+                colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink)
+            ) {
+                Text(if (isSubmitting) "Updating..." else "Update Payment", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = palette.textSecondary) }
+        }
+    )
+}
