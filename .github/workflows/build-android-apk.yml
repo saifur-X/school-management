@@ -19,6 +19,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify Supabase Secrets
+        env:
+          RESOLVED_URL: ${{ secrets.SUPABASE_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          RESOLVED_KEY: ${{ secrets.SUPABASE_ANON_KEY || secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$RESOLVED_URL" ] || [ -z "$RESOLVED_KEY" ]; then
+            echo "::error::Missing SUPABASE_URL or SUPABASE_ANON_KEY in GitHub Actions Secrets!"
+            exit 1
+          fi
+          echo "Supabase credentials detected and ready to inject into APK."
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -50,7 +61,16 @@ jobs:
             echo "Auto-generating a dedicated 2048-bit Release Keystore..."
             AUTO_PASS=$(openssl rand -hex 16)
             echo "::add-mask::$AUTO_PASS"
-            keytool -genkeypair -noprompt               -keystore "$KEYSTORE_FILE"               -storetype PKCS12               -alias imsrelease               -keyalg RSA               -keysize 2048               -validity 10000               -storepass "$AUTO_PASS"               -keypass "$AUTO_PASS"               -dname "CN=i MS, OU=School Portal, O=Saifur Rahaman, L=Murshidabad, ST=West Bengal, C=IN"
+            keytool -genkeypair -noprompt \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -alias imsrelease \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$AUTO_PASS" \
+              -keypass "$AUTO_PASS" \
+              -dname "CN=i MS, OU=School Portal, O=Saifur Rahaman, L=Murshidabad, ST=West Bengal, C=IN"
             echo "path=$KEYSTORE_FILE" >> $GITHUB_OUTPUT
             echo "store_pass=$AUTO_PASS" >> $GITHUB_OUTPUT
             echo "key_alias=imsrelease" >> $GITHUB_OUTPUT
@@ -60,8 +80,8 @@ jobs:
       - name: Build 100% Native Release APK (Kotlin + Jetpack Compose)
         working-directory: android-app
         env:
-          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           ANDROID_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.store_pass }}
           ANDROID_KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
@@ -86,17 +106,17 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Native Android App (v2.4.0 — Full ERP Suite: Rapid-Fire Scan, Bulk IDs, Certificates, UPI, Cashbook, Payroll, Rank, Homework & Timetable)"
+          name: "i MS Native Android App (v2.4.1 — Auto-Connected Full ERP Suite)"
           body: |
             100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal**.
-            - Zero WebView & Zero Chrome — pure native UI directly connected to Supabase
-            - URL opens the Vercel website; tapping the **i MS** icon opens this native app
-            - Multi-role Login (Admin, Teacher, Student) with live Teacher permission sync
-            - Complete Admin, Teacher & Student Portals (All 4 Phases included)
-            - Students Admission/Edit, Promotion, TC, CSV Import & Export
-            - Smart Attendance (Daily, Bulk, Barcode/ID Scan, WhatsApp Parent Alerts & Monthly 75% Register)
-            - ERP Fee Billing, 12-Month Tracker, Defaulters, Class & Fee Config, Staff Access Control Toggles
-            - Exam Mark Entry, ISO CR80 PVC ID Cards, Native Android PDF Printing (Receipts, TC, Notices, A4 Marksheets, PVC Cards) & System Reset
-            - System-aware Light & Dark theme with spring sliding toggle
+            - Auto-connected to Supabase out of the box (no manual server setup needed)
+            - Multi-role Login (Admin, Teacher/Staff, Student) with 9-module real-time permission toggles
+            - Rapid-Fire Continuous Camera Barcode Attendance + WhatsApp Absent Alerts + Monthly 75% Register
+            - Students Directory, Bulk Promotion, CSV Import/Export, TC, Bonafide & Character Certificate PDFs
+            - ERP Fee Billing, UPI QR Student Payments (with Gmail Auto-Verifier), WhatsApp Fee Due Reminders & Receipts
+            - Accounts Expense Cashbook (P&L PDF) & Staff Salary Payroll (Payslip PDF)
+            - Mark Entry with Auto Class Rank, Individual/Bulk Marksheets & Master Broadsheet PDFs
+            - Single & Bulk A4 Exam Admit Cards (2/page) + Student & Staff ISO CR80 PVC ID Cards (Single & Bulk 9/A4)
+            - Homework/Study Notes, Weekly Class Timetable PDF & System Reset
           files: dist-apk/i-MS-Native-Android.apk
           make_latest: true

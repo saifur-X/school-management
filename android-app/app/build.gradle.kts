@@ -3,8 +3,16 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-fun escapeBuildConfig(value: String?): String {
-    val clean = (value ?: "").trim().replace("\\", "\\\\").replace("\"", "\\\"")
+fun envNonBlank(vararg keys: String): String {
+    for (k in keys) {
+        val raw = System.getenv(k)?.trim()?.trim('"', '\'')?.trim()
+        if (!raw.isNullOrBlank()) return raw
+    }
+    return ""
+}
+
+fun escapeBuildConfig(value: String): String {
+    val clean = value.trim().replace("\\", "\\\\").replace("\"", "\\\"")
     return "\"$clean\""
 }
 
@@ -16,18 +24,18 @@ android {
         applicationId = "com.saifurx.ims"
         minSdk = 24
         targetSdk = 34
-        versionCode = 25
-        versionName = "2.4.0"
+        versionCode = 26
+        versionName = "2.4.1"
 
         buildConfigField(
             "String",
             "SUPABASE_URL",
-            escapeBuildConfig(System.getenv("SUPABASE_URL") ?: System.getenv("NEXT_PUBLIC_SUPABASE_URL"))
+            escapeBuildConfig(envNonBlank("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL"))
         )
         buildConfigField(
             "String",
             "SUPABASE_ANON_KEY",
-            escapeBuildConfig(System.getenv("SUPABASE_ANON_KEY") ?: System.getenv("NEXT_PUBLIC_SUPABASE_ANON_KEY"))
+            escapeBuildConfig(envNonBlank("SUPABASE_ANON_KEY", "NEXT_PUBLIC_SUPABASE_ANON_KEY"))
         )
         buildConfigField(
             "String",
