@@ -1,6 +1,11 @@
 package com.saifurx.ims.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.saifurx.ims.BuildConfig
+import com.saifurx.ims.pdf.BarcodeHelper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -448,53 +453,108 @@ fun IdCardScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Live Exact CR80 Preview Card (Always print-faithful Forest Green + Butter Cream + Hot Pink)
+                    val barcodeVal = selectedStudent.uniqueId.ifBlank { selectedStudent.id.take(8) }
+                    val portalLink = state.school.website.ifBlank { BuildConfig.WEB_PORTAL_URL }
+                    val qrBitmap = remember(portalLink) { BarcodeHelper.generateQrBitmap(portalLink, 160) }
+                    val barcodeBitmap = remember(barcodeVal) { BarcodeHelper.generateCode128Bitmap(barcodeVal, 480, 90) }
+                    val schoolPhones = listOf(state.school.phone, state.school.alternatePhone)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString(" / ")
+
+                    // Live Exact CR80 Preview Card (Matches Chrome PVC ID Card + School Contact & Email)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = Color(0xFF16382B),
                         border = BorderStroke(2.dp, Color(0xFF16382B)),
                         shadowElevation = 8.dp,
-                        modifier = Modifier.width(230.dp)
+                        modifier = Modifier.width(244.dp)
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            // Cream Header
-                            Column(
+                            // Cream Header with Top-Right QR, Centered Circular Logo, Name, Address, Phone & Email
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(Color(0xFFF6EFE2))
-                                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
                             ) {
-                                SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 30.dp, cornerRadius = 15.dp)
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = (state.school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color(0xFF16382B),
-                                    textAlign = TextAlign.Center,
-                                    lineHeight = 12.sp
-                                )
-                                if (state.school.address.isNotBlank()) {
+                                if (qrBitmap != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color.White)
+                                            .border(0.7.dp, Color(0x2616382B), RoundedCornerShape(4.dp))
+                                            .padding(2.dp)
+                                    ) {
+                                        Image(
+                                            bitmap = qrBitmap.asImageBitmap(),
+                                            contentDescription = "School QR",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 30.dp, cornerRadius = 15.dp)
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = state.school.address,
-                                        fontSize = 7.sp,
-                                        color = Color(0xFF486357),
+                                        text = (state.school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color(0xFF16382B),
                                         textAlign = TextAlign.Center,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        lineHeight = 12.sp
                                     )
+                                    if (state.school.address.isNotBlank()) {
+                                        Text(
+                                            text = state.school.address,
+                                            fontSize = 6.8.sp,
+                                            color = Color(0xFF486357),
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = 8.5.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (schoolPhones.isNotBlank() || state.school.email.isNotBlank()) {
+                                        val contactInfo = listOfNotNull(
+                                            schoolPhones.takeIf { it.isNotBlank() }?.let { "Tel: $it" },
+                                            state.school.email.takeIf { it.isNotBlank() }?.let { it }
+                                        ).joinToString(" · ")
+                                        Text(
+                                            text = contactInfo,
+                                            fontSize = 6.4.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF16382B),
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = 8.2.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(top = 1.dp)
+                                        )
+                                    }
                                 }
                             }
                             Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFFFF3EA5)))
 
                             Spacer(modifier = Modifier.height(12.dp))
-                            PersonAvatar(photoUrl = selectedStudent.photoUrl, size = 58.dp, borderColor = Color(0xFFFF3EA5))
+                            PersonAvatar(
+                                photoUrl = selectedStudent.photoUrl,
+                                size = 60.dp,
+                                borderColor = Color(0xFFFF3EA5),
+                                isCircle = true
+                            )
                             Spacer(modifier = Modifier.height(8.dp))
 
                             Text(
                                 text = selectedStudent.name,
-                                fontSize = 13.sp,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = FontFamily.Serif,
                                 color = Color(0xFFFFFDF8),
@@ -506,7 +566,7 @@ fun IdCardScreen(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(Color(0xFFFF3EA5))
-                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                                    .padding(horizontal = 11.dp, vertical = 3.dp)
                             ) {
                                 Text(
                                     text = "${selectedStudent.studentClass} · Roll #${selectedStudent.rollNo}",
@@ -537,19 +597,29 @@ fun IdCardScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 18.dp)
+                                    .padding(horizontal = 14.dp)
+                                    .height(28.dp)
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color.White)
-                                    .padding(vertical = 5.dp),
+                                    .background(Color(0xFFFFFDF8))
+                                    .padding(horizontal = 10.dp, vertical = 3.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = "|||||  ${selectedStudent.uniqueId.ifBlank { selectedStudent.id.take(8) }}  |||||",
-                                    fontSize = 9.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color.Black
-                                )
+                                if (barcodeBitmap != null) {
+                                    Image(
+                                        bitmap = barcodeBitmap.asImageBitmap(),
+                                        contentDescription = "Code-128 Barcode",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Text(
+                                        text = barcodeVal,
+                                        fontSize = 9.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Black,
+                                        color = Color.Black
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(10.dp))
                             Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFFFF3EA5)))

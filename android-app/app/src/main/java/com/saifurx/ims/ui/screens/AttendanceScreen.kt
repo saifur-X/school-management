@@ -1,8 +1,15 @@
 package com.saifurx.ims.ui.screens
 
+import android.Manifest
 import android.app.DatePickerDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +47,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -136,21 +144,96 @@ fun AttendanceScreen(
     val leaveCount = targets.count { state.dailyAttendance[it.id] == "Leave" }
     val ratePct = if (targets.isNotEmpty()) (((presentCount + lateCount) * 100.0) / targets.size).roundToInt() else 0
 
-    fun handleScanSubmit() {
-        val q = scanInput.trim()
-        if (q.isBlank()) return
-        val matched = targets.firstOrNull {
-            it.uniqueId.equals(q, ignoreCase = true) ||
-                it.rollNo.toString() == q ||
-                it.phone == q
-        }
-        if (matched != null) {
-            onMarkSingle(matched.id, effectiveClassKey, selectedDate, "Present")
-            onToast("${matched.name} — Present!", false)
+    fun processScannedCode(rawValue: String) {
+        val raw = rawValue.trim()
+        if (raw.isBlank()) return
+        // Extract ID if a QR URL contains query params like ?id=99999 or ?uid=99999
+        val extracted = Regex("[?&](?:id|uid|unique_id)=([A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE)
+            .find(raw)?.groupValues?.getOrNull(1) ?: raw
+
+        if (mode == "staff") {
+            val matchedStaff = targets.firstOrNull {
+                it.phone == extracted || it.id == extracted || it.uniqueId.equals(extracted, ignoreCase = true)
+            }
+            if (matchedStaff != null) {
+                onMarkSingle(matchedStaff.id, "STAFF", selectedDate, "Present")
+                onToast("${matchedStaff.name} — Marked Present!", false)
+            } else {
+                onToast("No staff member found for: $extracted", true)
+            }
         } else {
-            onToast("No matching student or staff found.", true)
+            // 1. Check current class first (by Unique ID, Roll No, or ID)
+            val inCurrent = targets.firstOrNull {
+                it.uniqueId.equals(extracted, ignoreCase = true) ||
+                    it.rollNo.toString() == extracted ||
+                    it.id == extracted
+            }
+            if (inCurrent != null) {
+                onMarkSingle(inCurrent.id, effectiveClassKey, selectedDate, "Present")
+                onToast("${inCurrent.name} (Roll #${inCurrent.rollNo}) — Marked Present!", false)
+            } else {
+                // 2. Fallback: match across ALL active students by Unique ID (so any class ID card scans seamlessly!)
+                val acrossSchool = state.activeStudents.firstOrNull {
+                    it.uniqueId.equals(extracted, ignoreCase = true) || it.id == extracted
+                }
+                if (acrossSchool != null) {
+                    onMarkSingle(acrossSchool.id, acrossSchool.studentClass, selectedDate, "Present")
+                    if (!Formatters.isSameClass(selectedClass, acrossSchool.studentClass)) {
+                        selectedClass = acrossSchool.studentClass
+                    }
+                    onToast("${acrossSchool.name} (${acrossSchool.studentClass}, Roll #${acrossSchool.rollNo}) — Marked Present!", false)
+                } else {
+                    onToast("No student found for code: $extracted", true)
+                }
+            }
         }
         scanInput = ""
+    }
+
+    fun handleScanSubmit() {
+        processScannedCode(scanInput)
+    }
+
+    val barcodeScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents
+        if (!contents.isNullOrBlank()) {
+            processScannedCode(contents)
+        }
+    }
+
+    fun launchCameraScanner() {
+        val opts = ScanOptions().apply {
+            setDesiredBarcodeFormats(
+                ScanOptions.CODE_128,
+                ScanOptions.QR_CODE,
+                ScanOptions.CODE_39,
+                ScanOptions.EAN_13,
+                ScanOptions.ALL_CODE_TYPES
+            )
+            setPrompt("Scan ID Card Barcode or QR Code to mark Present")
+            setCameraId(0)
+            setBeepEnabled(true)
+            setBarcodeImageEnabled(false)
+            setOrientationLocked(true)
+        }
+        barcodeScannerLauncher.launch(opts)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraScanner()
+        } else {
+            onToast("Camera permission is required to scan ID card barcodes.", true)
+        }
+    }
+
+    fun openBarcodeScanner() {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) launchCameraScanner()
+        else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     LazyColumn(
@@ -385,8 +468,24 @@ fun AttendanceScreen(
                         OutlinedTextField(
                             value = scanInput,
                             onValueChange = { scanInput = it },
-                            placeholder = { Text("Quick Scan / Enter Unique ID or Roll...", fontSize = 12.sp, color = palette.textMuted) },
-                            leadingIcon = { Icon(Icons.Rounded.QrCode, null, tint = palette.hotPink, modifier = Modifier.size(18.dp)) },
+                            placeholder = { Text("Tap QR to Scan Camera or Enter ID...", fontSize = 12.sp, color = palette.textMuted) },
+                            leadingIcon = {
+                                IconButton(
+                                    onClick = { openBarcodeScanner() },
+                                    modifier = Modifier
+                                        .padding(start = 4.dp)
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.pinkTintBg)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.QrCode,
+                                        contentDescription = "Open Camera Barcode Scanner",
+                                        tint = palette.hotPink,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            },
                             trailingIcon = {
                                 if (scanInput.isNotBlank()) {
                                     Text(
@@ -395,8 +494,21 @@ fun AttendanceScreen(
                                         fontWeight = FontWeight.ExtraBold,
                                         color = palette.hotPink,
                                         modifier = Modifier
-                                            .padding(end = 10.dp)
+                                            .padding(end = 12.dp)
                                             .clickable { handleScanSubmit() }
+                                    )
+                                } else {
+                                    Text(
+                                        "SCAN",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        modifier = Modifier
+                                            .padding(end = 8.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.hotPink)
+                                            .clickable { openBarcodeScanner() }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
                                     )
                                 }
                             },

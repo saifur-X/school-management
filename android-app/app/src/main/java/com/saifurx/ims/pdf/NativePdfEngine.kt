@@ -26,6 +26,7 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import com.saifurx.ims.BuildConfig
 import com.saifurx.ims.data.AdmitCardConfig
 import com.saifurx.ims.data.Formatters
 import com.saifurx.ims.data.ImageUrlHelper
@@ -608,7 +609,7 @@ object NativePdfEngine {
         return finalizeAndPrint(context, doc, fileName, PrintAttributes.MediaSize.ISO_A4.asLandscape())
     }
 
-    // ==================== 5. ISO CR80 PVC ID CARD PDF (Real School Logo + Real Student Photo!) ====================
+    // ==================== 5. ISO CR80 PVC ID CARD PDF (Exact Chrome Match: QR + Logo + School Phone/Email + Photo + Real Code-128 Barcode) ====================
     suspend fun generateAndPrintPvcIdCard(
         context: Context,
         school: SchoolSettings,
@@ -619,6 +620,11 @@ object NativePdfEngine {
             val pDef = async { fetchBitmap(student.photoUrl, 400) }
             lDef.await() to pDef.await()
         }
+
+        val barcodeVal = student.uniqueId.ifBlank { student.id.take(8) }
+        val portalLink = school.website.ifBlank { BuildConfig.WEB_PORTAL_URL }
+        val qrBmp = BarcodeHelper.generateQrBitmap(portalLink, 180)
+        val code128Bmp = BarcodeHelper.generateCode128Bitmap(barcodeVal, 520, 100)
 
         val doc = PdfDocument()
         val w = 153
@@ -634,51 +640,75 @@ object NativePdfEngine {
         fill.color = COLOR_FOREST
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), fill)
 
-        // Cream top header (tall enough for crisp logo + school name + address)
+        // Cream top header (fits Logo + Top-Right QR + School Name + Address + Contact Phone & Email)
+        val headerH = 66f
         fill.color = COLOR_CREAM
-        c.drawRect(0f, 0f, w.toFloat(), 62f, fill)
+        c.drawRect(0f, 0f, w.toFloat(), headerH, fill)
         fill.color = COLOR_PINK
-        c.drawRect(0f, 60f, w.toFloat(), 63f, fill)
+        c.drawRect(0f, headerH - 2f, w.toFloat(), headerH + 0.5f, fill)
 
-        // Real School Logo centered at top of cream header
-        val logoTop = 5f
-        val logoSize = 20f
+        // Top-right compact QR Code box (matches Chrome design)
+        if (qrBmp != null) {
+            val qrRect = RectF(w - 22f, 4.5f, w - 4.5f, 22f)
+            fill.color = Color.WHITE
+            c.drawRoundRect(qrRect, 2.5f, 2.5f, fill)
+            stroke.color = COLOR_LINE
+            stroke.strokeWidth = 0.45f
+            c.drawRoundRect(qrRect, 2.5f, 2.5f, stroke)
+            drawBitmapFit(c, qrBmp, RectF(qrRect.left + 1.2f, qrRect.top + 1.2f, qrRect.right - 1.2f, qrRect.bottom - 1.2f))
+        }
+
+        // Centered circular School Logo at top of cream header
+        val logoCy = 13.5f
+        val logoR = 8.8f
         if (logoBmp != null) {
             fill.color = Color.WHITE
-            c.drawCircle(76.5f, logoTop + logoSize / 2f, logoSize / 2f + 1.2f, fill)
+            c.drawCircle(76.5f, logoCy, logoR + 1.1f, fill)
             stroke.color = COLOR_LINE
-            stroke.strokeWidth = 0.6f
-            c.drawCircle(76.5f, logoTop + logoSize / 2f, logoSize / 2f + 1.2f, stroke)
-            drawBitmapCircleCrop(c, logoBmp, 76.5f, logoTop + logoSize / 2f, logoSize / 2f)
+            stroke.strokeWidth = 0.5f
+            c.drawCircle(76.5f, logoCy, logoR + 1.1f, stroke)
+            drawBitmapCircleCrop(c, logoBmp, 76.5f, logoCy, logoR)
         } else {
             fill.color = COLOR_FOREST
-            c.drawCircle(76.5f, logoTop + logoSize / 2f, logoSize / 2f, fill)
+            c.drawCircle(76.5f, logoCy, logoR, fill)
             c.drawText(
                 "iMS",
                 76.5f,
-                logoTop + 12.5f,
-                paint(COLOR_CREAM, 6.5f, bold = true).apply { textAlign = Paint.Align.CENTER }
+                logoCy + 2.5f,
+                paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.CENTER }
             )
         }
 
-        val centerSchool = paint(COLOR_FOREST, 7.2f, bold = true).apply { textAlign = Paint.Align.CENTER }
-        val centerAddr = paint(COLOR_MUTED, 5.0f).apply { textAlign = Paint.Align.CENTER }
-        val afterNameY = drawWrappedText(
+        val centerSchool = paint(COLOR_FOREST, 6.9f, bold = true).apply { textAlign = Paint.Align.CENTER }
+        val centerAddr = paint(COLOR_MUTED, 4.6f).apply { textAlign = Paint.Align.CENTER }
+        val centerContact = paint(COLOR_FOREST, 4.4f, bold = true).apply { textAlign = Paint.Align.CENTER }
+
+        var hy = drawWrappedText(
             c,
             (school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(),
             76.5f,
-            34f,
-            138f,
-            8.2f,
+            30.5f,
+            136f,
+            7.4f,
             centerSchool
         )
         if (school.address.isNotBlank()) {
-            drawWrappedText(c, school.address.take(65), 76.5f, min(afterNameY + 1f, 52f), 138f, 6.0f, centerAddr)
+            hy = drawWrappedText(c, school.address.take(72), 76.5f, min(hy + 0.5f, 44f), 140f, 5.4f, centerAddr)
+        }
+
+        // School Phone / Alternate Phone & Email ID in cream school section
+        val phones = listOf(school.phone, school.alternatePhone).filter { it.isNotBlank() }.distinct().joinToString(" / ")
+        val contactLine = listOfNotNull(
+            phones.takeIf { it.isNotBlank() }?.let { "Tel: $it" },
+            school.email.takeIf { it.isNotBlank() }?.let { "Email: $it" }
+        ).joinToString(" | ")
+        if (contactLine.isNotBlank()) {
+            drawWrappedText(c, contactLine.take(74), 76.5f, min(hy + 0.5f, 55.5f), 142f, 5.2f, centerContact)
         }
 
         // Student circular Photo with Hot Pink ring
-        val photoCy = 89f
-        val photoRadius = 20.5f
+        val photoCy = 92f
+        val photoRadius = 19.5f
         fill.color = COLOR_PINK
         c.drawCircle(76.5f, photoCy, photoRadius + 2.0f, fill)
         fill.color = 0xFF0E241B.toInt()
@@ -692,56 +722,62 @@ object NativePdfEngine {
                 initials.ifBlank { "ST" },
                 76.5f,
                 photoCy + 5f,
-                paint(COLOR_CREAM, 12.5f, bold = true).apply { textAlign = Paint.Align.CENTER }
+                paint(COLOR_CREAM, 12f, bold = true).apply { textAlign = Paint.Align.CENTER }
             )
         }
 
-        // Student Name & Class Pill
-        c.drawText(
-            student.name.take(24),
-            76.5f,
-            122f,
-            paint(Color.WHITE, 9.2f, bold = true).apply { textAlign = Paint.Align.CENTER }
-        )
+        // Student Name (Serif Bold) & Hot Pink Class/Roll Pill
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFDF8.toInt()
+            textSize = 9.3f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        c.drawText(student.name.take(24), 76.5f, 123.5f, namePaint)
+
         fill.color = COLOR_PINK
-        c.drawRoundRect(RectF(32f, 127f, 121f, 139.5f), 6.2f, 6.2f, fill)
+        c.drawRoundRect(RectF(33f, 128f, 120f, 140f), 6.0f, 6.0f, fill)
         c.drawText(
             "${student.studentClass} · Roll #${student.rollNo}",
             76.5f,
-            135.5f,
-            paint(Color.WHITE, 6.4f, bold = true).apply { textAlign = Paint.Align.CENTER }
+            136.2f,
+            paint(Color.WHITE, 6.3f, bold = true).apply { textAlign = Paint.Align.CENTER }
         )
 
         // Dark info box
-        fill.color = 0xFF0E241B.toInt()
-        c.drawRoundRect(RectF(12f, 145f, 141f, 201f), 8f, 8f, fill)
-        val lblP = paint(0xB3F6EFE2.toInt(), 5.9f)
-        val valP = paint(COLOR_CREAM, 6.1f, bold = true).apply { textAlign = Paint.Align.RIGHT }
-        val pinkValP = paint(0xFFFF8DC7.toInt(), 6.3f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        fill.color = 0xCC0E241B.toInt()
+        c.drawRoundRect(RectF(12f, 146f, 141f, 200f), 8f, 8f, fill)
+        stroke.color = 0x26F6EFE2
+        stroke.strokeWidth = 0.6f
+        c.drawRoundRect(RectF(12f, 146f, 141f, 200f), 8f, 8f, stroke)
 
-        c.drawText("Student ID:", 19f, 158f, lblP)
-        c.drawText(student.uniqueId.ifBlank { "N/A" }, 134f, 158f, pinkValP)
+        val lblP = paint(0xA6F6EFE2.toInt(), 5.8f)
+        val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        val pinkValP = paint(0xFFFF8DC7.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+
+        c.drawText("Student ID:", 19f, 158.5f, lblP)
+        c.drawText(student.uniqueId.ifBlank { "N/A" }, 134f, 158.5f, pinkValP)
 
         c.drawText("DOB:", 19f, 170.5f, lblP)
         c.drawText(student.dob.ifBlank { "N/A" }, 134f, 170.5f, valP)
 
-        c.drawText("Blood Group:", 19f, 183f, lblP)
-        c.drawText(student.bloodGroup.ifBlank { "N/A" }, 134f, 183f, pinkValP)
+        c.drawText("Blood Group:", 19f, 182.5f, lblP)
+        c.drawText(student.bloodGroup.ifBlank { "N/A" }, 134f, 182.5f, pinkValP)
 
-        c.drawText("Emergency:", 19f, 195.5f, lblP)
-        c.drawText(student.phone.ifBlank { "N/A" }, 134f, 195.5f, valP)
+        c.drawText("Emergency:", 19f, 194.5f, lblP)
+        c.drawText(student.phone.ifBlank { "N/A" }, 134f, 194.5f, valP)
 
-        // Vector Barcode Strip
-        fill.color = Color.WHITE
-        c.drawRoundRect(RectF(16f, 207f, 137f, 232f), 4f, 4f, fill)
-        drawSimpleBarcode(c, student.uniqueId.ifBlank { student.id.take(8) }, 24f, 210f, 105f, 15f)
-        c.drawText(
-            student.uniqueId.ifBlank { "ID-${student.id.take(8)}" },
-            76.5f,
-            230.5f,
-            paint(Color.BLACK, 5.2f, bold = true).apply { textAlign = Paint.Align.CENTER }
-        )
+        // Real Scannable ZXing Code-128 Barcode inside White Strip
+        val bcBox = RectF(15f, 208f, 138f, 232f)
+        fill.color = 0xFFFFFDF8.toInt()
+        c.drawRoundRect(bcBox, 4f, 4f, fill)
+        if (code128Bmp != null) {
+            drawBitmapFit(c, code128Bmp, RectF(bcBox.left + 8f, bcBox.top + 3f, bcBox.right - 8f, bcBox.bottom - 3f))
+        } else {
+            drawSimpleBarcode(c, barcodeVal, 24f, 211f, 105f, 17f)
+        }
 
+        // Bottom Hot Pink Accent Strip
         fill.color = COLOR_PINK
         c.drawRect(0f, h - 4f, w.toFloat(), h.toFloat(), fill)
 

@@ -366,11 +366,12 @@ private fun DefaultSchoolIconBox(size: Dp, cornerRadius: Dp) {
 fun PersonAvatar(
     photoUrl: String?,
     size: Dp = 44.dp,
-    borderColor: Color? = null
+    borderColor: Color? = null,
+    isCircle: Boolean = false
 ) {
     val palette = LocalImsPalette.current
     val resolved = remember(photoUrl) { ImageUrlHelper.normalizeUrl(photoUrl, 300) }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = if (isCircle) CircleShape else RoundedCornerShape(14.dp)
     val bColor = borderColor ?: palette.border
 
     if (resolved != null) {
@@ -382,7 +383,7 @@ fun PersonAvatar(
                 .size(size)
                 .clip(shape)
                 .background(palette.chipBg)
-                .border(1.5.dp, bColor, shape),
+                .border(if (isCircle) 2.5.dp else 1.5.dp, bColor, shape),
             error = { DefaultPersonIconBox(size = size, shape = shape) },
             loading = { DefaultPersonIconBox(size = size, shape = shape) }
         )
@@ -392,7 +393,7 @@ fun PersonAvatar(
 }
 
 @Composable
-private fun DefaultPersonIconBox(size: Dp, shape: RoundedCornerShape) {
+private fun DefaultPersonIconBox(size: Dp, shape: androidx.compose.ui.graphics.Shape) {
     val palette = LocalImsPalette.current
     Box(
         modifier = Modifier

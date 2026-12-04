@@ -451,8 +451,20 @@ export default function PrintModals({
                 {school.school_name || 'SCHOOL NAME'}
               </h2>
               {school.address && (
-                <p className="text-[5.5px] text-[#486357] leading-[1.2] mt-0.5 whitespace-normal break-words w-full px-1 line-clamp-2">
+                <p className="text-[5.2px] text-[#486357] leading-[1.18] mt-0.5 whitespace-normal break-words w-full px-1 line-clamp-2">
                   {school.address}
+                </p>
+              )}
+              {(school.phone || school.alternate_phone || school.email) && (
+                <p className="text-[5px] font-bold text-[#16382B] leading-[1.2] mt-0.5 whitespace-normal break-words w-full px-1">
+                  {[
+                    [school.phone, school.alternate_phone].filter(Boolean).join(' / ')
+                      ? `Tel: ${[school.phone, school.alternate_phone].filter(Boolean).join(' / ')}`
+                      : '',
+                    school.email || '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               )}
             </div>

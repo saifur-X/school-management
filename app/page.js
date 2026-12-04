@@ -158,6 +158,10 @@ export default function Dashboard() {
   const [barcodeScanInput, setBarcodeScanInput] = useState('');
   const barcodeInputRef = useRef(null);
   const [dayType, setDayType] = useState('Class Day');
+  const [isCameraScanOpen, setIsCameraScanOpen] = useState(false);
+  const cameraVideoRef = useRef(null);
+  const cameraStreamRef = useRef(null);
+  const cameraLoopRef = useRef(null);
 
   // Status / TC / ID Card Modals
   const [statusModalStudent, setStatusModalStudent] = useState(null);
@@ -484,23 +488,34 @@ export default function Dashboard() {
     setIsProcessing(false);
   };
 
-  const handleBarcodeSubmit = async (e) => {
-    e.preventDefault();
-    const scannedVal = barcodeScanInput.trim();
-    if (!scannedVal) return;
+  const markAttendanceByScannedValue = async (rawValue) => {
+    const raw = String(rawValue || '').trim();
+    if (!raw) return;
+    const paramMatch = raw.match(/[?&](?:id|uid|unique_id)=([A-Za-z0-9_-]+)/i);
+    const scannedVal = paramMatch && paramMatch[1] ? paramMatch[1] : raw;
 
     if (attendanceMode === 'students') {
       const matched = students.find(
         (s) =>
           isStudentActive(s) &&
-          ((s.unique_id && String(s.unique_id) === scannedVal) ||
+          ((s.unique_id && String(s.unique_id).toLowerCase() === scannedVal.toLowerCase()) ||
+            String(s.id) === scannedVal ||
             (isSameClass(s.student_class, attendanceClass) && String(s.roll_no) === scannedVal))
       );
       if (matched) {
-        await handleSaveAttendance(matched.id, 'Present', false);
-        showToast(`${matched.name} (Roll #${matched.roll_no}) — Present!`);
+        if (matched.student_class && !isSameClass(matched.student_class, attendanceClass)) {
+          setAttendanceClass(matched.student_class);
+          await supabase.from('attendance').upsert(
+            { student_id: matched.id, class_name: matched.student_class, date: attendanceDate, status: 'Present' },
+            { onConflict: 'student_id, date' }
+          );
+          setAttendanceRecords((prev) => ({ ...prev, [matched.id]: 'Present' }));
+        } else {
+          await handleSaveAttendance(matched.id, 'Present', false);
+        }
+        showToast(`${matched.name} (${matched.student_class}, Roll #${matched.roll_no}) — Present!`);
       } else {
-        showToast('কোনো স্টুডেন্ট খুঁজে পাওয়া যায়নি!', 'error');
+        showToast(`No student found for ID: ${scannedVal}`, 'error');
       }
     } else {
       const matchedStaff = staffList.find((s) => s.phone === scannedVal || String(s.id) === scannedVal);
@@ -508,9 +523,76 @@ export default function Dashboard() {
         await handleSaveAttendance(matchedStaff.id, 'Present', true);
         showToast(`${matchedStaff.name} — Present!`);
       } else {
-        showToast('স্টাফ খুঁজে পাওয়া যায়নি!', 'error');
+        showToast(`No staff found for: ${scannedVal}`, 'error');
       }
     }
+  };
+
+  const stopWebCameraScanner = () => {
+    if (cameraLoopRef.current) {
+      cancelAnimationFrame(cameraLoopRef.current);
+      cameraLoopRef.current = null;
+    }
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach((t) => t.stop());
+      cameraStreamRef.current = null;
+    }
+    setIsCameraScanOpen(false);
+  };
+
+  const startWebCameraScanner = async () => {
+    if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return showToast('Camera is not supported in this browser.', 'error');
+    }
+    if (!('BarcodeDetector' in window)) {
+      return showToast('Use the i MS Android app or Chrome on Android for live camera barcode scanning.', 'error');
+    }
+    setIsCameraScanOpen(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+      cameraStreamRef.current = stream;
+      setTimeout(() => {
+        if (cameraVideoRef.current) {
+          cameraVideoRef.current.srcObject = stream;
+          cameraVideoRef.current.play().catch(() => {});
+        }
+      }, 60);
+
+      const detector = new window.BarcodeDetector({
+        formats: ['code_128', 'qr_code', 'code_39', 'ean_13'],
+      });
+      let detected = false;
+      const scanFrame = async () => {
+        if (detected || !cameraStreamRef.current) return;
+        if (cameraVideoRef.current && cameraVideoRef.current.readyState >= 2) {
+          try {
+            const barcodes = await detector.detect(cameraVideoRef.current);
+            if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
+              detected = true;
+              const code = barcodes[0].rawValue;
+              stopWebCameraScanner();
+              await markAttendanceByScannedValue(code);
+              return;
+            }
+          } catch (_) {}
+        }
+        cameraLoopRef.current = requestAnimationFrame(scanFrame);
+      };
+      cameraLoopRef.current = requestAnimationFrame(scanFrame);
+    } catch {
+      stopWebCameraScanner();
+      showToast('Camera permission denied or unavailable.', 'error');
+    }
+  };
+
+  const handleBarcodeSubmit = async (e) => {
+    e.preventDefault();
+    const scannedVal = barcodeScanInput.trim();
+    if (!scannedVal) return;
+    await markAttendanceByScannedValue(scannedVal);
     setBarcodeScanInput('');
     if (barcodeInputRef.current) barcodeInputRef.current.focus();
   };
@@ -1629,6 +1711,32 @@ export default function Dashboard() {
           ? 'min-w-[1040px]'
           : ''
       }`}>
+        {/* WEB CAMERA BARCODE SCANNER MODAL */}
+        {isCameraScanOpen && (
+          <div className="fixed inset-0 bg-[#0B1210]/85 backdrop-blur-md z-[95] flex items-center justify-center p-4">
+            <div className="editorial-panel rounded-3xl max-w-md w-full overflow-hidden">
+              <div className="bg-[#16382B] text-[#F6EFE2] px-5 py-3.5 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Barcode size={18} className="text-[#FF3EA5]" />
+                  <span className="font-serif font-bold text-sm">Scan ID Card Barcode</span>
+                </div>
+                <button type="button" onClick={stopWebCameraScanner} className="p-1.5 rounded-full bg-[#0E241B] text-[#F6EFE2]">
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="p-4 space-y-3">
+                <div className="relative rounded-2xl overflow-hidden bg-black aspect-[4/3] border-2 border-[#FF3EA5]">
+                  <video ref={cameraVideoRef} playsInline muted className="w-full h-full object-cover" />
+                  <div className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-16 border-2 border-[#FF3EA5] rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+                </div>
+                <p className="text-center text-xs text-[#486357] font-semibold">
+                  Point camera at the student ID card barcode to mark Present automatically.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Toast */}
         {toast.show && (
           <div className={`fixed bottom-5 right-5 z-[100] px-5 py-3.5 rounded-full shadow-xl flex items-center gap-2.5 font-bold text-xs animate-fade-in ${
@@ -2431,16 +2539,31 @@ export default function Dashboard() {
 
                   {attendanceView === 'daily' && (
                     <div className="flex flex-col sm:flex-row gap-3">
-                      <form onSubmit={handleBarcodeSubmit} className="relative sm:w-64">
-                        <Barcode className="absolute left-3.5 top-3 text-[#FF3EA5]" size={16} />
+                      <form onSubmit={handleBarcodeSubmit} className="relative sm:w-72 flex items-center">
+                        <button
+                          type="button"
+                          onClick={startWebCameraScanner}
+                          title="Open Camera Barcode Scanner"
+                          aria-label="Open Camera Barcode Scanner"
+                          className="absolute left-2 p-1.5 rounded-full bg-[#FFE4F2] text-[#FF3EA5] hover:bg-[#FF3EA5] hover:text-white transition z-10"
+                        >
+                          <Barcode size={15} />
+                        </button>
                         <input
                           ref={barcodeInputRef}
                           type="text"
-                          placeholder={attendanceMode === 'students' ? 'Scan ID / Roll + Enter' : 'Scan Phone + Enter'}
+                          placeholder={attendanceMode === 'students' ? 'Tap icon to scan or enter ID...' : 'Tap icon to scan or enter phone...'}
                           value={barcodeScanInput}
                           onChange={(e) => setBarcodeScanInput(e.target.value)}
-                          className="input-editorial pl-10 font-mono text-xs"
+                          className="input-editorial pl-11 pr-14 font-mono text-xs"
                         />
+                        <button
+                          type="button"
+                          onClick={startWebCameraScanner}
+                          className="absolute right-2 px-2.5 py-1 rounded-full bg-[#FF3EA5] text-white text-[10px] font-bold hover:bg-[#E6268D] transition"
+                        >
+                          Scan
+                        </button>
                       </form>
                       <button type="button" onClick={() => handleBulkAttendance('Present')} disabled={isProcessing} className="btn-forest px-5 py-2.5 text-xs flex items-center justify-center gap-2 whitespace-nowrap">
                         {isProcessing ? <Loader2 className="animate-spin" size={15} /> : <CheckCheck size={15} />}
@@ -3737,8 +3860,20 @@ export default function Dashboard() {
                             {school.school_name || 'SCHOOL NAME'}
                           </h2>
                           {school.address && (
-                            <p className="text-[5.5px] text-[#486357] leading-[1.2] mt-0.5 whitespace-normal break-words w-full px-1 line-clamp-2">
+                            <p className="text-[5.2px] text-[#486357] leading-[1.18] mt-0.5 whitespace-normal break-words w-full px-1 line-clamp-2">
                               {school.address}
+                            </p>
+                          )}
+                          {(school.phone || school.alternate_phone || school.email) && (
+                            <p className="text-[5px] font-bold text-[#16382B] leading-[1.2] mt-0.5 whitespace-normal break-words w-full px-1">
+                              {[
+                                [school.phone, school.alternate_phone].filter(Boolean).join(' / ')
+                                  ? `Tel: ${[school.phone, school.alternate_phone].filter(Boolean).join(' / ')}`
+                                  : '',
+                                school.email || '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </p>
                           )}
                         </div>
