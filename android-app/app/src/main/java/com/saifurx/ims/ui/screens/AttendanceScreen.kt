@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,7 +75,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private data class AttendancePerson(
-    val id: Long,
+    val id: String,
     val name: String,
     val subtitle: String,
     val phone: String,
@@ -91,8 +91,8 @@ fun AttendanceScreen(
     onLoadDaily: (String, String) -> Unit,
     onLoadMonthly: (String, String) -> Unit,
     onSetDayType: (String, String) -> Unit,
-    onMarkSingle: (Long, String, String, String) -> Unit,
-    onMarkBulk: (List<Long>, String, String, String) -> Unit,
+    onMarkSingle: (String, String, String, String) -> Unit,
+    onMarkBulk: (List<String>, String, String, String) -> Unit,
     onToast: (String, Boolean) -> Unit
 ) {
     val palette = LocalImsPalette.current
@@ -121,7 +121,7 @@ fun AttendanceScreen(
     val targets: List<AttendancePerson> = remember(mode, selectedClass, state.activeStudents, state.staffList) {
         if (mode == "staff") {
             state.staffList.filter { it.isActive }.map {
-                AttendancePerson(it.id, it.name, it.role, it.phone, "", it.phone, it.id.toInt(), "STAFF")
+                AttendancePerson(it.id, it.name, it.role, it.phone, "", it.phone, 0, "STAFF")
             }
         } else {
             state.activeStudents.filter { Formatters.isSameClass(it.studentClass, selectedClass) }.map {
@@ -148,7 +148,7 @@ fun AttendanceScreen(
             onMarkSingle(matched.id, effectiveClassKey, selectedDate, "Present")
             onToast("${matched.name} — Present!", false)
         } else {
-            onToast("কোনো স্টুডেন্ট/স্টাফ খুঁজে পাওয়া যায়নি!", true)
+            onToast("No matching student or staff found.", true)
         }
         scanInput = ""
     }
@@ -436,11 +436,11 @@ fun AttendanceScreen(
             item {
                 FloatingEmptyState(
                     icon = Icons.Rounded.EventAvailable,
-                    title = "কোনো শিক্ষার্থী/স্টাফ পাওয়া যায়নি।"
+                    title = "No students or staff found."
                 )
             }
         } else if (viewMode == "daily") {
-            items(targets, key = { it.id }) { person ->
+            itemsIndexed(targets, key = { idx, it -> "${it.id}_$idx" }) { _, person ->
                 val cur = state.dailyAttendance[person.id] ?: "Pending"
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -467,7 +467,7 @@ fun AttendanceScreen(
                                         .clickable {
                                             val digits = person.phone.replace(Regex("[^0-9]"), "")
                                             val waNum = if (digits.length == 10) "91$digits" else digits
-                                            val msg = "সম্মানিত অভিভাবক, আপনার সন্তান ${person.name} (${person.studentClass}, রোল: #${person.rollNo}) আজ $selectedDate তারিখে বিদ্যালয়ে অনুপস্থিত রয়েছে। - ${state.school.schoolName.ifBlank { "i MS" }}"
+                                            val msg = "Dear Parent, your child ${person.name} (${person.studentClass}, Roll #${person.rollNo}) is absent from school today ($selectedDate). - ${state.school.schoolName.ifBlank { "i MS" }}"
                                             val uri = Uri.parse("https://wa.me/$waNum?text=${URLEncoder.encode(msg, "UTF-8")}")
                                             context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                                         }
@@ -515,7 +515,7 @@ fun AttendanceScreen(
             }
         } else {
             // Monthly 75% Compliance Register
-            items(targets, key = { it.id }) { person ->
+            itemsIndexed(targets, key = { idx, it -> "${it.id}_$idx" }) { _, person ->
                 val recs = state.monthlyAttendance.filter { it.studentId == person.id }
                 val totalDays = recs.size
                 val pres = recs.count { it.status == "Present" || it.status == "Late" }
@@ -535,7 +535,7 @@ fun AttendanceScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("#${person.rollNo} ${person.name}", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (person.rollNo > 0) "#${person.rollNo} ${person.name}" else person.name, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("Days: $totalDays · Present: $pres · Absent: $abs", fontSize = 11.sp, color = palette.textSecondary)
                         }
                         Column(horizontalAlignment = Alignment.End) {

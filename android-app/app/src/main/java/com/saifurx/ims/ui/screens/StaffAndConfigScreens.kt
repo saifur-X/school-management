@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,12 +80,12 @@ import kotlin.math.roundToLong
 fun StaffScreen(
     state: AppUiState,
     onSaveStaff: (StaffRecord, Map<String, Boolean>, () -> Unit) -> Unit,
-    onUpdateStaffAccess: (Long, Boolean, Map<String, Boolean>, () -> Unit) -> Unit,
-    onDeleteStaff: (Long) -> Unit
+    onUpdateStaffAccess: (String, Boolean, Map<String, Boolean>, () -> Unit) -> Unit,
+    onDeleteStaff: (String) -> Unit
 ) {
     val palette = LocalImsPalette.current
     val isAdmin = state.session?.role == UserRole.ADMIN
-    var visiblePassIds by remember { mutableStateOf(setOf<Long>()) }
+    var visiblePassIds by remember { mutableStateOf(setOf<String>()) }
     var editingStaff by remember { mutableStateOf<StaffRecord?>(null) }
     var showStaffDialog by remember { mutableStateOf(false) }
     var accessModalStaff by remember { mutableStateOf<StaffRecord?>(null) }
@@ -124,10 +124,10 @@ fun StaffScreen(
 
         if (state.staffList.isEmpty()) {
             item {
-                FloatingEmptyState(icon = Icons.Rounded.Work, title = "কোনো স্টাফ/শিক্ষক যুক্ত করা হয়নি।")
+                FloatingEmptyState(icon = Icons.Rounded.Work, title = "No staff or teachers added yet.")
             }
         } else {
-            items(state.staffList, key = { it.id }) { stf ->
+            itemsIndexed(state.staffList, key = { idx, it -> "${it.id}_$idx" }) { _, stf ->
                 val enabledCount = Permissions.countEnabled(stf)
                 val showPw = visiblePassIds.contains(stf.id)
 
@@ -263,7 +263,7 @@ fun StaffScreen(
             onDismissRequest = { deleteTarget = null },
             containerColor = palette.card,
             title = { Text("Remove Staff?", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
-            text = { Text("${stf.name}-কে পার্মানেন্ট ডিলিট করতে চান?", fontSize = 13.sp, color = palette.textSecondary) },
+            text = { Text("Permanently remove ${stf.name} from staff?", fontSize = 13.sp, color = palette.textSecondary) },
             confirmButton = {
                 Button(
                     onClick = { onDeleteStaff(stf.id); deleteTarget = null },
@@ -331,7 +331,7 @@ private fun StaffEditDialog(
             Button(
                 onClick = {
                     val rec = StaffRecord(
-                        id = initial?.id ?: 0L,
+                        id = initial?.id ?: "",
                         name = name,
                         role = role,
                         phone = phone,

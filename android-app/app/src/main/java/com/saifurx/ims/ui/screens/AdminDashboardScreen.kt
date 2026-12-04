@@ -131,7 +131,7 @@ fun AdminDashboardScreen(
     onSetTheme: (ThemePreference) -> Unit,
     onRefresh: () -> Unit,
     onPublishNotice: (String, String, String, () -> Unit) -> Unit,
-    onDeleteNotice: (Long) -> Unit,
+    onDeleteNotice: (String) -> Unit,
     onSaveStudent: (StudentRecord, Boolean, () -> Unit) -> Unit,
     onUpdateStudentStatus: (StudentRecord, String, String, () -> Unit) -> Unit,
     onDeleteStudent: (StudentRecord) -> Unit,
@@ -140,17 +140,17 @@ fun AdminDashboardScreen(
     onLoadDailyAttendance: (String, String) -> Unit,
     onLoadMonthlyAttendance: (String, String) -> Unit,
     onSetDayType: (String, String) -> Unit,
-    onMarkSingleAttendance: (Long, String, String, String) -> Unit,
-    onMarkBulkAttendance: (List<Long>, String, String, String) -> Unit,
-    onSaveFeeOverride: (Long, Double, Double) -> Unit,
+    onMarkSingleAttendance: (String, String, String, String) -> Unit,
+    onMarkBulkAttendance: (List<String>, String, String, String) -> Unit,
+    onSaveFeeOverride: (String, Double, Double) -> Unit,
     onCollectPayment: (StudentRecord, List<String>, Double, Double, Double, Double, (ReceiptDocument) -> Unit) -> Unit,
     onUpdateTx: (ErpTransaction, () -> Unit) -> Unit,
     onSaveClassConfig: (ClassConfig) -> Unit,
     onSaveStaff: (StaffRecord, Map<String, Boolean>, () -> Unit) -> Unit,
-    onUpdateStaffAccess: (Long, Boolean, Map<String, Boolean>, () -> Unit) -> Unit,
-    onDeleteStaff: (Long) -> Unit,
+    onUpdateStaffAccess: (String, Boolean, Map<String, Boolean>, () -> Unit) -> Unit,
+    onDeleteStaff: (String) -> Unit,
     onLoadClassMarks: (String, String) -> Unit,
-    onUpdateMark: (Long, String, Int?) -> Unit,
+    onUpdateMark: (String, String, Int?) -> Unit,
     onSaveAllMarks: (String, String) -> Unit,
     onSaveSchoolProfile: (SchoolSettings, () -> Unit) -> Unit,
     onChangeAdminPassword: (String, () -> Unit) -> Unit,
@@ -378,7 +378,7 @@ fun AdminDashboardScreen(
             onDismissRequest = { noticeToDelete = null },
             containerColor = palette.card,
             title = { Text("Delete Notice?", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
-            text = { Text("আপনি কি \"${notice.title}\" নোটিশটি মুছে ফেলতে চান?", fontSize = 13.sp, color = palette.textSecondary) },
+            text = { Text("Are you sure you want to delete \"${notice.title}\"?", fontSize = 13.sp, color = palette.textSecondary) },
             confirmButton = {
                 Button(
                     onClick = { onDeleteNotice(notice.id); noticeToDelete = null },
@@ -563,7 +563,7 @@ private fun DashboardHomeContent(
                         HorizontalDivider(color = palette.border)
 
                         if (state.notices.isEmpty()) {
-                            FloatingEmptyState(icon = Icons.Rounded.Notifications, title = "কোনো নোটিশ এখনো পাবলিশ করা হয়নি।")
+                            FloatingEmptyState(icon = Icons.Rounded.Notifications, title = "No notices published yet.")
                         } else {
                             state.notices.forEach { notice ->
                                 NoticeCardItem(

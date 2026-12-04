@@ -265,14 +265,14 @@ fun LoginScreen(
                             .padding(20.dp)
                     ) {
                         Text(
-                            text = "স্বাগতম",
+                            text = "Welcome",
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Serif,
                             color = palette.textPrimary
                         )
                         Text(
-                            text = "আপনার রোল সিলেক্ট করে লগইন করুন",
+                            text = "Select your role to sign in",
                             fontSize = 12.sp,
                             color = palette.textSecondary,
                             modifier = Modifier.padding(top = 2.dp, bottom = 16.dp)
@@ -297,7 +297,7 @@ fun LoginScreen(
                                         color = palette.amberText
                                     )
                                     Text(
-                                        text = "Tap kore tomar Supabase URL ar Anon Key paste koro (ba GitHub Secrets-e add kore rebuild koro).",
+                                        text = "Tap to paste your Supabase URL and Anon Key (or configure GitHub Secrets and rebuild).",
                                         fontSize = 11.sp,
                                         color = palette.textPrimary,
                                         modifier = Modifier.padding(top = 2.dp)
@@ -351,11 +351,11 @@ fun LoginScreen(
 
                         when (selectedRole) {
                             UserRole.ADMIN -> {
-                                FieldLabel("অ্যাডমিন ইমেইল")
+                                FieldLabel("Admin Email")
                                 OutlinedTextField(
                                     value = email,
                                     onValueChange = { email = it; onClearError() },
-                                    placeholder = { Text("ইমেইল লিখুন", fontSize = 13.sp, color = palette.textMuted) },
+                                    placeholder = { Text("Enter admin email", fontSize = 13.sp, color = palette.textMuted) },
                                     leadingIcon = {
                                         Icon(Icons.Rounded.Email, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
                                     },
@@ -366,11 +366,11 @@ fun LoginScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
-                                FieldLabel("পাসওয়ার্ড")
+                                FieldLabel("Password")
                                 OutlinedTextField(
                                     value = adminPass,
                                     onValueChange = { adminPass = it; onClearError() },
-                                    placeholder = { Text("পাসওয়ার্ড লিখুন", fontSize = 13.sp, color = palette.textMuted) },
+                                    placeholder = { Text("Enter password", fontSize = 13.sp, color = palette.textMuted) },
                                     leadingIcon = {
                                         Icon(Icons.Rounded.Lock, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
                                     },
@@ -399,11 +399,11 @@ fun LoginScreen(
                             }
 
                             UserRole.TEACHER -> {
-                                FieldLabel("মোবাইল নম্বর")
+                                FieldLabel("Mobile Number")
                                 OutlinedTextField(
                                     value = phone,
                                     onValueChange = { phone = it; onClearError() },
-                                    placeholder = { Text("রেজিস্টার্ড মোবাইল নম্বর", fontSize = 13.sp, color = palette.textMuted) },
+                                    placeholder = { Text("Registered mobile number", fontSize = 13.sp, color = palette.textMuted) },
                                     leadingIcon = {
                                         Icon(Icons.Rounded.Phone, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
                                     },
@@ -414,11 +414,11 @@ fun LoginScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
-                                FieldLabel("পাসওয়ার্ড")
+                                FieldLabel("Password")
                                 OutlinedTextField(
                                     value = teacherPass,
                                     onValueChange = { teacherPass = it; onClearError() },
-                                    placeholder = { Text("পাসওয়ার্ড লিখুন", fontSize = 13.sp, color = palette.textMuted) },
+                                    placeholder = { Text("Enter password", fontSize = 13.sp, color = palette.textMuted) },
                                     leadingIcon = {
                                         Icon(Icons.Rounded.Lock, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
                                     },
@@ -451,7 +451,7 @@ fun LoginScreen(
                                 OutlinedTextField(
                                     value = uniqueId,
                                     onValueChange = { uniqueId = it; onClearError() },
-                                    placeholder = { Text("ইউনিক আইডি লিখুন", fontSize = 13.sp, color = palette.textMuted) },
+                                    placeholder = { Text("Enter Unique ID", fontSize = 13.sp, color = palette.textMuted) },
                                     leadingIcon = {
                                         Icon(Icons.Rounded.Person, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
                                     },
@@ -462,7 +462,7 @@ fun LoginScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
-                                FieldLabel("জন্মতারিখ (YYYY-MM-DD)")
+                                FieldLabel("Date of Birth (YYYY-MM-DD)")
                                 OutlinedTextField(
                                     value = dob,
                                     onValueChange = { dob = it; onClearError() },
@@ -691,7 +691,7 @@ fun ServerConfigDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Supabase Project Settings -> API theke URL ar anon public key paste koro:",
+                    text = "Paste your Project URL and anon public key from Supabase Project Settings -> API:",
                     fontSize = 12.sp,
                     color = palette.textSecondary
                 )

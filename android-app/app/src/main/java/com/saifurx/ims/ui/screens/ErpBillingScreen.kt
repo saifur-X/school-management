@@ -78,7 +78,7 @@ import kotlin.math.roundToLong
 @Composable
 fun ErpBillingScreen(
     state: AppUiState,
-    onSaveFeeOverride: (Long, Double, Double) -> Unit,
+    onSaveFeeOverride: (String, Double, Double) -> Unit,
     onCollectPayment: (StudentRecord, List<String>, Double, Double, Double, Double, (ReceiptDocument) -> Unit) -> Unit,
     onUpdateTx: (ErpTransaction, () -> Unit) -> Unit,
     onToast: (String, Boolean) -> Unit
@@ -88,7 +88,7 @@ fun ErpBillingScreen(
 
     var showDefaulters by remember { mutableStateOf(false) }
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
-    var selectedStudentId by remember { mutableStateOf<Long?>(null) }
+    var selectedStudentId by remember { mutableStateOf<String?>(null) }
     var selectedFeeHeads by remember { mutableStateOf(listOf("Tuition Fee")) }
 
     var agreedMonthlyStr by remember { mutableStateOf("0") }
@@ -650,7 +650,7 @@ fun ErpBillingScreen(
                                                 .background(palette.forestBg)
                                                 .clickable {
                                                     val doc = ReceiptDocument(
-                                                        invoiceNo = "INV-${tx.id}",
+                                                        invoiceNo = "INV-${tx.id.take(8).uppercase()}",
                                                         date = tx.createdAt.take(10).ifBlank { Formatters.todayDisplay() },
                                                         student = selectedStudent,
                                                         items = listOf(ReceiptLineItem(tx.feeType, tx.amount, tx.discount, tx.effectivePaid)),

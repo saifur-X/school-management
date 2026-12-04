@@ -156,7 +156,7 @@ fun ClassStrengthChartCard(
                 FloatingEmptyState(
                     icon = Icons.Rounded.BarChart,
                     title = "No active student data to visualize yet.",
-                    subtitle = "Students add korlei class-wise chart live dekhabe."
+                    subtitle = "Add students to view the live class-wise strength chart."
                 )
             } else {
                 val maxCount = max(1, data.maxOf { it.count })

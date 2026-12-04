@@ -86,7 +86,7 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Native Android App (v2.1 — Complete Release)"
+          name: "i MS Native Android App (v2.1.1 — Bugfix & English Release)"
           body: |
             100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal**.
             - Zero WebView & Zero Chrome — pure native UI directly connected to Supabase

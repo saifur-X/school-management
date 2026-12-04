@@ -275,7 +275,7 @@ object NativePdfEngine {
         }
 
         doc.finishPage(page)
-        val fileName = "Notice_${notice.id}.pdf"
+        val fileName = "Notice_${notice.id.take(8).ifBlank { "Official" }}.pdf"
         return finalizeAndPrint(context, doc, fileName, PrintAttributes.MediaSize.ISO_A4)
     }
 
@@ -286,7 +286,7 @@ object NativePdfEngine {
         examName: String,
         subjects: List<SubjectConfig>,
         students: List<StudentRecord>,
-        marksByStudent: Map<Long, Map<String, Int>>
+        marksByStudent: Map<String, Map<String, Int>>
     ): String {
         val doc = PdfDocument()
         students.forEachIndexed { pageIndex, st ->
@@ -509,9 +509,9 @@ object NativePdfEngine {
         // Crisp Vector Barcode Strip at bottom
         fill.color = Color.WHITE
         c.drawRoundRect(RectF(16f, 207f, 137f, 232f), 4f, 4f, fill)
-        drawSimpleBarcode(c, student.uniqueId.ifBlank { student.id.toString() }, 24f, 210f, 105f, 15f)
+        drawSimpleBarcode(c, student.uniqueId.ifBlank { student.id.take(8) }, 24f, 210f, 105f, 15f)
         c.drawText(
-            student.uniqueId.ifBlank { "ID-${student.id}" },
+            student.uniqueId.ifBlank { "ID-${student.id.take(8)}" },
             76.5f,
             230.5f,
             paint(Color.BLACK, 5.2f, bold = true).apply { textAlign = Paint.Align.CENTER }

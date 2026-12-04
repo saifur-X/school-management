@@ -137,7 +137,7 @@ class SessionStore(context: Context) {
             val role = UserRole.valueOf(o.getString("role"))
             val teacher = o.optJSONObject("teacher")?.let { t ->
                 StaffRecord(
-                    id = t.optLong("id", 0L),
+                    id = t.optString("id", "").takeIf { it != "0" && it != "null" } ?: "",
                     name = t.optString("name", ""),
                     role = t.optString("role", "Teacher"),
                     phone = t.optString("phone", ""),
@@ -148,7 +148,7 @@ class SessionStore(context: Context) {
             }
             val student = o.optJSONObject("student")?.let { s ->
                 StudentRecord(
-                    id = s.optLong("id", 0L),
+                    id = s.optString("id", "").takeIf { it != "0" && it != "null" } ?: "",
                     uniqueId = s.optString("unique_id", ""),
                     rollNo = s.optInt("roll_no", 0),
                     name = s.optString("name", ""),
@@ -166,6 +166,8 @@ class SessionStore(context: Context) {
                     agreedAdmissionFee = if (s.has("agreed_admission_fee") && !s.isNull("agreed_admission_fee")) s.optDouble("agreed_admission_fee") else null
                 )
             }
+            if (role == UserRole.STUDENT && (student == null || student.id.isBlank())) return null
+            if (role == UserRole.TEACHER && (teacher == null || teacher.id.isBlank())) return null
             UserSession(
                 role = role,
                 adminEmail = o.optString("adminEmail", ""),

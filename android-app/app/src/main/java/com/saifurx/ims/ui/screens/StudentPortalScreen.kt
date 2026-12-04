@@ -363,7 +363,7 @@ fun StudentPortalScreen(
                         if (myNotices.isEmpty()) {
                             FloatingEmptyState(
                                 icon = Icons.Rounded.Notifications,
-                                title = "কোনো নোটিশ এখনো প্রকাশিত হয়নি।"
+                                title = "No notices published yet."
                             )
                         } else {
                             myNotices.forEach { n ->

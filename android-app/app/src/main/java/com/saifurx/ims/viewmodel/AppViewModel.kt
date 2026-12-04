@@ -26,12 +26,14 @@ import com.saifurx.ims.data.SupabaseRepository
 import com.saifurx.ims.data.ThemePreference
 import com.saifurx.ims.data.UserRole
 import com.saifurx.ims.data.UserSession
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.roundToLong
@@ -52,13 +54,13 @@ data class AppUiState(
     val studentPortal: StudentPortalBundle = StudentPortalBundle(),
 
     // Phase 2: Attendance state
-    val dailyAttendance: Map<Long, String> = emptyMap(),
+    val dailyAttendance: Map<String, String> = emptyMap(),
     val monthlyAttendance: List<AttendanceRecord> = emptyList(),
     val dayType: String = "Class Day",
     val attendanceLoading: Boolean = false,
 
     // Phase 4: Mark Entry state
-    val classMarks: Map<Long, Map<String, Int>> = emptyMap(),
+    val classMarks: Map<String, Map<String, Int>> = emptyMap(),
     val marksLoading: Boolean = false,
 
     // Global status & feedback
@@ -196,6 +198,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val store = SessionStore(application)
     private val repo = SupabaseRepository(store)
 
+    // Safety net: prevents any unexpected background exception from ever crashing the UI process
+    private val safeHandler = CoroutineExceptionHandler { _, _ ->
+        _ui.update { it.copy(isLoading = false, isSubmitting = false, attendanceLoading = false, marksLoading = false) }
+        showToast("Something went wrong. Please try again.", isError = true)
+    }
+
     private val _ui = MutableStateFlow(
         AppUiState(
             isConfigured = store.isConfigured(),
@@ -242,7 +250,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val cleanUrl = url.trim().trimEnd('/')
         val cleanKey = anonKey.trim()
         if (!cleanUrl.startsWith("https://") || cleanKey.length < 20) {
-            showToast("Sothik Supabase URL (https://...) ar Anon Key dao!", isError = true)
+            showToast("Please enter a valid Supabase URL (https://...) and Anon Key.", isError = true)
             return
         }
         store.saveCustomSupabaseConfig(cleanUrl, cleanKey)
@@ -252,7 +260,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshSchoolBrand() {
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             val fresh = repo.fetchSchoolSettings(token())
             if (fresh != null) {
                 store.saveSchoolCache(fresh)
@@ -265,51 +273,51 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loginAdmin(email: String, password: String) {
         if (email.isBlank() || password.isBlank()) {
-            _ui.update { it.copy(authError = "ইমেইল এবং পাসওয়ার্ড দিন।") }
+            _ui.update { it.copy(authError = "Please enter your email and password.") }
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true, authError = null) }
             repo.adminLogin(email, password).onSuccess { session ->
                 store.saveSession(session)
                 _ui.update { it.copy(session = session, isSubmitting = false, authError = null) }
                 refreshPortalData(session)
             }.onFailure { err ->
-                _ui.update { it.copy(isSubmitting = false, authError = err.message ?: "Login failed") }
+                _ui.update { it.copy(isSubmitting = false, authError = err.message ?: "Sign in failed.") }
             }
         }
     }
 
     fun loginTeacher(phone: String, password: String) {
         if (phone.isBlank() || password.isBlank()) {
-            _ui.update { it.copy(authError = "মোবাইল নম্বর এবং পাসওয়ার্ড দিন।") }
+            _ui.update { it.copy(authError = "Please enter your mobile number and password.") }
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true, authError = null) }
             repo.teacherLogin(phone, password).onSuccess { session ->
                 store.saveSession(session)
                 _ui.update { it.copy(session = session, isSubmitting = false, authError = null) }
                 refreshPortalData(session)
             }.onFailure { err ->
-                _ui.update { it.copy(isSubmitting = false, authError = err.message ?: "Login failed") }
+                _ui.update { it.copy(isSubmitting = false, authError = err.message ?: "Sign in failed.") }
             }
         }
     }
 
     fun loginStudent(uniqueId: String, dob: String) {
         if (uniqueId.isBlank() || dob.isBlank()) {
-            _ui.update { it.copy(authError = "ইউনিক আইডি এবং জন্মতারিখ দিন।") }
+            _ui.update { it.copy(authError = "Please enter your Unique ID and Date of Birth.") }
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true, authError = null) }
             repo.studentLogin(uniqueId, dob).onSuccess { session ->
                 store.saveSession(session)
                 _ui.update { it.copy(session = session, isSubmitting = false, authError = null) }
                 refreshPortalData(session)
             }.onFailure { err ->
-                _ui.update { it.copy(isSubmitting = false, authError = err.message ?: "Login failed") }
+                _ui.update { it.copy(isSubmitting = false, authError = err.message ?: "Sign in failed.") }
             }
         }
     }
@@ -317,22 +325,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun changeAdminPassword(newPass: String, onDone: () -> Unit) {
         val tok = token()
         if (tok.isNullOrBlank()) {
-            showToast("Re-login kore try koro.", isError = true)
+            showToast("Please sign in again to change your password.", isError = true)
             return
         }
         if (newPass.length < 6) {
-            showToast("Password kompokkhe 6 character hote hobe!", isError = true)
+            showToast("Password must be at least 6 characters.", isError = true)
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val res = repo.updateAdminPassword(newPass, tok)
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
-                showToast("Admin password successfully updated!")
+                showToast("Admin password updated successfully!")
                 onDone()
             }.onFailure { err ->
-                showToast(err.message ?: "Update failed", isError = true)
+                showToast(err.message ?: "Password update failed.", isError = true)
             }
         }
     }
@@ -355,11 +363,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (current?.role == UserRole.ADMIN && current.accessToken.isNotBlank()) {
-            viewModelScope.launch { repo.logoutAdmin(current.accessToken) }
+            viewModelScope.launch(safeHandler) { repo.logoutAdmin(current.accessToken) }
         }
     }
 
-    // ==================== REFRESH PORTAL ====================
+    // ==================== REFRESH PORTAL (Crash-proof supervisorScope) ====================
 
     fun refreshAll() {
         val current = _ui.value.session ?: return
@@ -367,72 +375,75 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun refreshPortalData(session: UserSession) {
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isLoading = true) }
-            try {
-                if (session.role == UserRole.STUDENT && session.student != null) {
-                    val schoolDef = async { repo.fetchSchoolSettings() }
-                    val cfgDef = async { repo.fetchClassConfigs() }
-                    val noticeDef = async { repo.fetchNotices() }
-                    val bundleDef = async { repo.fetchStudentPortalData(session.student.id) }
-                    val freshSchool = schoolDef.await()
-                    if (freshSchool != null) store.saveSchoolCache(freshSchool)
+            supervisorScope {
+                try {
+                    if (session.role == UserRole.STUDENT && session.student != null) {
+                        val schoolDef = async { runCatching { repo.fetchSchoolSettings() }.getOrNull() }
+                        val cfgDef = async { runCatching { repo.fetchClassConfigs() }.getOrElse { _ui.value.classConfigs } }
+                        val noticeDef = async { runCatching { repo.fetchNotices() }.getOrElse { _ui.value.notices } }
+                        val bundleDef = async { runCatching { repo.fetchStudentPortalData(session.student.id) }.getOrElse { StudentPortalBundle() } }
 
-                    _ui.update {
-                        it.copy(
-                            school = freshSchool ?: it.school,
-                            classConfigs = cfgDef.await(),
-                            notices = noticeDef.await(),
-                            studentPortal = bundleDef.await(),
-                            isLoading = false
-                        )
-                    }
-                } else {
-                    var activeSession = session
-                    if (session.role == UserRole.TEACHER && session.teacher != null) {
-                        val freshTeacher = repo.fetchFreshTeacher(session.teacher.id)
-                        if (freshTeacher != null) {
-                            if (!freshTeacher.isActive) {
-                                logout()
-                                showToast("আপনার অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে।", isError = true)
-                                return@launch
+                        val freshSchool = schoolDef.await()
+                        if (freshSchool != null) store.saveSchoolCache(freshSchool)
+
+                        _ui.update {
+                            it.copy(
+                                school = freshSchool ?: it.school,
+                                classConfigs = cfgDef.await(),
+                                notices = noticeDef.await(),
+                                studentPortal = bundleDef.await(),
+                                isLoading = false
+                            )
+                        }
+                    } else {
+                        var activeSession = session
+                        if (session.role == UserRole.TEACHER && session.teacher != null) {
+                            val freshTeacher = runCatching { repo.fetchFreshTeacher(session.teacher.id) }.getOrNull()
+                            if (freshTeacher != null) {
+                                if (!freshTeacher.isActive) {
+                                    logout()
+                                    showToast("Your account has been paused by the administrator.", isError = true)
+                                    return@supervisorScope
+                                }
+                                activeSession = session.copy(teacher = freshTeacher)
+                                store.saveSession(activeSession)
                             }
-                            activeSession = session.copy(teacher = freshTeacher)
-                            store.saveSession(activeSession)
+                        }
+
+                        val tok = activeSession.accessToken.ifBlank { null }
+                        val schoolDef = async { runCatching { repo.fetchSchoolSettings(tok) }.getOrNull() }
+                        val studentsDef = async { runCatching { repo.fetchStudents(tok) }.getOrElse { _ui.value.students } }
+                        val staffDef = async {
+                            if (Permissions.hasPermission(activeSession, "staff") || activeSession.role == UserRole.ADMIN) {
+                                runCatching { repo.fetchStaff(tok) }.getOrElse { _ui.value.staffList }
+                            } else emptyList()
+                        }
+                        val txDef = async { runCatching { repo.fetchTransactions(tok) }.getOrElse { _ui.value.transactions } }
+                        val noticesDef = async { runCatching { repo.fetchNotices(tok) }.getOrElse { _ui.value.notices } }
+                        val cfgDef = async { runCatching { repo.fetchClassConfigs(tok) }.getOrElse { _ui.value.classConfigs } }
+
+                        val freshSchool = schoolDef.await()
+                        if (freshSchool != null) store.saveSchoolCache(freshSchool)
+
+                        _ui.update {
+                            it.copy(
+                                session = activeSession,
+                                school = freshSchool ?: it.school,
+                                students = studentsDef.await(),
+                                staffList = staffDef.await(),
+                                transactions = txDef.await(),
+                                notices = noticesDef.await(),
+                                classConfigs = cfgDef.await(),
+                                isLoading = false
+                            )
                         }
                     }
-
-                    val tok = activeSession.accessToken.ifBlank { null }
-                    val schoolDef = async { repo.fetchSchoolSettings(tok) }
-                    val studentsDef = async { repo.fetchStudents(tok) }
-                    val staffDef = async {
-                        if (Permissions.hasPermission(activeSession, "staff") || activeSession.role == UserRole.ADMIN) {
-                            repo.fetchStaff(tok)
-                        } else emptyList()
-                    }
-                    val txDef = async { repo.fetchTransactions(tok) }
-                    val noticesDef = async { repo.fetchNotices(tok) }
-                    val cfgDef = async { repo.fetchClassConfigs(tok) }
-
-                    val freshSchool = schoolDef.await()
-                    if (freshSchool != null) store.saveSchoolCache(freshSchool)
-
-                    _ui.update {
-                        it.copy(
-                            session = activeSession,
-                            school = freshSchool ?: it.school,
-                            students = studentsDef.await(),
-                            staffList = staffDef.await(),
-                            transactions = txDef.await(),
-                            notices = noticesDef.await(),
-                            classConfigs = cfgDef.await(),
-                            isLoading = false
-                        )
-                    }
+                } catch (_: Exception) {
+                    _ui.update { it.copy(isLoading = false) }
+                    showToast("Failed to refresh data. Please try again.", isError = true)
                 }
-            } catch (_: Exception) {
-                _ui.update { it.copy(isLoading = false) }
-                showToast("ডাটা লোড করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।", isError = true)
             }
         }
     }
@@ -441,12 +452,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveStudent(student: StudentRecord, isEditing: Boolean, onDone: () -> Unit) {
         if (student.name.isBlank() || student.studentClass.isBlank() || student.dob.isBlank()) {
-            showToast("নাম, ক্লাস এবং জন্মতারিখ আবশ্যক!", isError = true)
+            showToast("Student name, class, and date of birth are required.", isError = true)
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
-            val res = if (isEditing && student.id > 0L) {
+            val res = if (isEditing && student.id.isNotBlank()) {
                 repo.updateStudent(student, token())
             } else {
                 val roll = _ui.value.nextRollForClass(student.studentClass)
@@ -455,17 +466,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
-                showToast(if (isEditing) "স্টুডেন্ট প্রোফাইল আপডেট হয়েছে!" else "নতুন স্টুডেন্ট ভর্তি সম্পন্ন!")
+                showToast(if (isEditing) "Student profile updated!" else "Student admission completed!")
                 onDone()
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Save failed", isError = true)
+                showToast(err.message ?: "Failed to save student.", isError = true)
             }
         }
     }
 
     fun updateStudentStatus(student: StudentRecord, newStatus: String, reason: String, onDone: () -> Unit) {
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val payload = JSONObject().apply {
                 put("status", newStatus)
@@ -479,17 +490,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val res = repo.updateStudentFields(student.id, payload, token())
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
-                showToast("স্টুডেন্ট $newStatus হিসেবে সেভ হয়েছে!")
+                showToast("Student marked as $newStatus!")
                 onDone()
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Status update failed", isError = true)
+                showToast(err.message ?: "Status update failed.", isError = true)
             }
         }
     }
 
     fun deleteStudent(student: StudentRecord) {
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val res = repo.deleteStudentCascade(student.id, token())
             if (res.isSuccess) {
@@ -499,22 +510,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 remaining.forEachIndexed { idx, st ->
                     repo.updateStudentFields(st.id, JSONObject().put("roll_no", idx + 1), token())
                 }
-                showToast("স্টুডেন্ট মুছে ফেলা হয়েছে!")
+                showToast("Student deleted successfully!")
                 refreshAll()
             } else {
-                showToast(res.exceptionOrNull()?.message ?: "Delete failed", isError = true)
+                showToast(res.exceptionOrNull()?.message ?: "Delete failed.", isError = true)
             }
             _ui.update { it.copy(isSubmitting = false) }
         }
     }
 
     fun promoteClass(currentClass: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val classSts = _ui.value.activeStudents.filter { Formatters.isSameClass(it.studentClass, currentClass) }
             if (classSts.isEmpty()) {
                 _ui.update { it.copy(isSubmitting = false) }
-                showToast("এই ক্লাসে কোনো অ্যাক্টিভ স্টুডেন্ট নেই!", isError = true)
+                showToast("No active students found in this class.", isError = true)
                 return@launch
             }
             if (Formatters.isSameClass(currentClass, "Class 12")) {
@@ -526,7 +537,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         token()
                     )
                 }
-                showToast("Class 12-এর সবাই Passout হয়েছে!")
+                showToast("All Class 12 students moved to Alumni!")
             } else {
                 val targetClass = Formatters.NEXT_CLASS_MAP[currentClass] ?: "Higher Class"
                 val startRoll = _ui.value.nextRollForClass(targetClass)
@@ -537,7 +548,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         token()
                     )
                 }
-                showToast("$currentClass থেকে $targetClass আপগ্রেড সম্পন্ন!")
+                showToast("Promoted $currentClass to $targetClass!")
             }
             _ui.update { it.copy(isSubmitting = false) }
             refreshAll()
@@ -545,7 +556,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun importStudentsFromCsvText(csvText: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val rows = csvText.lines().drop(1).filter { it.isNotBlank() }
             var nextUid = repo.getNextUniqueId(token())
@@ -582,11 +593,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadDailyAttendance(className: String, date: String) {
         if (className.isBlank() || date.isBlank()) return
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(attendanceLoading = true) }
-            try {
-                val recordsDef = async { repo.fetchDailyAttendance(className, date, token()) }
-                val dayDef = async { repo.fetchDayType(date, token()) }
+            supervisorScope {
+                val recordsDef = async { runCatching { repo.fetchDailyAttendance(className, date, token()) }.getOrElse { emptyMap() } }
+                val dayDef = async { runCatching { repo.fetchDayType(date, token()) }.getOrElse { "Class Day" } }
                 _ui.update {
                     it.copy(
                         dailyAttendance = recordsDef.await(),
@@ -594,80 +605,77 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         attendanceLoading = false
                     )
                 }
-            } catch (_: Exception) {
-                _ui.update { it.copy(attendanceLoading = false) }
             }
         }
     }
 
     fun loadMonthlyAttendance(className: String, yearMonth: String) {
         if (className.isBlank() || yearMonth.isBlank()) return
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(attendanceLoading = true) }
-            try {
-                val list = repo.fetchMonthlyAttendance(className, yearMonth, token())
-                _ui.update { it.copy(monthlyAttendance = list, attendanceLoading = false) }
-            } catch (_: Exception) {
-                _ui.update { it.copy(attendanceLoading = false) }
-            }
+            val list = runCatching { repo.fetchMonthlyAttendance(className, yearMonth, token()) }.getOrElse { emptyList() }
+            _ui.update { it.copy(monthlyAttendance = list, attendanceLoading = false) }
         }
     }
 
     fun setDayType(date: String, type: String) {
         _ui.update { it.copy(dayType = type) }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             repo.saveDayType(date, type, token())
-            showToast("আজকের দিনটি \"$type\" হিসেবে চিহ্নিত হয়েছে!")
+            showToast("Day marked as \"$type\"!")
         }
     }
 
-    fun markSingleAttendance(personId: Long, className: String, date: String, status: String) {
+    fun markSingleAttendance(personId: String, className: String, date: String, status: String) {
+        if (personId.isBlank()) return
         _ui.update { state ->
             state.copy(dailyAttendance = state.dailyAttendance + (personId to status))
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             val res = repo.upsertAttendanceBatch(
                 listOf(AttendanceRecord(studentId = personId, className = className, date = date, status = status)),
                 token()
             )
-            if (res.isFailure) showToast("Attendance save failed!", isError = true)
+            if (res.isFailure) showToast(res.exceptionOrNull()?.message ?: "Failed to save attendance.", isError = true)
         }
     }
 
-    fun markBulkAttendance(ids: List<Long>, className: String, date: String, status: String) {
-        if (ids.isEmpty()) {
-            showToast("উপস্থিতি মার্ক করার মতো কেউ নেই!", isError = true)
+    fun markBulkAttendance(ids: List<String>, className: String, date: String, status: String) {
+        val validIds = ids.filter { it.isNotBlank() }
+        if (validIds.isEmpty()) {
+            showToast("No students or staff to mark.", isError = true)
             return
         }
         val updated = _ui.value.dailyAttendance.toMutableMap()
-        ids.forEach { updated[it] = status }
+        validIds.forEach { updated[it] = status }
         _ui.update { it.copy(dailyAttendance = updated, isSubmitting = true) }
 
-        viewModelScope.launch {
-            val batch = ids.map { AttendanceRecord(studentId = it, className = className, date = date, status = status) }
+        viewModelScope.launch(safeHandler) {
+            val batch = validIds.map { AttendanceRecord(studentId = it, className = className, date = date, status = status) }
             val res = repo.upsertAttendanceBatch(batch, token())
             _ui.update { it.copy(isSubmitting = false) }
-            if (res.isSuccess) showToast("সবাইকে সফলভাবে $status মার্ক করা হয়েছে!")
-            else showToast("Bulk attendance failed!", isError = true)
+            if (res.isSuccess) showToast("Marked all as $status!")
+            else showToast(res.exceptionOrNull()?.message ?: "Bulk attendance failed.", isError = true)
         }
     }
 
     // ==================== PHASE 3: ERP BILLING, CLASS CONFIG, STAFF ====================
 
-    fun saveStudentAgreedFees(studentId: Long, monthlyFee: Double, admissionFee: Double) {
-        viewModelScope.launch {
+    fun saveStudentAgreedFees(studentId: String, monthlyFee: Double, admissionFee: Double) {
+        if (studentId.isBlank()) return
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val payload = JSONObject().apply {
-                put("agreed_monthly_fee", monthlyFee)
-                put("agreed_admission_fee", admissionFee)
+                if (monthlyFee % 1.0 == 0.0) put("agreed_monthly_fee", monthlyFee.toLong()) else put("agreed_monthly_fee", monthlyFee)
+                if (admissionFee % 1.0 == 0.0) put("agreed_admission_fee", admissionFee.toLong()) else put("agreed_admission_fee", admissionFee)
             }
             val res = repo.updateStudentFields(studentId, payload, token())
             _ui.update { it.copy(isSubmitting = false) }
             if (res.isSuccess) {
-                showToast("স্টুডেন্টের নির্দিষ্ট ফিস প্রোফাইল সেভ হয়েছে!")
+                showToast("Student fee profile saved!")
                 refreshAll()
             } else {
-                showToast("Fee override save failed!", isError = true)
+                showToast(res.exceptionOrNull()?.message ?: "Failed to save fee profile.", isError = true)
             }
         }
     }
@@ -682,10 +690,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         onReceiptReady: (ReceiptDocument) -> Unit
     ) {
         if (selectedFeeHeads.isEmpty() || (paidAmountNow <= 0.0 && discountNow <= 0.0)) {
-            showToast("সঠিক অ্যামাউন্ট বা ডিসকাউন্ট দিন!", isError = true)
+            showToast("Please enter a valid payment amount or discount.", isError = true)
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val cfg = _ui.value.findClassConfig(student.studentClass)
             val studentTx = _ui.value.transactions.filter { it.studentId == student.id }
@@ -740,65 +748,65 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     items = receiptLines,
                     totalPaid = paidAmountNow
                 )
-                showToast("অফিসিয়াল রসিদ তৈরি হয়েছে!")
+                showToast("Official fee receipt generated!")
                 onReceiptReady(doc)
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Payment failed", isError = true)
+                showToast(err.message ?: "Payment failed.", isError = true)
             }
         }
     }
 
     fun updateTransaction(tx: ErpTransaction, onDone: () -> Unit) {
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val res = repo.updateTransaction(tx, token())
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
-                showToast("পেমেন্ট সফলভাবে আপডেট হয়েছে!")
+                showToast("Payment updated successfully!")
                 onDone()
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Update failed", isError = true)
+                showToast(err.message ?: "Update failed.", isError = true)
             }
         }
     }
 
     fun saveClassConfig(config: ClassConfig) {
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val res = repo.saveClassConfig(config, token())
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
-                showToast("${config.className} configuration সেভ হয়েছে!")
+                showToast("${config.className} configuration saved!")
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Save failed", isError = true)
+                showToast(err.message ?: "Save failed.", isError = true)
             }
         }
     }
 
     fun saveStaff(staff: StaffRecord, perms: Map<String, Boolean>, onDone: () -> Unit) {
         if (staff.name.isBlank() || staff.phone.isBlank() || staff.password.isBlank()) {
-            showToast("নাম, মোবাইল নম্বর ও পাসওয়ার্ড আবশ্যক!", isError = true)
+            showToast("Name, mobile number, and password are required.", isError = true)
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val res = repo.saveStaff(staff, perms, token())
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
-                showToast(if (staff.id > 0L) "Staff profile updated!" else "New staff added!")
+                showToast(if (staff.id.isNotBlank()) "Staff profile updated!" else "New staff member added!")
                 onDone()
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Staff save failed", isError = true)
+                showToast(err.message ?: "Staff save failed.", isError = true)
             }
         }
     }
 
-    fun updateStaffAccess(staffId: Long, isActive: Boolean, perms: Map<String, Boolean>, onDone: () -> Unit) {
-        viewModelScope.launch {
+    fun updateStaffAccess(staffId: String, isActive: Boolean, perms: Map<String, Boolean>, onDone: () -> Unit) {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val statusStr = if (isActive) "Active" else "Inactive"
             val res = repo.updateStaffPermissionsAndStatus(staffId, statusStr, perms, token())
@@ -808,19 +816,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 onDone()
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Access update failed", isError = true)
+                showToast(err.message ?: "Access update failed.", isError = true)
             }
         }
     }
 
-    fun deleteStaff(staffId: Long) {
-        viewModelScope.launch {
+    fun deleteStaff(staffId: String) {
+        viewModelScope.launch(safeHandler) {
             val res = repo.deleteStaff(staffId, token())
             res.onSuccess {
-                showToast("Staff removed.")
+                showToast("Staff member removed.")
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Delete failed", isError = true)
+                showToast(err.message ?: "Delete failed.", isError = true)
             }
         }
     }
@@ -829,18 +837,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadClassMarks(className: String, examName: String) {
         if (className.isBlank() || examName.isBlank()) return
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(marksLoading = true) }
-            try {
-                val map = repo.fetchClassMarksheets(className, examName, token())
-                _ui.update { it.copy(classMarks = map, marksLoading = false) }
-            } catch (_: Exception) {
-                _ui.update { it.copy(classMarks = emptyMap(), marksLoading = false) }
-            }
+            val map = runCatching { repo.fetchClassMarksheets(className, examName, token()) }.getOrElse { emptyMap() }
+            _ui.update { it.copy(classMarks = map, marksLoading = false) }
         }
     }
 
-    fun updateLocalMark(studentId: Long, key: String, value: Int?) {
+    fun updateLocalMark(studentId: String, key: String, value: Int?) {
+        if (studentId.isBlank()) return
         _ui.update { state ->
             val current = state.classMarks[studentId]?.toMutableMap() ?: mutableMapOf()
             if (value == null) current.remove(key) else current[key] = value
@@ -851,37 +856,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveAllMarks(className: String, examName: String) {
         val data = _ui.value.classMarks
         if (data.isEmpty()) {
-            showToast("কোনো মার্কস ইনপুট দেওয়া হয়নি!", isError = true)
+            showToast("No marks entered yet.", isError = true)
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val res = repo.saveMarksheetsBatch(className, examName, data, token())
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
-                showToast("সব মার্কস ডাটাবেসে সেভ হয়েছে!")
+                showToast("All marks saved to database!")
             }.onFailure { err ->
-                showToast(err.message ?: "Marks save failed", isError = true)
+                showToast(err.message ?: "Failed to save marks.", isError = true)
             }
         }
     }
 
     fun saveSchoolProfile(updated: SchoolSettings, onDone: () -> Unit) {
         if (updated.schoolName.isBlank()) {
-            showToast("School name আবশ্যক!", isError = true)
+            showToast("School name is required.", isError = true)
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val res = repo.saveSchoolSettings(updated, token())
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
                 store.saveSchoolCache(updated)
                 _ui.update { it.copy(school = updated) }
-                showToast("স্কুল প্রোফাইল আপডেট হয়েছে!")
+                showToast("School profile updated!")
                 onDone()
             }.onFailure { err ->
-                showToast(err.message ?: "Profile save failed", isError = true)
+                showToast(err.message ?: "Failed to save school profile.", isError = true)
             }
         }
     }
@@ -894,38 +899,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val email = _ui.value.session?.adminEmail.orEmpty()
         if (email.isBlank()) {
-            showToast("Admin session পাওয়া যায়নি!", isError = true)
+            showToast("Admin session not found.", isError = true)
             return
         }
         if (!selection.hasAnySelected) {
-            showToast("অন্তত ১টি অপশন সিলেক্ট করো!", isError = true)
+            showToast("Please select at least one module to reset.", isError = true)
             return
         }
         if (confirmText.trim().uppercase() != "RESET") {
-            showToast("Confirm korte 'RESET' likho!", isError = true)
+            showToast("Please type RESET to confirm.", isError = true)
             return
         }
         if (adminPassword.isBlank()) {
-            showToast("Admin password dao!", isError = true)
+            showToast("Please enter your admin password.", isError = true)
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val verify = repo.adminLogin(email, adminPassword)
             if (verify.isFailure) {
                 _ui.update { it.copy(isSubmitting = false) }
-                showToast("ভুল অ্যাডমিন পাসওয়ার্ড!", isError = true)
+                showToast("Incorrect admin password.", isError = true)
                 return@launch
             }
             val freshToken = verify.getOrNull()?.accessToken ?: token().orEmpty()
             val resetRes = repo.performSystemReset(selection, freshToken)
             _ui.update { it.copy(isSubmitting = false) }
             resetRes.onSuccess {
-                showToast("System reset successfully completed!")
+                showToast("System reset completed successfully!")
                 onDone()
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Reset failed", isError = true)
+                showToast(err.message ?: "System reset failed.", isError = true)
             }
         }
     }
@@ -934,31 +939,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun publishNotice(title: String, content: String, targetClass: String, onDone: () -> Unit) {
         if (title.isBlank() || content.isBlank()) {
-            showToast("নোটিশের শিরোনাম ও বিস্তারিত আবশ্যক!", isError = true)
+            showToast("Notice title and content are required.", isError = true)
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val res = repo.publishNotice(title, content, targetClass, Formatters.todayIso(), token())
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
-                showToast("নতুন নোটিশ সফলভাবে পাবলিশ হয়েছে!")
+                showToast("Notice published successfully!")
                 onDone()
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Notice publish failed", isError = true)
+                showToast(err.message ?: "Notice publish failed.", isError = true)
             }
         }
     }
 
-    fun deleteNotice(id: Long) {
-        viewModelScope.launch {
+    fun deleteNotice(id: String) {
+        viewModelScope.launch(safeHandler) {
             val res = repo.deleteNotice(id, token())
             res.onSuccess {
-                showToast("নোটিশ মুছে ফেলা হয়েছে!")
+                showToast("Notice deleted!")
                 _ui.update { state -> state.copy(notices = state.notices.filterNot { it.id == id }) }
             }.onFailure { err ->
-                showToast(err.message ?: "Delete failed", isError = true)
+                showToast(err.message ?: "Delete failed.", isError = true)
             }
         }
     }

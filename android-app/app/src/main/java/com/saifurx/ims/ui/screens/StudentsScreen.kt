@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,9 +112,9 @@ fun StudentsScreen(
             try {
                 val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
                 if (text.isNotBlank()) onImportCsvText(text)
-                else onToast("CSV file khali ache!", true)
+                else onToast("CSV file is empty.", true)
             } catch (_: Exception) {
-                onToast("CSV file read kora jayni!", true)
+                onToast("Unable to read CSV file.", true)
             }
         }
     }
@@ -263,7 +263,7 @@ fun StudentsScreen(
                 OutlinedButton(
                     onClick = {
                         if (filtered.isEmpty()) {
-                            onToast("এক্সপোর্ট করার মতো কোনো ডাটা নেই!", true)
+                            onToast("No student records available to export.", true)
                         } else {
                             val header = "Unique ID,Roll No,Student Name,Class,DOB,Father Name,Phone,Address,Status"
                             val rows = filtered.joinToString("\n") { st ->
@@ -347,12 +347,12 @@ fun StudentsScreen(
             item {
                 FloatingEmptyState(
                     icon = Icons.Rounded.People,
-                    title = "কোনো স্টুডেন্ট পাওয়া যায়নি।",
-                    subtitle = "উপরের Admit বাটনে ক্লিক করে নতুন শিক্ষার্থী ভর্তি করুন।"
+                    title = "No students found.",
+                    subtitle = "Tap the Admit button above to enroll a new student."
                 )
             }
         } else {
-            items(filtered, key = { it.id }) { st ->
+            itemsIndexed(filtered, key = { idx, it -> "${it.id}_$idx" }) { _, st ->
                 StudentDetailCard(
                     student = st,
                     statusTab = statusTab,
@@ -408,7 +408,7 @@ fun StudentsScreen(
             title = { Text("Delete Student?", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 Text(
-                    "${st.name} (${st.studentClass})-এর সকল তথ্য, ফি এবং মার্কশিট পার্মানেন্ট ডিলিট করতে চান?",
+                    "Permanently delete ${st.name} (${st.studentClass}) along with all fee, attendance, and exam records?",
                     fontSize = 13.sp,
                     color = palette.textSecondary
                 )
@@ -438,7 +438,7 @@ fun StudentsScreen(
             title = { Text("Promote $cls?", fontWeight = FontWeight.Bold, color = palette.textPrimary) },
             text = {
                 Text(
-                    "$cls-এর সকল অ্যাক্টিভ শিক্ষার্থীকে $next-এ প্রমোট করতে চান?",
+                    "Promote all active students of $cls to $next?",
                     fontSize = 13.sp,
                     color = palette.textSecondary
                 )
@@ -774,7 +774,7 @@ private fun StudentAdmissionDialog(
             Button(
                 onClick = {
                     val rec = StudentRecord(
-                        id = initial?.id ?: 0L,
+                        id = initial?.id ?: "",
                         uniqueId = initial?.uniqueId.orEmpty(),
                         rollNo = initial?.rollNo ?: nextRollProvider(studentClass),
                         name = name,

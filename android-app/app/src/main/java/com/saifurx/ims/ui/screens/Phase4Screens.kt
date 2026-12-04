@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,7 +89,7 @@ import java.util.Locale
 fun MarkEntryScreen(
     state: AppUiState,
     onLoadMarks: (String, String) -> Unit,
-    onUpdateMark: (Long, String, Int?) -> Unit,
+    onUpdateMark: (String, String, Int?) -> Unit,
     onSaveAllMarks: (String, String) -> Unit,
     onToast: (String, Boolean) -> Unit
 ) {
@@ -206,10 +206,10 @@ fun MarkEntryScreen(
 
         if (classStudents.isEmpty()) {
             item {
-                FloatingEmptyState(icon = Icons.Rounded.Grade, title = "এই ক্লাসে কোনো অ্যাক্টিভ শিক্ষার্থী নেই।")
+                FloatingEmptyState(icon = Icons.Rounded.Grade, title = "No active students in this class.")
             }
         } else {
-            items(classStudents, key = { it.id }) { st ->
+            itemsIndexed(classStudents, key = { idx, it -> "${it.id}_$idx" }) { _, st ->
                 val stMarks = state.classMarks[st.id].orEmpty()
                 var grandTotal = 0
                 var maxTotal = 0
@@ -349,7 +349,7 @@ fun IdCardScreen(
     val context = LocalContext.current
 
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
-    var selectedStudentId by remember { mutableStateOf<Long?>(null) }
+    var selectedStudentId by remember { mutableStateOf<String?>(null) }
 
     val classStudents = remember(selectedClass, state.activeStudents) {
         state.activeStudents.filter { Formatters.isSameClass(it.studentClass, selectedClass) }
@@ -415,7 +415,7 @@ fun IdCardScreen(
 
         if (selectedStudent == null) {
             item {
-                FloatingEmptyState(icon = Icons.Rounded.Badge, title = "ID Card dekhar jonno student select koro.")
+                FloatingEmptyState(icon = Icons.Rounded.Badge, title = "Select a student to preview their ID card.")
             }
         } else {
             item {
@@ -520,7 +520,7 @@ fun IdCardScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "|||||  ${selectedStudent.uniqueId.ifBlank { selectedStudent.id }}  |||||",
+                                    text = "|||||  ${selectedStudent.uniqueId.ifBlank { selectedStudent.id.take(8) }}  |||||",
                                     fontSize = 9.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Black,
@@ -773,7 +773,7 @@ private fun ChangeAdminPasswordDialog(
                 onClick = {
                     when {
                         pw.length < 6 -> err = "Minimum 6 characters required!"
-                        pw != confirmPw -> err = "Duto password milche na!"
+                        pw != confirmPw -> err = "Passwords do not match!"
                         else -> onSave(pw)
                     }
                 },

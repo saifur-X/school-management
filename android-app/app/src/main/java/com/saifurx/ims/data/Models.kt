@@ -47,7 +47,7 @@ data class ClassConfig(
 )
 
 data class StudentRecord(
-    val id: Long = 0L,
+    val id: String = "",
     val uniqueId: String = "",
     val rollNo: Int = 0,
     val name: String = "",
@@ -75,7 +75,7 @@ data class StudentRecord(
 }
 
 data class StaffRecord(
-    val id: Long = 0L,
+    val id: String = "",
     val name: String = "",
     val role: String = "Teacher",
     val phone: String = "",
@@ -89,8 +89,8 @@ data class StaffRecord(
 }
 
 data class ErpTransaction(
-    val id: Long = 0L,
-    val studentId: Long = 0L,
+    val id: String = "",
+    val studentId: String = "",
     val feeType: String = "",
     val amount: Double = 0.0,
     val discount: Double = 0.0,
@@ -129,7 +129,7 @@ data class ReceiptDocument(
 )
 
 data class NoticeRecord(
-    val id: Long = 0L,
+    val id: String = "",
     val title: String = "",
     val content: String = "",
     val targetClass: String = "All",
@@ -137,16 +137,16 @@ data class NoticeRecord(
 )
 
 data class AttendanceRecord(
-    val id: Long = 0L,
-    val studentId: Long = 0L,
+    val id: String = "",
+    val studentId: String = "",
     val className: String = "",
     val date: String = "",
     val status: String = ""
 )
 
 data class MarksheetRecord(
-    val id: Long = 0L,
-    val studentId: Long = 0L,
+    val id: String = "",
+    val studentId: String = "",
     val className: String = "",
     val examName: String = "",
     val marksMap: Map<String, Int> = emptyMap(),

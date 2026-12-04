@@ -36,11 +36,40 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         return if (v == "null") fallback else v
     }
 
+    private fun JSONObject.idStr(key: String): String {
+        if (!has(key) || isNull(key)) return ""
+        val raw = opt(key)?.toString()?.trim().orEmpty()
+        return if (raw == "null") "" else raw
+    }
+
     private fun JSONObject.nullableDouble(key: String): Double? {
         if (!has(key) || isNull(key)) return null
         val s = optString(key, "")
         if (s.isBlank() || s == "null") return null
         return s.toDoubleOrNull()
+    }
+
+    // Serializes integer-valued doubles as JSON integers (1000 instead of 1000.0) so both Postgres integer & numeric columns accept them
+    private fun JSONObject.putNum(key: String, value: Double) {
+        if (value % 1.0 == 0.0) put(key, value.toLong()) else put(key, value)
+    }
+
+    // Supports both UUID strings and BigInt/Integer primary/foreign keys seamlessly
+    private fun JSONObject.putId(key: String, value: String) {
+        val clean = value.trim()
+        val asLong = clean.toLongOrNull()
+        if (asLong != null) put(key, asLong) else put(key, clean)
+    }
+
+    private fun extractErrorDetail(body: String, code: Int, fallback: String): String {
+        return try {
+            val o = JSONObject(body)
+            val msg = o.optString("message", "").ifBlank { o.optString("error_description", "") }
+                .ifBlank { o.optString("details", "") }
+            if (msg.isNotBlank()) "$fallback ($code): $msg" else "$fallback ($code)"
+        } catch (_: Exception) {
+            "$fallback ($code)"
+        }
     }
 
     // ==================== AUTH ====================
@@ -49,7 +78,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         withContext(Dispatchers.IO) {
             try {
                 if (!sessionStore.isConfigured()) {
-                    return@withContext Result.failure(Exception("Supabase server configured noy!"))
+                    return@withContext Result.failure(Exception("Supabase server is not configured."))
                 }
                 val payload = JSONObject().apply {
                     put("email", email.trim())
@@ -66,7 +95,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 client.newCall(req).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        return@withContext Result.failure(Exception("ভুল অ্যাডমিন ইমেইল অথবা পাসওয়ার্ড!"))
+                        return@withContext Result.failure(Exception("Invalid admin email or password."))
                     }
                     val obj = JSONObject(body)
                     val token = obj.str("access_token")
@@ -82,7 +111,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                     )
                 }
             } catch (_: Exception) {
-                Result.failure(Exception("নেটওয়ার্ক সমস্যা হয়েছে। ইন্টারনেট চেক করুন।"))
+                Result.failure(Exception("Network error. Please check your internet connection."))
             }
         }
 
@@ -98,8 +127,9 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                     .header("Content-Type", "application/json")
                     .build()
                 client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
                     if (resp.isSuccessful) Result.success(Unit)
-                    else Result.failure(Exception("Password update failed (${resp.code}). Re-login kore try koro."))
+                    else Result.failure(Exception(extractErrorDetail(body, resp.code, "Password update failed")))
                 }
             } catch (e: Exception) {
                 Result.failure(Exception("Password update failed: ${e.message}"))
@@ -110,20 +140,20 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         withContext(Dispatchers.IO) {
             try {
                 if (!sessionStore.isConfigured()) {
-                    return@withContext Result.failure(Exception("Supabase server configured noy!"))
+                    return@withContext Result.failure(Exception("Supabase server is not configured."))
                 }
                 val url = "${baseUrl()}/rest/v1/staff?phone=eq.${enc(phone.trim())}&password=eq.${enc(password.trim())}&select=*&limit=1"
                 val arr = executeGetArray(url)
                 if (arr.length() == 0) {
-                    return@withContext Result.failure(Exception("মোবাইল নম্বর অথবা পাসওয়ার্ড সঠিক নয়!"))
+                    return@withContext Result.failure(Exception("Invalid mobile number or password."))
                 }
                 val staff = parseStaff(arr.getJSONObject(0))
                 if (!staff.isActive) {
-                    return@withContext Result.failure(Exception("আপনার অ্যাকাউন্টটি নিষ্ক্রিয় রয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।"))
+                    return@withContext Result.failure(Exception("Your account is currently paused. Please contact the administrator."))
                 }
                 Result.success(UserSession(role = UserRole.TEACHER, teacher = staff))
             } catch (_: Exception) {
-                Result.failure(Exception("লগইন করা যায়নি। ইন্টারনেট চেক করুন।"))
+                Result.failure(Exception("Unable to sign in. Please check your internet connection."))
             }
         }
 
@@ -131,20 +161,20 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         withContext(Dispatchers.IO) {
             try {
                 if (!sessionStore.isConfigured()) {
-                    return@withContext Result.failure(Exception("Supabase server configured noy!"))
+                    return@withContext Result.failure(Exception("Supabase server is not configured."))
                 }
                 val url = "${baseUrl()}/rest/v1/students?unique_id=eq.${enc(uniqueId.trim())}&dob=eq.${enc(dob.trim())}&select=*&limit=1"
                 val arr = executeGetArray(url)
                 if (arr.length() == 0) {
-                    return@withContext Result.failure(Exception("ইউনিক আইডি অথবা জন্মতারিখ সঠিক নয়!"))
+                    return@withContext Result.failure(Exception("Invalid Unique ID or Date of Birth."))
                 }
                 val student = parseStudent(arr.getJSONObject(0))
                 if (!student.isActive) {
-                    return@withContext Result.failure(Exception("এই শিক্ষার্থীর প্রোফাইলটি বর্তমানে সক্রিয় নেই।"))
+                    return@withContext Result.failure(Exception("This student profile is currently inactive."))
                 }
                 Result.success(UserSession(role = UserRole.STUDENT, student = student))
             } catch (_: Exception) {
-                Result.failure(Exception("লগইন ব্যর্থ হয়েছে। তথ্য যাচাই করুন।"))
+                Result.failure(Exception("Sign in failed. Please verify your details and internet connection."))
             }
         }
 
@@ -274,27 +304,29 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 put("religion", student.religion.trim())
                 put("category", student.category.ifBlank { "General" })
             }
-            executePatch("${baseUrl()}/rest/v1/students?id=eq.${student.id}", payload.toString(), token)
+            executePatch("${baseUrl()}/rest/v1/students?id=eq.${enc(student.id)}", payload.toString(), token)
         }
 
-    suspend fun updateStudentFields(studentId: Long, fields: JSONObject, token: String?): Result<Unit> =
+    suspend fun updateStudentFields(studentId: String, fields: JSONObject, token: String?): Result<Unit> =
         withContext(Dispatchers.IO) {
-            executePatch("${baseUrl()}/rest/v1/students?id=eq.$studentId", fields.toString(), token)
+            executePatch("${baseUrl()}/rest/v1/students?id=eq.${enc(studentId)}", fields.toString(), token)
         }
 
-    suspend fun deleteStudentCascade(studentId: Long, token: String?): Result<Unit> =
+    suspend fun deleteStudentCascade(studentId: String, token: String?): Result<Unit> =
         withContext(Dispatchers.IO) {
-            executeDelete("${baseUrl()}/rest/v1/erp_transactions?student_id=eq.$studentId", token)
-            executeDelete("${baseUrl()}/rest/v1/attendance?student_id=eq.$studentId", token)
-            executeDelete("${baseUrl()}/rest/v1/marksheets?student_id=eq.$studentId", token)
-            executeDelete("${baseUrl()}/rest/v1/students?id=eq.$studentId", token)
+            val eid = enc(studentId)
+            executeDelete("${baseUrl()}/rest/v1/erp_transactions?student_id=eq.$eid", token)
+            executeDelete("${baseUrl()}/rest/v1/attendance?student_id=eq.$eid", token)
+            executeDelete("${baseUrl()}/rest/v1/marksheets?student_id=eq.$eid", token)
+            executeDelete("${baseUrl()}/rest/v1/students?id=eq.$eid", token)
         }
 
     // ==================== STAFF & PERMISSIONS ====================
 
-    suspend fun fetchFreshTeacher(id: Long): StaffRecord? = withContext(Dispatchers.IO) {
+    suspend fun fetchFreshTeacher(id: String): StaffRecord? = withContext(Dispatchers.IO) {
+        if (id.isBlank()) return@withContext null
         try {
-            val arr = executeGetArray("${baseUrl()}/rest/v1/staff?id=eq.$id&select=*&limit=1")
+            val arr = executeGetArray("${baseUrl()}/rest/v1/staff?id=eq.${enc(id)}&select=*&limit=1")
             if (arr.length() > 0) parseStaff(arr.getJSONObject(0)) else null
         } catch (_: Exception) {
             null
@@ -313,19 +345,19 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 put("role", staff.role.ifBlank { "Teacher" })
                 put("phone", staff.phone.trim())
                 put("password", staff.password.trim())
-                put("salary", staff.salary)
+                putNum("salary", staff.salary)
                 put("status", staff.status.ifBlank { "Active" })
                 put("permissions", Permissions.toJsonObject(perms))
             }
-            if (staff.id > 0L) {
-                executePatch("${baseUrl()}/rest/v1/staff?id=eq.${staff.id}", payload.toString(), token)
+            if (staff.id.isNotBlank()) {
+                executePatch("${baseUrl()}/rest/v1/staff?id=eq.${enc(staff.id)}", payload.toString(), token)
             } else {
                 executePost("${baseUrl()}/rest/v1/staff", payload.toString(), token)
             }
         }
 
     suspend fun updateStaffPermissionsAndStatus(
-        staffId: Long,
+        staffId: String,
         status: String,
         perms: Map<String, Boolean>,
         token: String?
@@ -334,11 +366,11 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             put("status", status)
             put("permissions", Permissions.toJsonObject(perms))
         }
-        executePatch("${baseUrl()}/rest/v1/staff?id=eq.$staffId", payload.toString(), token)
+        executePatch("${baseUrl()}/rest/v1/staff?id=eq.${enc(staffId)}", payload.toString(), token)
     }
 
-    suspend fun deleteStaff(staffId: Long, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
-        executeDelete("${baseUrl()}/rest/v1/staff?id=eq.$staffId", token)
+    suspend fun deleteStaff(staffId: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        executeDelete("${baseUrl()}/rest/v1/staff?id=eq.${enc(staffId)}", token)
     }
 
     // ==================== CLASS CONFIGS ====================
@@ -398,12 +430,12 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             put("academic_year", config.academicYear.ifBlank { "2026" })
             put("start_month", config.startMonth.coerceIn(1, 12))
             put("subjects", subjArr)
-            put("admission_fee", config.admissionFee)
-            put("tuition_fee", config.tuitionFee)
-            put("exam1_fee", config.exam1Fee)
-            put("exam2_fee", config.exam2Fee)
-            put("exam3_fee", config.exam3Fee)
-            put("custom_fee", config.customFee)
+            putNum("admission_fee", config.admissionFee)
+            putNum("tuition_fee", config.tuitionFee)
+            putNum("exam1_fee", config.exam1Fee)
+            putNum("exam2_fee", config.exam2Fee)
+            putNum("exam3_fee", config.exam3Fee)
+            putNum("custom_fee", config.customFee)
         }
         executeUpsert("${baseUrl()}/rest/v1/class_configs?on_conflict=class_name", payload.toString(), token)
     }
@@ -417,16 +449,19 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     suspend fun insertTransactions(items: List<ErpTransaction>, token: String?): Result<Unit> =
         withContext(Dispatchers.IO) {
+            if (items.any { it.studentId.isBlank() }) {
+                return@withContext Result.failure(Exception("Invalid student ID. Please refresh and try again."))
+            }
             val arr = JSONArray()
             items.forEach { tx ->
                 arr.put(JSONObject().apply {
-                    put("student_id", tx.studentId)
+                    putId("student_id", tx.studentId)
                     put("fee_type", tx.feeType)
-                    put("amount", tx.amount)
-                    put("discount", tx.discount)
-                    put("final_amount", tx.finalAmount)
-                    put("paid_amount", tx.paidAmount ?: tx.finalAmount)
-                    put("pending_amount", tx.pendingAmount)
+                    putNum("amount", tx.amount)
+                    putNum("discount", tx.discount)
+                    putNum("final_amount", tx.finalAmount)
+                    putNum("paid_amount", tx.paidAmount ?: tx.finalAmount)
+                    putNum("pending_amount", tx.pendingAmount)
                     put("status", tx.status)
                 })
             }
@@ -440,28 +475,29 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             val pending = kotlin.math.max(0.0, net - paid)
             val status = if (pending <= 0.0) "Paid" else "Pending"
             val payload = JSONObject().apply {
-                put("amount", tx.amount)
-                put("discount", tx.discount)
-                put("final_amount", net)
-                put("paid_amount", paid)
-                put("pending_amount", pending)
+                putNum("amount", tx.amount)
+                putNum("discount", tx.discount)
+                putNum("final_amount", net)
+                putNum("paid_amount", paid)
+                putNum("pending_amount", pending)
                 put("status", status)
             }
-            executePatch("${baseUrl()}/rest/v1/erp_transactions?id=eq.${tx.id}", payload.toString(), token)
+            executePatch("${baseUrl()}/rest/v1/erp_transactions?id=eq.${enc(tx.id)}", payload.toString(), token)
         }
 
     // ==================== ATTENDANCE ====================
 
-    suspend fun fetchDailyAttendance(className: String, date: String, token: String?): Map<Long, String> =
+    suspend fun fetchDailyAttendance(className: String, date: String, token: String?): Map<String, String> =
         withContext(Dispatchers.IO) {
             val arr = executeGetArray(
                 "${baseUrl()}/rest/v1/attendance?class_name=eq.${enc(className)}&date=eq.${enc(date)}&select=*",
                 token
             )
-            val map = LinkedHashMap<Long, String>()
+            val map = LinkedHashMap<String, String>()
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                map[o.optLong("student_id", 0L)] = o.str("status")
+                val sid = o.idStr("student_id")
+                if (sid.isNotBlank()) map[sid] = o.str("status")
             }
             map
         }
@@ -484,8 +520,8 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             List(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
                 AttendanceRecord(
-                    id = o.optLong("id", 0L),
-                    studentId = o.optLong("student_id", 0L),
+                    id = o.idStr("id"),
+                    studentId = o.idStr("student_id"),
                     className = o.str("class_name"),
                     date = o.str("date"),
                     status = o.str("status")
@@ -515,28 +551,32 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         withContext(Dispatchers.IO) {
             val arr = JSONArray()
             records.forEach { rec ->
-                arr.put(JSONObject().apply {
-                    put("student_id", rec.studentId)
-                    put("class_name", rec.className)
-                    put("date", rec.date)
-                    put("status", rec.status)
-                })
+                if (rec.studentId.isNotBlank()) {
+                    arr.put(JSONObject().apply {
+                        putId("student_id", rec.studentId)
+                        put("class_name", rec.className)
+                        put("date", rec.date)
+                        put("status", rec.status)
+                    })
+                }
             }
+            if (arr.length() == 0) return@withContext Result.failure(Exception("No valid records to save."))
             executeUpsert("${baseUrl()}/rest/v1/attendance?on_conflict=student_id,date", arr.toString(), token)
         }
 
     // ==================== MARKSHEETS ====================
 
-    suspend fun fetchClassMarksheets(className: String, examName: String, token: String?): Map<Long, Map<String, Int>> =
+    suspend fun fetchClassMarksheets(className: String, examName: String, token: String?): Map<String, Map<String, Int>> =
         withContext(Dispatchers.IO) {
             val arr = executeGetArray(
                 "${baseUrl()}/rest/v1/marksheets?class_name=eq.${enc(className)}&exam_name=eq.${enc(examName)}&select=*",
                 token
             )
-            val result = LinkedHashMap<Long, Map<String, Int>>()
+            val result = LinkedHashMap<String, Map<String, Int>>()
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                val sid = o.optLong("student_id", 0L)
+                val sid = o.idStr("student_id")
+                if (sid.isBlank()) continue
                 val dataObj = o.optJSONObject("marks_data") ?: JSONObject()
                 val m = LinkedHashMap<String, Int>()
                 val keys = dataObj.keys()
@@ -555,20 +595,23 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
     suspend fun saveMarksheetsBatch(
         className: String,
         examName: String,
-        marksByStudent: Map<Long, Map<String, Int>>,
+        marksByStudent: Map<String, Map<String, Int>>,
         token: String?
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val arr = JSONArray()
         marksByStudent.forEach { (studentId, marksMap) ->
-            val dataObj = JSONObject()
-            marksMap.forEach { (k, v) -> dataObj.put(k, v) }
-            arr.put(JSONObject().apply {
-                put("student_id", studentId)
-                put("class_name", className)
-                put("exam_name", examName.trim())
-                put("marks_data", dataObj)
-            })
+            if (studentId.isNotBlank()) {
+                val dataObj = JSONObject()
+                marksMap.forEach { (k, v) -> dataObj.put(k, v) }
+                arr.put(JSONObject().apply {
+                    putId("student_id", studentId)
+                    put("class_name", className)
+                    put("exam_name", examName.trim())
+                    put("marks_data", dataObj)
+                })
+            }
         }
+        if (arr.length() == 0) return@withContext Result.failure(Exception("No marks to save."))
         executeUpsert("${baseUrl()}/rest/v1/marksheets?on_conflict=student_id,exam_name", arr.toString(), token)
     }
 
@@ -595,84 +638,100 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         executePost("${baseUrl()}/rest/v1/notices", payload.toString(), token)
     }
 
-    suspend fun deleteNotice(id: Long, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
-        executeDelete("${baseUrl()}/rest/v1/notices?id=eq.$id", token)
+    suspend fun deleteNotice(id: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        executeDelete("${baseUrl()}/rest/v1/notices?id=eq.${enc(id)}", token)
     }
 
-    // ==================== STUDENT PORTAL BUNDLE ====================
+    // ==================== STUDENT PORTAL BUNDLE (Each table safely isolated) ====================
 
-    suspend fun fetchStudentPortalData(studentId: Long): StudentPortalBundle = withContext(Dispatchers.IO) {
-        val attArr = executeGetArray("${baseUrl()}/rest/v1/attendance?student_id=eq.$studentId&select=*")
-        val txArr = executeGetArray("${baseUrl()}/rest/v1/erp_transactions?student_id=eq.$studentId&select=*&order=created_at.desc")
-        val marksArr = executeGetArray("${baseUrl()}/rest/v1/marksheets?student_id=eq.$studentId&select=*")
+    suspend fun fetchStudentPortalData(studentId: String): StudentPortalBundle = withContext(Dispatchers.IO) {
+        if (studentId.isBlank()) return@withContext StudentPortalBundle()
+        val eid = enc(studentId)
 
-        val attendance = List(attArr.length()) { i ->
-            val o = attArr.getJSONObject(i)
-            AttendanceRecord(
-                id = o.optLong("id", 0L),
-                studentId = o.optLong("student_id", studentId),
-                className = o.str("class_name"),
-                date = o.str("date"),
-                status = o.str("status")
-            )
-        }
-        val transactions = List(txArr.length()) { i -> parseTransaction(txArr.getJSONObject(i)) }
-        val marksheets = List(marksArr.length()) { i ->
-            val o = marksArr.getJSONObject(i)
-            val dataObj = o.optJSONObject("marks_data") ?: JSONObject()
-            val mMap = LinkedHashMap<String, Int>()
-            val subjects = mutableListOf<Pair<String, Int>>()
-            val keys = dataObj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val v = dataObj.optInt(k, 0)
-                mMap[k] = v
-                if (k.endsWith("_theory")) {
-                    val sub = k.removeSuffix("_theory")
-                    val theory = dataObj.optInt("${sub}_theory", 0)
-                    val oral = dataObj.optInt("${sub}_oral", 0)
-                    subjects.add(sub to (theory + oral))
-                }
+        val attendance = try {
+            val attArr = executeGetArray("${baseUrl()}/rest/v1/attendance?student_id=eq.$eid&select=*")
+            List(attArr.length()) { i ->
+                val o = attArr.getJSONObject(i)
+                AttendanceRecord(
+                    id = o.idStr("id"),
+                    studentId = o.idStr("student_id").ifBlank { studentId },
+                    className = o.str("class_name"),
+                    date = o.str("date"),
+                    status = o.str("status")
+                )
             }
-            MarksheetRecord(
-                id = o.optLong("id", 0L),
-                studentId = o.optLong("student_id", studentId),
-                className = o.str("class_name"),
-                examName = o.str("exam_name", "Examination"),
-                marksMap = mMap,
-                subjectTotals = subjects
-            )
+        } catch (_: Exception) {
+            emptyList()
         }
+
+        val transactions = try {
+            val txArr = executeGetArray("${baseUrl()}/rest/v1/erp_transactions?student_id=eq.$eid&select=*&order=created_at.desc")
+            List(txArr.length()) { i -> parseTransaction(txArr.getJSONObject(i)) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val marksheets = try {
+            val marksArr = executeGetArray("${baseUrl()}/rest/v1/marksheets?student_id=eq.$eid&select=*")
+            List(marksArr.length()) { i ->
+                val o = marksArr.getJSONObject(i)
+                val dataObj = o.optJSONObject("marks_data") ?: JSONObject()
+                val mMap = LinkedHashMap<String, Int>()
+                val subjects = mutableListOf<Pair<String, Int>>()
+                val keys = dataObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = dataObj.optInt(k, 0)
+                    mMap[k] = v
+                    if (k.endsWith("_theory")) {
+                        val sub = k.removeSuffix("_theory")
+                        val theory = dataObj.optInt("${sub}_theory", 0)
+                        val oral = dataObj.optInt("${sub}_oral", 0)
+                        subjects.add(sub to (theory + oral))
+                    }
+                }
+                MarksheetRecord(
+                    id = o.idStr("id"),
+                    studentId = o.idStr("student_id").ifBlank { studentId },
+                    className = o.str("class_name"),
+                    examName = o.str("exam_name", "Examination"),
+                    marksMap = mMap,
+                    subjectTotals = subjects
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
         StudentPortalBundle(attendance = attendance, transactions = transactions, marksheets = marksheets)
     }
 
-    // ==================== SYSTEM RESET ====================
+    // ==================== SYSTEM RESET (UUID & BigInt Safe: id=not.is.null) ====================
 
     suspend fun performSystemReset(selection: ResetSelection, token: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {
-                // Delete dependent tables first to satisfy foreign key constraints
                 if (selection.erpTransactions || selection.students) {
-                    executeDelete("${baseUrl()}/rest/v1/erp_transactions?id=gt.0", token)
+                    executeDelete("${baseUrl()}/rest/v1/erp_transactions?id=not.is.null", token)
                 }
                 if (selection.attendance || selection.students) {
-                    executeDelete("${baseUrl()}/rest/v1/attendance?id=gt.0", token)
-                    executeDelete("${baseUrl()}/rest/v1/attendance_day_types?date=neq.1900-01-01", token)
+                    executeDelete("${baseUrl()}/rest/v1/attendance?id=not.is.null", token)
+                    executeDelete("${baseUrl()}/rest/v1/attendance_day_types?date=not.is.null", token)
                 }
                 if (selection.marksheets || selection.students) {
-                    executeDelete("${baseUrl()}/rest/v1/marksheets?id=gt.0", token)
+                    executeDelete("${baseUrl()}/rest/v1/marksheets?id=not.is.null", token)
                 }
                 if (selection.students) {
-                    executeDelete("${baseUrl()}/rest/v1/students?id=gt.0", token)
+                    executeDelete("${baseUrl()}/rest/v1/students?id=not.is.null", token)
                 }
                 if (selection.notices) {
-                    executeDelete("${baseUrl()}/rest/v1/notices?id=gt.0", token)
+                    executeDelete("${baseUrl()}/rest/v1/notices?id=not.is.null", token)
                 }
                 if (selection.staff) {
-                    executeDelete("${baseUrl()}/rest/v1/staff?id=gt.0", token)
+                    executeDelete("${baseUrl()}/rest/v1/staff?id=not.is.null", token)
                 }
                 if (selection.classConfigs) {
-                    executeDelete("${baseUrl()}/rest/v1/class_configs?class_name=neq.__keep_none__", token)
+                    executeDelete("${baseUrl()}/rest/v1/class_configs?class_name=not.is.null", token)
                 }
                 if (selection.schoolSettings) {
                     executeDelete("${baseUrl()}/rest/v1/school_settings?id=eq.1", token)
@@ -694,7 +753,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             .build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            if (!resp.isSuccessful) throw IllegalStateException(extractErrorDetail(body, resp.code, "Request error"))
             return if (body.trim().startsWith("[")) JSONArray(body) else JSONArray()
         }
     }
@@ -710,8 +769,9 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 .header("Prefer", "return=minimal")
                 .build()
             client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) Result.success(Unit)
-                else Result.failure(Exception("Save error (${resp.code})"))
+                else Result.failure(Exception(extractErrorDetail(body, resp.code, "Save error")))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Network error: ${e.message}"))
@@ -729,8 +789,9 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 .header("Prefer", "resolution=merge-duplicates,return=minimal")
                 .build()
             client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) Result.success(Unit)
-                else Result.failure(Exception("Sync error (${resp.code})"))
+                else Result.failure(Exception(extractErrorDetail(body, resp.code, "Sync error")))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Network error: ${e.message}"))
@@ -748,8 +809,9 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 .header("Prefer", "return=minimal")
                 .build()
             client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) Result.success(Unit)
-                else Result.failure(Exception("Update error (${resp.code})"))
+                else Result.failure(Exception(extractErrorDetail(body, resp.code, "Update error")))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Network error: ${e.message}"))
@@ -765,8 +827,9 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 .header("Authorization", "Bearer ${authBearer(token)}")
                 .build()
             client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) Result.success(Unit)
-                else Result.failure(Exception("Delete error (${resp.code})"))
+                else Result.failure(Exception(extractErrorDetail(body, resp.code, "Delete error")))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Network error: ${e.message}"))
@@ -777,7 +840,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     private fun parseStudent(o: JSONObject): StudentRecord {
         return StudentRecord(
-            id = o.optLong("id", 0L),
+            id = o.idStr("id"),
             uniqueId = o.str("unique_id"),
             rollNo = o.optInt("roll_no", 0),
             name = o.str("name"),
@@ -809,7 +872,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             else -> o.str("permissions", "{}")
         }
         return StaffRecord(
-            id = o.optLong("id", 0L),
+            id = o.idStr("id"),
             name = o.str("name"),
             role = o.str("role", "Teacher"),
             phone = o.str("phone"),
@@ -822,8 +885,8 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     private fun parseTransaction(o: JSONObject): ErpTransaction {
         return ErpTransaction(
-            id = o.optLong("id", 0L),
-            studentId = o.optLong("student_id", 0L),
+            id = o.idStr("id"),
+            studentId = o.idStr("student_id"),
             feeType = o.str("fee_type"),
             amount = o.optDouble("amount", 0.0),
             discount = o.optDouble("discount", 0.0),
@@ -837,7 +900,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     private fun parseNotice(o: JSONObject): NoticeRecord {
         return NoticeRecord(
-            id = o.optLong("id", 0L),
+            id = o.idStr("id"),
             title = o.str("title"),
             content = o.str("content"),
             targetClass = o.str("target_class", "All"),
