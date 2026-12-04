@@ -105,6 +105,7 @@ fun StudentsScreen(
     var showFormDialog by remember { mutableStateOf(false) }
     var editingStudent by remember { mutableStateOf<StudentRecord?>(null) }
     var statusTarget by remember { mutableStateOf<StudentRecord?>(null) }
+    var certTarget by remember { mutableStateOf<StudentRecord?>(null) }
     var deleteTarget by remember { mutableStateOf<StudentRecord?>(null) }
     var promoteConfirmClass by remember { mutableStateOf<String?>(null) }
 
@@ -368,6 +369,7 @@ fun StudentsScreen(
                         showFormDialog = true
                     },
                     onStatus = { statusTarget = st },
+                    onCertificate = { certTarget = st },
                     onPrintTc = {
                         onToast("Preparing TC PDF...", false)
                         scope.launch {
@@ -403,6 +405,76 @@ fun StudentsScreen(
             onDismiss = { statusTarget = null },
             onConfirm = { action, reason ->
                 onUpdateStatus(st, action, reason) { statusTarget = null }
+            }
+        )
+    }
+
+    certTarget?.let { st ->
+        var certType by remember(st.id) { mutableStateOf("BONAFIDE") }
+        var purpose by remember(st.id) { mutableStateOf("Scholarship / Bank Account / Official Verification") }
+        AlertDialog(
+            onDismissRequest = { certTarget = null },
+            containerColor = palette.card,
+            title = {
+                Text(
+                    "Generate Official Certificate",
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
+                    color = palette.textPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${st.name} (${st.studentClass} · Roll #${st.rollNo})", fontSize = 12.sp, color = palette.textSecondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("BONAFIDE" to "Bonafide", "CHARACTER" to "Character").forEach { (id, lbl) ->
+                            val sel = certType == id
+                            Surface(
+                                shape = CircleShape,
+                                color = if (sel) palette.forestBg else palette.chipBg,
+                                modifier = Modifier.weight(1f).clip(CircleShape).clickable { certType = id }
+                            ) {
+                                Text(
+                                    lbl,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary,
+                                    modifier = Modifier.padding(vertical = 9.dp, horizontal = 10.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (certType == "BONAFIDE") {
+                        OutlinedTextField(
+                            value = purpose,
+                            onValueChange = { purpose = it },
+                            label = { Text("Purpose (e.g. Scholarship / Bank / Aadhaar)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = st
+                        val cType = certType
+                        val pText = purpose
+                        certTarget = null
+                        onToast("Generating $cType Certificate PDF...", false)
+                        scope.launch {
+                            val msg = NativePdfEngine.generateAndPrintCertificate(context, state.school, target, cType, pText)
+                            onToast(msg, false)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink)
+                ) {
+                    Text("Print / Save PDF", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { certTarget = null }) { Text("Cancel", color = palette.textSecondary) }
             }
         )
     }
@@ -475,6 +547,7 @@ private fun StudentDetailCard(
     onCall: (String) -> Unit,
     onEdit: () -> Unit,
     onStatus: () -> Unit,
+    onCertificate: () -> Unit,
     onPrintTc: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -542,8 +615,15 @@ private fun StudentDetailCard(
                         onClick = onEdit
                     )
                     SmallActionChip(
+                        icon = Icons.Rounded.Print,
+                        label = "Cert",
+                        bg = palette.pinkTintBg,
+                        fg = palette.pinkTintText,
+                        onClick = onCertificate
+                    )
+                    SmallActionChip(
                         icon = Icons.Rounded.Description,
-                        label = "TC / Status",
+                        label = "TC",
                         bg = palette.chipBg,
                         fg = palette.textPrimary,
                         onClick = onStatus

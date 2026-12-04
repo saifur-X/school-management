@@ -28,6 +28,10 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.saifurx.ims.BuildConfig
 import com.saifurx.ims.data.AdmitCardConfig
+import com.saifurx.ims.data.ExpenseRecord
+import com.saifurx.ims.data.PayrollRecord
+import com.saifurx.ims.data.StaffRecord
+import com.saifurx.ims.data.TimetableSlot
 import com.saifurx.ims.data.Formatters
 import com.saifurx.ims.data.ImageUrlHelper
 import com.saifurx.ims.data.NoticeRecord
@@ -452,7 +456,8 @@ object NativePdfEngine {
         examName: String,
         subjects: List<SubjectConfig>,
         students: List<StudentRecord>,
-        marksByStudent: Map<String, Map<String, Int>>
+        marksByStudent: Map<String, Map<String, Int>>,
+        rankByStudentId: Map<String, Int?> = emptyMap()
     ): String {
         val logoBmp = fetchBitmap(school.logoUrl, 480)
         val doc = PdfDocument()
@@ -578,13 +583,16 @@ object NativePdfEngine {
             strokePaint.color = COLOR_LINE
             c.drawRoundRect(RectF(38f, y, 804f, y + 36f), 8f, 8f, strokePaint)
 
-            c.drawText("Grand Total: $grandTotal / $maxTotal", 52f, y + 22f, boldPaint)
-            c.drawText(String.format(java.util.Locale.US, "Percentage: %.1f%%", overallPct), 270f, y + 22f, boldPaint)
-            c.drawText("Final Grade: $finalGrade", 470f, y + 22f, paint(COLOR_FOREST, 11.5f, bold = true))
+            val rankNum = rankByStudentId[st.id]
+            val rankLabel = if (rankNum != null) Formatters.ordinal(rankNum) else "-"
+            c.drawText("Total: $grandTotal / $maxTotal", 50f, y + 22f, boldPaint)
+            c.drawText(String.format(java.util.Locale.US, "Pct: %.1f%%", overallPct), 215f, y + 22f, boldPaint)
+            c.drawText("Grade: $finalGrade", 345f, y + 22f, paint(COLOR_FOREST, 11.5f, bold = true))
+            c.drawText("Class Rank: $rankLabel", 460f, y + 22f, paint(COLOR_PINK, 11.5f, bold = true))
             c.drawText(
                 "Result: ${if (passed) "PASSED" else "NEEDS IMPROVEMENT"}",
-                625f, y + 22f,
-                paint(if (passed) COLOR_GREEN else COLOR_ROSE, 11f, bold = true)
+                605f, y + 22f,
+                paint(if (passed) COLOR_GREEN else COLOR_ROSE, 10.5f, bold = true)
             )
 
             // Signature Footer
@@ -1015,6 +1023,709 @@ object NativePdfEngine {
 
         canvas.drawLine(right - 145f, sigY, right - 20f, sigY, stroke)
         canvas.drawText("Principal Signature", right - 82.5f, sigY + 12f, paint(COLOR_SLATE, 8.0f, bold = true).apply { textAlign = Paint.Align.CENTER })
+    }
+
+    // ==================== 6B. BULK STUDENT PVC ID CARDS (8 CR80 Cards / A4 Portrait Sheet) ====================
+    suspend fun generateAndPrintBulkPvcIdCards(
+        context: Context,
+        school: SchoolSettings,
+        students: List<StudentRecord>
+    ): String {
+        val logoBmp = fetchBitmap(school.logoUrl, 320)
+        val photoMap: Map<String, Bitmap?> = coroutineScope {
+            students.map { st -> async { st.id to fetchBitmap(st.photoUrl, 360) } }.awaitAll().toMap()
+        }
+        val portalLink = school.website.ifBlank { BuildConfig.WEB_PORTAL_URL }
+        val qrBmp = BarcodeHelper.generateQrBitmap(portalLink, 180)
+
+        val doc = PdfDocument()
+        // A4 Portrait = 595 x 842 pt. 3 cols x 3 rows would be tight; 3x3 scaled or 2 cols x 3 rows = 6 cards or 3 cols x 3 rows = 9 cards.
+        // Exact ISO CR80 is 153 x 243 pt! 3 columns = 3*153 = 459 pt (fits 595 easily!) and 3 rows = 3*243 = 729 pt (fits 842 easily!) -> 9 EXACT-SCALE CR80 cards per A4 page!
+        val cardW = 153f
+        val cardH = 243f
+        val cols = 3
+        val rows = 3
+        val gapX = 24f
+        val gapY = 20f
+        val marginX = (595f - (cols * cardW + (cols - 1) * gapX)) / 2f
+        val marginY = (842f - (rows * cardH + (rows - 1) * gapY)) / 2f
+
+        val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = COLOR_MUTED
+            strokeWidth = 0.6f
+            pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
+        }
+
+        students.chunked(cols * rows).forEachIndexed { pageIdx, batch ->
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, pageIdx + 1).create())
+            val c = page.canvas
+            c.drawColor(Color.WHITE)
+
+            batch.forEachIndexed { idx, st ->
+                val col = idx % cols
+                val row = idx / cols
+                val ox = marginX + col * (cardW + gapX)
+                val oy = marginY + row * (cardH + gapY)
+                val barcodeVal = st.uniqueId.ifBlank { st.id.take(8) }
+                val code128 = BarcodeHelper.generateCode128Bitmap(barcodeVal, 520, 100)
+
+                c.save()
+                c.translate(ox, oy)
+                drawStudentCr80Card(c, school, st, logoBmp, photoMap[st.id], qrBmp, code128)
+                c.drawRect(-2f, -2f, cardW + 2f, cardH + 2f, cutPaint)
+                c.restore()
+            }
+            doc.finishPage(page)
+        }
+
+        val fileName = "Bulk_IDCards_${students.firstOrNull()?.studentClass?.replace(Regex("[^a-zA-Z0-9]"), "_") ?: "Class"}.pdf"
+        return finalizeAndPrint(context, doc, fileName, PrintAttributes.MediaSize.ISO_A4)
+    }
+
+    private fun drawStudentCr80Card(
+        c: Canvas,
+        school: SchoolSettings,
+        student: StudentRecord,
+        logoBmp: Bitmap?,
+        photoBmp: Bitmap?,
+        qrBmp: Bitmap?,
+        code128Bmp: Bitmap?
+    ) {
+        val w = 153f
+        val h = 243f
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+        fill.color = COLOR_FOREST
+        c.drawRect(0f, 0f, w, h, fill)
+
+        val headerH = 66f
+        fill.color = COLOR_CREAM
+        c.drawRect(0f, 0f, w, headerH, fill)
+        fill.color = COLOR_PINK
+        c.drawRect(0f, headerH - 2f, w, headerH + 0.5f, fill)
+
+        if (qrBmp != null) {
+            val qrRect = RectF(w - 22f, 4.5f, w - 4.5f, 22f)
+            fill.color = Color.WHITE
+            c.drawRoundRect(qrRect, 2.5f, 2.5f, fill)
+            stroke.color = COLOR_LINE
+            stroke.strokeWidth = 0.45f
+            c.drawRoundRect(qrRect, 2.5f, 2.5f, stroke)
+            drawBitmapFit(c, qrBmp, RectF(qrRect.left + 1.2f, qrRect.top + 1.2f, qrRect.right - 1.2f, qrRect.bottom - 1.2f))
+        }
+
+        val logoCy = 13.5f
+        val logoR = 8.8f
+        if (logoBmp != null) {
+            fill.color = Color.WHITE
+            c.drawCircle(76.5f, logoCy, logoR + 1.1f, fill)
+            drawBitmapCircleCrop(c, logoBmp, 76.5f, logoCy, logoR)
+        } else {
+            fill.color = COLOR_FOREST
+            c.drawCircle(76.5f, logoCy, logoR, fill)
+            c.drawText("iMS", 76.5f, logoCy + 2.5f, paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.CENTER })
+        }
+
+        val centerSchool = paint(COLOR_FOREST, 6.9f, bold = true).apply { textAlign = Paint.Align.CENTER }
+        val centerAddr = paint(COLOR_MUTED, 4.6f).apply { textAlign = Paint.Align.CENTER }
+        val centerContact = paint(COLOR_FOREST, 4.4f, bold = true).apply { textAlign = Paint.Align.CENTER }
+
+        var hy = drawWrappedText(c, (school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(), 76.5f, 30.5f, 136f, 7.4f, centerSchool)
+        if (school.address.isNotBlank()) {
+            hy = drawWrappedText(c, school.address.take(72), 76.5f, min(hy + 0.5f, 44f), 140f, 5.4f, centerAddr)
+        }
+        val phones = listOf(school.phone, school.alternatePhone).filter { it.isNotBlank() }.distinct().joinToString(" / ")
+        val contactLine = listOfNotNull(
+            phones.takeIf { it.isNotBlank() }?.let { "Tel: $it" },
+            school.email.takeIf { it.isNotBlank() }?.let { "Email: $it" }
+        ).joinToString(" | ")
+        if (contactLine.isNotBlank()) {
+            drawWrappedText(c, contactLine.take(74), 76.5f, min(hy + 0.5f, 55.5f), 142f, 5.2f, centerContact)
+        }
+
+        val photoCy = 92f
+        val photoRadius = 19.5f
+        fill.color = COLOR_PINK
+        c.drawCircle(76.5f, photoCy, photoRadius + 2.0f, fill)
+        fill.color = 0xFF0E241B.toInt()
+        c.drawCircle(76.5f, photoCy, photoRadius, fill)
+        if (photoBmp != null) {
+            drawBitmapCircleCrop(c, photoBmp, 76.5f, photoCy, photoRadius)
+        } else {
+            val initials = student.name.trim().split(" ").take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
+            c.drawText(initials.ifBlank { "ST" }, 76.5f, photoCy + 5f, paint(COLOR_CREAM, 12f, bold = true).apply { textAlign = Paint.Align.CENTER })
+        }
+
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFDF8.toInt()
+            textSize = 9.3f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        c.drawText(student.name.take(24), 76.5f, 123.5f, namePaint)
+
+        fill.color = COLOR_PINK
+        c.drawRoundRect(RectF(33f, 128f, 120f, 140f), 6.0f, 6.0f, fill)
+        c.drawText("${student.studentClass} · Roll #${student.rollNo}", 76.5f, 136.2f, paint(Color.WHITE, 6.3f, bold = true).apply { textAlign = Paint.Align.CENTER })
+
+        fill.color = 0xCC0E241B.toInt()
+        c.drawRoundRect(RectF(12f, 146f, 141f, 200f), 8f, 8f, fill)
+        val lblP = paint(0xA6F6EFE2.toInt(), 5.8f)
+        val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        val pinkValP = paint(0xFFFF8DC7.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+
+        c.drawText("Student ID:", 19f, 158.5f, lblP); c.drawText(student.uniqueId.ifBlank { "N/A" }, 134f, 158.5f, pinkValP)
+        c.drawText("DOB:", 19f, 170.5f, lblP); c.drawText(student.dob.ifBlank { "N/A" }, 134f, 170.5f, valP)
+        c.drawText("Blood Group:", 19f, 182.5f, lblP); c.drawText(student.bloodGroup.ifBlank { "N/A" }, 134f, 182.5f, pinkValP)
+        c.drawText("Emergency:", 19f, 194.5f, lblP); c.drawText(student.phone.ifBlank { "N/A" }, 134f, 194.5f, valP)
+
+        val bcBox = RectF(15f, 208f, 138f, 232f)
+        fill.color = 0xFFFFFDF8.toInt()
+        c.drawRoundRect(bcBox, 4f, 4f, fill)
+        if (code128Bmp != null) {
+            drawBitmapFit(c, code128Bmp, RectF(bcBox.left + 8f, bcBox.top + 3f, bcBox.right - 8f, bcBox.bottom - 3f))
+        } else {
+            drawSimpleBarcode(c, student.uniqueId.ifBlank { student.id.take(8) }, 24f, 211f, 105f, 17f)
+        }
+        fill.color = COLOR_PINK
+        c.drawRect(0f, h - 4f, w, h, fill)
+    }
+
+    // ==================== 6C. STAFF PVC ID CARDS (Single CR80 & Bulk 9/A4) ====================
+    suspend fun generateAndPrintStaffIdCard(
+        context: Context,
+        school: SchoolSettings,
+        staff: StaffRecord
+    ): String {
+        val logoBmp = fetchBitmap(school.logoUrl, 320)
+        val portalLink = school.website.ifBlank { BuildConfig.WEB_PORTAL_URL }
+        val qrBmp = BarcodeHelper.generateQrBitmap(portalLink, 180)
+        val bcVal = staff.phone.ifBlank { staff.id.take(8) }
+        val code128 = BarcodeHelper.generateCode128Bitmap(bcVal, 520, 100)
+
+        val doc = PdfDocument()
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(153, 243, 1).create())
+        drawStaffCr80Card(page.canvas, school, staff, logoBmp, qrBmp, code128)
+        doc.finishPage(page)
+
+        val fileName = "StaffID_${staff.name.replace(Regex("[^a-zA-Z0-9]"), "_")}.pdf"
+        val cr80 = PrintAttributes.MediaSize("ISO_CR80", "PVC ID Card (54x85.6mm)", 2126, 3370)
+        return finalizeAndPrint(context, doc, fileName, cr80)
+    }
+
+    suspend fun generateAndPrintBulkStaffIdCards(
+        context: Context,
+        school: SchoolSettings,
+        staffList: List<StaffRecord>
+    ): String {
+        val logoBmp = fetchBitmap(school.logoUrl, 320)
+        val portalLink = school.website.ifBlank { BuildConfig.WEB_PORTAL_URL }
+        val qrBmp = BarcodeHelper.generateQrBitmap(portalLink, 180)
+        val doc = PdfDocument()
+        val cardW = 153f
+        val cardH = 243f
+        val cols = 3
+        val rows = 3
+        val gapX = 24f
+        val gapY = 20f
+        val marginX = (595f - (cols * cardW + (cols - 1) * gapX)) / 2f
+        val marginY = (842f - (rows * cardH + (rows - 1) * gapY)) / 2f
+        val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; color = COLOR_MUTED; strokeWidth = 0.6f
+            pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
+        }
+        staffList.chunked(cols * rows).forEachIndexed { pageIdx, batch ->
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, pageIdx + 1).create())
+            val c = page.canvas
+            c.drawColor(Color.WHITE)
+            batch.forEachIndexed { idx, stf ->
+                val ox = marginX + (idx % cols) * (cardW + gapX)
+                val oy = marginY + (idx / cols) * (cardH + gapY)
+                val code128 = BarcodeHelper.generateCode128Bitmap(stf.phone.ifBlank { stf.id.take(8) }, 520, 100)
+                c.save()
+                c.translate(ox, oy)
+                drawStaffCr80Card(c, school, stf, logoBmp, qrBmp, code128)
+                c.drawRect(-2f, -2f, cardW + 2f, cardH + 2f, cutPaint)
+                c.restore()
+            }
+            doc.finishPage(page)
+        }
+        return finalizeAndPrint(context, doc, "Bulk_Staff_IDCards.pdf", PrintAttributes.MediaSize.ISO_A4)
+    }
+
+    private fun drawStaffCr80Card(
+        c: Canvas,
+        school: SchoolSettings,
+        staff: StaffRecord,
+        logoBmp: Bitmap?,
+        qrBmp: Bitmap?,
+        code128Bmp: Bitmap?
+    ) {
+        val w = 153f
+        val h = 243f
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+        // Deep Charcoal-Emerald Staff Identity background
+        fill.color = 0xFF0E241B.toInt()
+        c.drawRect(0f, 0f, w, h, fill)
+
+        val headerH = 66f
+        fill.color = COLOR_CREAM
+        c.drawRect(0f, 0f, w, headerH, fill)
+        fill.color = COLOR_FOREST
+        c.drawRect(0f, headerH - 2f, w, headerH + 0.5f, fill)
+
+        if (qrBmp != null) {
+            val qrRect = RectF(w - 22f, 4.5f, w - 4.5f, 22f)
+            fill.color = Color.WHITE
+            c.drawRoundRect(qrRect, 2.5f, 2.5f, fill)
+            drawBitmapFit(c, qrBmp, RectF(qrRect.left + 1.2f, qrRect.top + 1.2f, qrRect.right - 1.2f, qrRect.bottom - 1.2f))
+        }
+
+        val logoCy = 13.5f
+        val logoR = 8.8f
+        if (logoBmp != null) {
+            fill.color = Color.WHITE
+            c.drawCircle(76.5f, logoCy, logoR + 1.1f, fill)
+            drawBitmapCircleCrop(c, logoBmp, 76.5f, logoCy, logoR)
+        } else {
+            fill.color = COLOR_FOREST
+            c.drawCircle(76.5f, logoCy, logoR, fill)
+            c.drawText("iMS", 76.5f, logoCy + 2.5f, paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.CENTER })
+        }
+
+        val centerSchool = paint(COLOR_FOREST, 6.9f, bold = true).apply { textAlign = Paint.Align.CENTER }
+        val centerAddr = paint(COLOR_MUTED, 4.6f).apply { textAlign = Paint.Align.CENTER }
+        val centerContact = paint(COLOR_FOREST, 4.4f, bold = true).apply { textAlign = Paint.Align.CENTER }
+
+        var hy = drawWrappedText(c, (school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(), 76.5f, 30.5f, 136f, 7.4f, centerSchool)
+        if (school.address.isNotBlank()) hy = drawWrappedText(c, school.address.take(72), 76.5f, min(hy + 0.5f, 44f), 140f, 5.4f, centerAddr)
+        val phones = listOf(school.phone, school.alternatePhone).filter { it.isNotBlank() }.distinct().joinToString(" / ")
+        val contactLine = listOfNotNull(phones.takeIf { it.isNotBlank() }?.let { "Tel: $it" }, school.email.takeIf { it.isNotBlank() }?.let { "Email: $it" }).joinToString(" | ")
+        if (contactLine.isNotBlank()) drawWrappedText(c, contactLine.take(74), 76.5f, min(hy + 0.5f, 55.5f), 142f, 5.2f, centerContact)
+
+        // Staff badge pill
+        fill.color = COLOR_PINK
+        c.drawRoundRect(RectF(42f, 74f, 111f, 84f), 5f, 5f, fill)
+        c.drawText("STAFF IDENTITY", 76.5f, 81f, paint(Color.WHITE, 5.5f, bold = true).apply { textAlign = Paint.Align.CENTER })
+
+        // Circular initials emblem
+        fill.color = COLOR_CREAM
+        c.drawCircle(76.5f, 108f, 18.5f, fill)
+        stroke.color = COLOR_PINK
+        stroke.strokeWidth = 1.8f
+        c.drawCircle(76.5f, 108f, 19.5f, stroke)
+        val initials = staff.name.trim().split(" ").take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
+        c.drawText(initials.ifBlank { "ST" }, 76.5f, 113.5f, paint(COLOR_FOREST, 14f, bold = true).apply { textAlign = Paint.Align.CENTER })
+
+        val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFDF8.toInt(); textSize = 9.5f
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER
+        }
+        c.drawText(staff.name.take(24), 76.5f, 140f, namePaint)
+
+        fill.color = 0xFF1F5943.toInt()
+        c.drawRoundRect(RectF(32f, 144f, 121f, 156f), 6f, 6f, fill)
+        c.drawText(staff.role.uppercase().take(20), 76.5f, 152.2f, paint(COLOR_CREAM, 6.2f, bold = true).apply { textAlign = Paint.Align.CENTER })
+
+        fill.color = 0xFF16382B.toInt()
+        c.drawRoundRect(RectF(12f, 162f, 141f, 200f), 8f, 8f, fill)
+        val lblP = paint(0xA6F6EFE2.toInt(), 5.8f)
+        val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        c.drawText("Staff ID:", 19f, 174f, lblP); c.drawText("STF-${staff.id.take(6)}", 134f, 174f, valP)
+        c.drawText("Mobile:", 19f, 185.5f, lblP); c.drawText(staff.phone.ifBlank { "N/A" }, 134f, 185.5f, valP)
+        c.drawText("Status:", 19f, 197f, lblP); c.drawText(if (staff.isActive) "ACTIVE" else "PAUSED", 134f, 197f, paint(0xFF6EE7B7.toInt(), 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT })
+
+        val bcBox = RectF(15f, 208f, 138f, 232f)
+        fill.color = 0xFFFFFDF8.toInt()
+        c.drawRoundRect(bcBox, 4f, 4f, fill)
+        if (code128Bmp != null) {
+            drawBitmapFit(c, code128Bmp, RectF(bcBox.left + 8f, bcBox.top + 3f, bcBox.right - 8f, bcBox.bottom - 3f))
+        } else {
+            drawSimpleBarcode(c, staff.phone.ifBlank { staff.id.take(8) }, 24f, 211f, 105f, 17f)
+        }
+        fill.color = COLOR_PINK
+        c.drawRect(0f, h - 4f, w, h, fill)
+    }
+
+    // ==================== 6D. BONAFIDE & CHARACTER CERTIFICATE PDF (A4 Portrait + Watermark) ====================
+    suspend fun generateAndPrintCertificate(
+        context: Context,
+        school: SchoolSettings,
+        student: StudentRecord,
+        certType: String, // "BONAFIDE" or "CHARACTER"
+        purpose: String = "Official / Scholarship / Bank Verification"
+    ): String {
+        val logoBmp = fetchBitmap(school.logoUrl, 360)
+        val doc = PdfDocument()
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+        val c = page.canvas
+
+        drawLogoWatermark(c, logoBmp, 297.5f, 440f, 270f, alpha = 18)
+
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; color = COLOR_FOREST; strokeWidth = 3f
+        }
+        c.drawRect(24f, 24f, 571f, 818f, strokePaint)
+        strokePaint.strokeWidth = 1f
+        c.drawRect(31f, 31f, 564f, 811f, strokePaint)
+
+        val centerBold = paint(COLOR_FOREST, 19f, bold = true).apply { textAlign = Paint.Align.CENTER }
+        val centerMuted = paint(COLOR_MUTED, 10f).apply { textAlign = Paint.Align.CENTER }
+        val bodyPaint = paint(COLOR_SLATE, 12.5f)
+        val boldPaint = paint(COLOR_SLATE, 12f, bold = true)
+
+        var headerY = 74f
+        if (logoBmp != null) {
+            drawBitmapFit(c, logoBmp, RectF(268f, 44f, 327f, 103f))
+            headerY = 124f
+        }
+
+        c.drawText((school.schoolName.ifBlank { "i MS SCHOOL PORTAL" }).uppercase(), 297.5f, headerY, centerBold)
+        c.drawText(school.address, 297.5f, headerY + 18f, centerMuted)
+        val contact = listOfNotNull(
+            school.phone.takeIf { it.isNotBlank() }?.let { "Tel: $it" },
+            school.email.takeIf { it.isNotBlank() }?.let { "Email: $it" }
+        ).joinToString("  |  ")
+        if (contact.isNotBlank()) c.drawText(contact, 297.5f, headerY + 34f, centerMuted)
+
+        val isBonafide = certType.equals("BONAFIDE", ignoreCase = true)
+        val badgeTitle = if (isBonafide) "BONAFIDE STUDENT CERTIFICATE" else "CHARACTER & CONDUCT CERTIFICATE"
+        val badgeTop = headerY + 48f
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_FOREST }
+        c.drawRoundRect(RectF(130f, badgeTop, 465f, badgeTop + 28f), 14f, 14f, fillPaint)
+        c.drawText(badgeTitle, 297.5f, badgeTop + 18f, paint(COLOR_CREAM, 11f, bold = true).apply { textAlign = Paint.Align.CENTER })
+
+        val metaY = badgeTop + 60f
+        val prefix = if (isBonafide) "BF" else "CH"
+        c.drawText("Ref No: $prefix-${student.uniqueId.ifBlank { "0000" }}", 52f, metaY, boldPaint)
+        c.drawText("Date: ${Formatters.todayDisplay()}", 415f, metaY, boldPaint)
+
+        c.drawText("TO WHOMSOEVER IT MAY CONCERN", 297.5f, metaY + 44f, paint(COLOR_FOREST, 12.5f, bold = true).apply { textAlign = Paint.Align.CENTER })
+
+        val bodyText = if (isBonafide) {
+            "This is to certify that ${student.name}, son/daughter of ${student.fatherName.ifBlank { "N/A" }} and ${student.motherName.ifBlank { "N/A" }}, " +
+                "bearing Student Unique ID ${student.uniqueId.ifBlank { "N/A" }}, is a bonafide student of this institution currently enrolled in ${student.studentClass} " +
+                "(Roll No. #${student.rollNo}). According to our school admission register, his/her Date of Birth is ${student.dob.ifBlank { "N/A" }} " +
+                "and residential address is ${student.address.ifBlank { "on school record" }}."
+        } else {
+            "This is to certify that ${student.name}, son/daughter of ${student.fatherName.ifBlank { "N/A" }} and ${student.motherName.ifBlank { "N/A" }}, " +
+                "bearing Student Unique ID ${student.uniqueId.ifBlank { "N/A" }}, of ${student.studentClass} (Roll No. #${student.rollNo}), " +
+                "has been a disciplined and sincere student of our institution. To the best of my knowledge, he/she bears a GOOD moral character " +
+                "and has not been involved in any disciplinary misconduct during his/her period of study here."
+        }
+
+        var y = drawWrappedText(c, bodyText, 52f, metaY + 84f, 490f, 24f, bodyPaint)
+        y += 22f
+
+        if (isBonafide && purpose.isNotBlank()) {
+            fillPaint.color = COLOR_CREAM_SOFT
+            c.drawRoundRect(RectF(52f, y, 543f, y + 44f), 10f, 10f, fillPaint)
+            strokePaint.color = COLOR_LINE
+            c.drawRoundRect(RectF(52f, y, 543f, y + 44f), 10f, 10f, strokePaint)
+            c.drawText("Purpose of Issue: ${purpose.take(65)}", 68f, y + 26f, boldPaint)
+            y += 72f
+        } else {
+            y += 24f
+        }
+
+        c.drawText("We wish him/her every success in all future academic and personal endeavours.", 52f, y, bodyPaint)
+
+        val sigY = 720f
+        strokePaint.color = COLOR_SLATE
+        c.drawLine(64f, sigY, 200f, sigY, strokePaint)
+        c.drawText("School Seal / Office", 82f, sigY + 18f, boldPaint)
+        c.drawLine(385f, sigY, 530f, sigY, strokePaint)
+        c.drawText("Principal / Headmaster", 395f, sigY + 18f, boldPaint)
+        if (school.principalName.isNotBlank()) c.drawText(school.principalName, 405f, sigY + 34f, paint(COLOR_MUTED, 10f))
+
+        doc.finishPage(page)
+        val fileName = "${certType}_${student.name.replace(Regex("[^a-zA-Z0-9]"), "_")}.pdf"
+        return finalizeAndPrint(context, doc, fileName, PrintAttributes.MediaSize.ISO_A4)
+    }
+
+    // ==================== 6E. MASTER BROADSHEET / TABULATION REGISTER PDF (A4 Landscape) ====================
+    suspend fun generateAndPrintBroadsheetPdf(
+        context: Context,
+        school: SchoolSettings,
+        className: String,
+        examName: String,
+        subjects: List<SubjectConfig>,
+        students: List<StudentRecord>,
+        marksByStudent: Map<String, Map<String, Int>>
+    ): String {
+        val logoBmp = fetchBitmap(school.logoUrl, 360)
+        val rankMap = Formatters.computeClassRanks(students, subjects, marksByStudent)
+        val doc = PdfDocument()
+        val displaySubs = subjects.take(7)
+        val rowsPerPage = 18
+
+        students.chunked(rowsPerPage).forEachIndexed { pageIdx, batch ->
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(842, 595, pageIdx + 1).create())
+            val c = page.canvas
+            drawLogoWatermark(c, logoBmp, 421f, 320f, 250f, alpha = 15)
+
+            val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = COLOR_FOREST; strokeWidth = 2f }
+            val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+            c.drawRoundRect(RectF(18f, 18f, 824f, 577f), 8f, 8f, stroke)
+
+            if (logoBmp != null) drawBitmapFit(c, logoBmp, RectF(32f, 28f, 76f, 72f))
+            c.drawText((school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(), 421f, 46f, paint(COLOR_FOREST, 16f, bold = true).apply { textAlign = Paint.Align.CENTER })
+            c.drawText("CLASS TABULATION / BROADSHEET — $className · ${examName.uppercase()}", 421f, 64f, paint(COLOR_PINK, 10.5f, bold = true).apply { textAlign = Paint.Align.CENTER })
+
+            var y = 84f
+            val subStartX = 210f
+            val summaryStartX = 620f
+            val subColW = if (displaySubs.isNotEmpty()) (summaryStartX - subStartX) / displaySubs.size else 60f
+
+            fill.color = COLOR_CREAM
+            c.drawRect(28f, y, 814f, y + 24f, fill)
+            stroke.color = COLOR_SLATE; stroke.strokeWidth = 0.8f
+            c.drawRect(28f, y, 814f, y + 24f, stroke)
+
+            val hdrP = paint(COLOR_FOREST, 8.5f, bold = true)
+            c.drawText("Roll", 34f, y + 15f, hdrP)
+            c.drawText("Student Name", 66f, y + 15f, hdrP)
+            displaySubs.forEachIndexed { idx, sub ->
+                c.drawText(sub.name.take(9), subStartX + idx * subColW + 4f, y + 15f, hdrP)
+            }
+            c.drawText("Total", 626f, y + 15f, hdrP)
+            c.drawText("%", 682f, y + 15f, hdrP)
+            c.drawText("Grd", 722f, y + 15f, hdrP)
+            c.drawText("Rank", 760f, y + 15f, hdrP)
+            y += 24f
+
+            val rowP = paint(COLOR_SLATE, 8.5f)
+            val boldP = paint(COLOR_SLATE, 8.5f, bold = true)
+            batch.forEach { st ->
+                val res = rankMap[st.id]
+                val m = marksByStudent[st.id].orEmpty()
+                c.drawRect(28f, y, 814f, y + 22f, stroke)
+                c.drawText("#${st.rollNo}", 34f, y + 14.5f, boldP)
+                c.drawText(st.name.take(22), 66f, y + 14.5f, boldP)
+                displaySubs.forEachIndexed { idx, sub ->
+                    val tot = (m["${sub.name}_oral"] ?: 0) + (m["${sub.name}_theory"] ?: 0)
+                    c.drawText(tot.toString(), subStartX + idx * subColW + 10f, y + 14.5f, rowP)
+                }
+                c.drawText("${res?.grandTotal ?: 0}/${res?.maxTotal ?: 0}", 626f, y + 14.5f, boldP)
+                c.drawText(String.format(java.util.Locale.US, "%.1f%%", res?.percentage ?: 0.0), 680f, y + 14.5f, rowP)
+                c.drawText(res?.grade ?: "-", 726f, y + 14.5f, boldP)
+                val rStr = res?.rank?.let { Formatters.ordinal(it) } ?: "FAIL"
+                c.drawText(rStr, 760f, y + 14.5f, paint(if (res?.passed == true) COLOR_GREEN else COLOR_ROSE, 8.5f, bold = true))
+                y += 22f
+            }
+
+            c.drawText("Class Teacher Signature", 60f, 558f, boldP)
+            c.drawText("Principal Signature", 690f, 558f, boldP)
+            doc.finishPage(page)
+        }
+
+        val fileName = "Broadsheet_${className.replace(Regex("[^a-zA-Z0-9]"), "_")}.pdf"
+        return finalizeAndPrint(context, doc, fileName, PrintAttributes.MediaSize.ISO_A4.asLandscape())
+    }
+
+    // ==================== 6F. SCHOOL CASHBOOK P&L PDF (A4 Portrait) ====================
+    suspend fun generateAndPrintCashbookPdf(
+        context: Context,
+        school: SchoolSettings,
+        totalFeeIncome: Long,
+        expenses: List<ExpenseRecord>
+    ): String {
+        val logoBmp = fetchBitmap(school.logoUrl, 320)
+        val totalExp = expenses.sumOf { it.amount }.roundToLong()
+        val netBal = totalFeeIncome - totalExp
+        val doc = PdfDocument()
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+        val c = page.canvas
+        drawLogoWatermark(c, logoBmp, 297.5f, 430f, 240f, alpha = 15)
+
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = COLOR_FOREST; strokeWidth = 1.5f }
+        c.drawRoundRect(RectF(24f, 24f, 571f, 818f), 10f, 10f, stroke)
+
+        val txX = if (logoBmp != null) { drawBitmapFit(c, logoBmp, RectF(38f, 38f, 84f, 84f)); 94f } else 40f
+        c.drawText((school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(), txX, 58f, paint(COLOR_FOREST, 16f, bold = true))
+        c.drawText("FINANCIAL CASHBOOK & INCOME vs EXPENSE REPORT · ${Formatters.todayDisplay()}", txX, 76f, paint(COLOR_MUTED, 9f, bold = true))
+
+        // 3 KPI Boxes
+        val boxY = 104f
+        val kpis = listOf(
+            Triple("FEE INCOME", Formatters.formatInr(totalFeeIncome), COLOR_GREEN),
+            Triple("TOTAL EXPENSES", Formatters.formatInr(totalExp), COLOR_ROSE),
+            Triple("NET BALANCE", Formatters.formatInr(netBal), COLOR_FOREST)
+        )
+        kpis.forEachIndexed { idx, (lbl, valStr, col) ->
+            val bx = 40f + idx * 176f
+            fill.color = COLOR_CREAM_SOFT
+            c.drawRoundRect(RectF(bx, boxY, bx + 164f, boxY + 56f), 8f, 8f, fill)
+            stroke.color = COLOR_LINE
+            c.drawRoundRect(RectF(bx, boxY, bx + 164f, boxY + 56f), 8f, 8f, stroke)
+            c.drawText(lbl, bx + 12f, boxY + 20f, paint(COLOR_MUTED, 8.5f, bold = true))
+            c.drawText(valStr, bx + 12f, boxY + 42f, paint(col, 14f, bold = true))
+        }
+
+        var y = 182f
+        fill.color = COLOR_CREAM
+        c.drawRect(40f, y, 555f, y + 26f, fill)
+        c.drawRect(40f, y, 555f, y + 26f, stroke)
+        val bP = paint(COLOR_SLATE, 9.5f, bold = true)
+        val rP = paint(COLOR_SLATE, 9.5f)
+        c.drawText("Date", 48f, y + 17f, bP)
+        c.drawText("Expense Title", 125f, y + 17f, bP)
+        c.drawText("Category", 355f, y + 17f, bP)
+        c.drawText("Amount", 465f, y + 17f, bP)
+        y += 26f
+
+        expenses.take(22).forEach { exp ->
+            c.drawRect(40f, y, 555f, y + 24f, stroke)
+            c.drawText(exp.expenseDate.take(10), 48f, y + 16f, rP)
+            c.drawText(exp.title.take(36), 125f, y + 16f, bP)
+            c.drawText(exp.category.take(16), 355f, y + 16f, rP)
+            c.drawText(Formatters.formatInr(exp.amount.roundToLong()), 465f, y + 16f, paint(COLOR_ROSE, 9.5f, bold = true))
+            y += 24f
+        }
+
+        c.drawText("Authorized Accountant / Principal Signature", 345f, 786f, bP)
+        doc.finishPage(page)
+        return finalizeAndPrint(context, doc, "Cashbook_Report_${Formatters.todayIso()}.pdf", PrintAttributes.MediaSize.ISO_A4)
+    }
+
+    // ==================== 6G. STAFF SALARY PAYSLIP PDF (A4 Portrait) ====================
+    suspend fun generateAndPrintPayslipPdf(
+        context: Context,
+        school: SchoolSettings,
+        payroll: PayrollRecord
+    ): String {
+        val logoBmp = fetchBitmap(school.logoUrl, 320)
+        val doc = PdfDocument()
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+        val c = page.canvas
+        drawLogoWatermark(c, logoBmp, 297.5f, 410f, 230f, alpha = 15)
+
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = COLOR_FOREST; strokeWidth = 1.5f }
+        c.drawRoundRect(RectF(24f, 24f, 571f, 620f), 12f, 12f, stroke)
+
+        val txX = if (logoBmp != null) { drawBitmapFit(c, logoBmp, RectF(40f, 40f, 88f, 88f)); 98f } else 42f
+        c.drawText((school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(), txX, 60f, paint(COLOR_FOREST, 16f, bold = true))
+        c.drawText(school.address, txX, 76f, paint(COLOR_MUTED, 9.5f))
+
+        fill.color = COLOR_FOREST
+        c.drawRoundRect(RectF(425f, 42f, 553f, 66f), 12f, 12f, fill)
+        c.drawText("SALARY PAYSLIP", 442f, 58f, paint(COLOR_CREAM, 10f, bold = true))
+        c.drawText("Month: ${payroll.salaryMonth}", 435f, 82f, paint(COLOR_SLATE, 10f, bold = true))
+
+        fill.color = COLOR_PINK
+        c.drawRect(40f, 100f, 555f, 103f, fill)
+
+        val bP = paint(COLOR_SLATE, 11f, bold = true)
+        val rP = paint(COLOR_SLATE, 11f)
+        fill.color = COLOR_CREAM_SOFT
+        c.drawRoundRect(RectF(40f, 116f, 555f, 188f), 10f, 10f, fill)
+        c.drawText("Employee Name: ${payroll.staffName}", 54f, 140f, bP)
+        c.drawText("Designation: ${payroll.staffRole}", 330f, 140f, bP)
+        c.drawText("Present Days: ${payroll.presentDays}  |  Absent: ${payroll.absentDays}", 54f, 168f, rP)
+        c.drawText("Paid Date: ${payroll.paidDate}", 330f, 168f, rP)
+
+        var y = 212f
+        val rows = listOf(
+            "Basic Monthly Salary" to Formatters.formatInr(payroll.baseSalary.roundToLong()),
+            "Bonus / Allowances (+)" to Formatters.formatInr(payroll.bonus.roundToLong()),
+            "Leave / Other Deductions (-)" to Formatters.formatInr(payroll.deduction.roundToLong())
+        )
+        stroke.color = COLOR_LINE
+        rows.forEach { (k, v) ->
+            c.drawRect(40f, y, 555f, y + 32f, stroke)
+            c.drawText(k, 54f, y + 20f, rP)
+            c.drawText(v, 540f, y + 20f, bP.apply { textAlign = Paint.Align.RIGHT })
+            bP.textAlign = Paint.Align.LEFT
+            y += 32f
+        }
+
+        fill.color = COLOR_FOREST
+        c.drawRect(40f, y, 555f, y + 38f, fill)
+        c.drawText("NET SALARY PAID", 54f, y + 24f, paint(COLOR_CREAM, 12f, bold = true))
+        c.drawText(Formatters.formatInr(payroll.netSalary.roundToLong()), 540f, y + 24f, paint(Color.WHITE, 14f, bold = true).apply { textAlign = Paint.Align.RIGHT })
+
+        stroke.color = COLOR_SLATE
+        c.drawLine(56f, 550f, 195f, 550f, stroke)
+        c.drawText("Employee Signature", 70f, 568f, bP)
+        c.drawLine(395f, 550f, 540f, 550f, stroke)
+        c.drawText("Principal / Accounts", 408f, 568f, bP)
+
+        doc.finishPage(page)
+        val fileName = "Payslip_${payroll.staffName.replace(Regex("[^a-zA-Z0-9]"), "_")}_${payroll.salaryMonth}.pdf"
+        return finalizeAndPrint(context, doc, fileName, PrintAttributes.MediaSize.ISO_A4)
+    }
+
+    // ==================== 6H. WEEKLY CLASS TIMETABLE PDF (A4 Landscape) ====================
+    suspend fun generateAndPrintTimetablePdf(
+        context: Context,
+        school: SchoolSettings,
+        className: String,
+        slots: List<TimetableSlot>
+    ): String {
+        val logoBmp = fetchBitmap(school.logoUrl, 320)
+        val doc = PdfDocument()
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(842, 595, 1).create())
+        val c = page.canvas
+        drawLogoWatermark(c, logoBmp, 421f, 320f, 240f, alpha = 15)
+
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = COLOR_FOREST; strokeWidth = 2f }
+        c.drawRoundRect(RectF(20f, 20f, 822f, 575f), 10f, 10f, stroke)
+
+        if (logoBmp != null) drawBitmapFit(c, logoBmp, RectF(36f, 32f, 80f, 76f))
+        c.drawText((school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(), 421f, 50f, paint(COLOR_FOREST, 16f, bold = true).apply { textAlign = Paint.Align.CENTER })
+        c.drawText("WEEKLY CLASS TIMETABLE — $className", 421f, 68f, paint(COLOR_PINK, 11f, bold = true).apply { textAlign = Paint.Align.CENTER })
+
+        val periods = (slots.map { it.periodNo }.distinct().sorted().ifEmpty { (1..6).toList() }).take(8)
+        val leftX = 32f
+        val dayColW = 92f
+        val perColW = (810f - leftX - dayColW) / periods.size.coerceAtLeast(1)
+
+        var y = 92f
+        fill.color = COLOR_CREAM
+        c.drawRect(leftX, y, 810f, y + 30f, fill)
+        stroke.color = COLOR_SLATE; stroke.strokeWidth = 0.8f
+        c.drawRect(leftX, y, 810f, y + 30f, stroke)
+
+        val hdrP = paint(COLOR_FOREST, 9.5f, bold = true)
+        c.drawText("DAY", leftX + 12f, y + 19f, hdrP)
+        periods.forEachIndexed { idx, pNo ->
+            val px = leftX + dayColW + idx * perColW
+            c.drawLine(px, y, px, y + 30f, stroke)
+            c.drawText("Period $pNo", px + 8f, y + 19f, hdrP)
+        }
+        y += 30f
+
+        val rowH = 68f
+        Formatters.WEEK_DAYS.forEach { day ->
+            c.drawRect(leftX, y, 810f, y + rowH, stroke)
+            fill.color = COLOR_CREAM_SOFT
+            c.drawRect(leftX, y, leftX + dayColW, y + rowH, fill)
+            c.drawRect(leftX, y, leftX + dayColW, y + rowH, stroke)
+            c.drawText(day.uppercase(), leftX + 10f, y + 38f, paint(COLOR_FOREST, 9.5f, bold = true))
+
+            periods.forEachIndexed { idx, pNo ->
+                val px = leftX + dayColW + idx * perColW
+                c.drawLine(px, y, px, y + rowH, stroke)
+                val slot = slots.firstOrNull { it.dayOfWeek.equals(day, ignoreCase = true) && it.periodNo == pNo }
+                if (slot != null) {
+                    c.drawText(slot.subject.take(14), px + 6f, y + 22f, paint(COLOR_SLATE, 9f, bold = true))
+                    if (slot.timeSlot.isNotBlank()) c.drawText(slot.timeSlot.take(15), px + 6f, y + 37f, paint(COLOR_PINK, 7.8f, bold = true))
+                    if (slot.teacherName.isNotBlank()) c.drawText(slot.teacherName.take(15), px + 6f, y + 52f, paint(COLOR_MUTED, 7.8f))
+                }
+            }
+            y += rowH
+        }
+
+        doc.finishPage(page)
+        val fileName = "Timetable_${className.replace(Regex("[^a-zA-Z0-9]"), "_")}.pdf"
+        return finalizeAndPrint(context, doc, fileName, PrintAttributes.MediaSize.ISO_A4.asLandscape())
     }
 
     // ==================== 7. NATIVE CSV EXPORT TO DOWNLOADS ====================

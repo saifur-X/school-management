@@ -86,7 +86,7 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Native Android App (v2.3.1 — Camera Barcode Attendance & Upgraded ID Card)"
+          name: "i MS Native Android App (v2.4.0 — Full ERP Suite: Rapid-Fire Scan, Bulk IDs, Certificates, UPI, Cashbook, Payroll, Rank, Homework & Timetable)"
           body: |
             100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal**.
             - Zero WebView & Zero Chrome — pure native UI directly connected to Supabase

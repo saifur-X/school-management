@@ -35,7 +35,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.AssignmentInd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
@@ -107,6 +109,7 @@ import com.saifurx.ims.ui.components.SlidingThemeToggle
 import com.saifurx.ims.ui.components.StaggeredEntrance
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
+import com.saifurx.ims.viewmodel.AppViewModel
 import kotlinx.coroutines.launch
 
 private enum class AppSection(val title: String) {
@@ -117,6 +120,8 @@ private enum class AppSection(val title: String) {
     MARK_ENTRY("Mark Entry"),
     ADMIT_CARDS("Exam Admit Cards"),
     ID_CARDS("PVC ID Cards"),
+    ACCOUNTS_PAYROLL("Accounts & Payroll"),
+    HOMEWORK_TIMETABLE("Classroom Tools"),
     STAFF("Staff & Teachers"),
     CLASS_CONFIG("Class & Fee Config"),
     PROFILE("School Profile")
@@ -132,6 +137,7 @@ private data class BottomTabDef(
 @Composable
 fun AdminDashboardScreen(
     state: AppUiState,
+    vm: AppViewModel,
     onSetTheme: (ThemePreference) -> Unit,
     onRefresh: () -> Unit,
     onPublishNotice: (String, String, String, () -> Unit) -> Unit,
@@ -332,6 +338,8 @@ fun AdminDashboardScreen(
                     onSaveFeeOverride = onSaveFeeOverride,
                     onCollectPayment = onCollectPayment,
                     onUpdateTx = onUpdateTx,
+                    onApproveUpi = vm::approveUpiPayment,
+                    onRejectUpi = vm::rejectUpiPayment,
                     onToast = onToast
                 )
 
@@ -351,6 +359,16 @@ fun AdminDashboardScreen(
                 AppSection.ID_CARDS -> IdCardScreen(
                     state = state,
                     onToast = onToast
+                )
+
+                AppSection.ACCOUNTS_PAYROLL -> AccountsPayrollScreen(
+                    state = state,
+                    vm = vm
+                )
+
+                AppSection.HOMEWORK_TIMETABLE -> HomeworkTimetableScreen(
+                    state = state,
+                    vm = vm
                 )
 
                 AppSection.STAFF -> StaffScreen(
@@ -807,7 +825,9 @@ private fun MoreNavigationDrawerSheet(
         val menuItems = buildList {
             if (state.can("mark_entry")) add(Triple(AppSection.MARK_ENTRY, "Mark Entry & Transcripts PDF", Icons.Rounded.Grade))
             if (state.can("mark_entry") || state.can("idcard")) add(Triple(AppSection.ADMIT_CARDS, "Exam Admit Cards (Single & Bulk PDF)", Icons.Rounded.AssignmentInd))
-            if (state.can("idcard")) add(Triple(AppSection.ID_CARDS, "PVC ID Cards (ISO CR80)", Icons.Rounded.Badge))
+            if (state.can("idcard")) add(Triple(AppSection.ID_CARDS, "PVC ID Cards (Students, Staff & Bulk A4)", Icons.Rounded.Badge))
+            if (state.can("attendance") || state.can("mark_entry")) add(Triple(AppSection.HOMEWORK_TIMETABLE, "Homework, Notes & Timetable", Icons.Rounded.Book))
+            if (state.can("erp")) add(Triple(AppSection.ACCOUNTS_PAYROLL, "Accounts Cashbook & Staff Payroll", Icons.Rounded.AccountBalance))
             if (state.can("staff")) add(Triple(AppSection.STAFF, "Staff, Teachers & Access Control", Icons.Rounded.Work))
             if (state.can("class_mgmt")) add(Triple(AppSection.CLASS_CONFIG, "Class, Subjects & Fee Config", Icons.Rounded.Settings))
             if (state.can("profile")) add(Triple(AppSection.PROFILE, "School Profile & System Reset", Icons.Rounded.Business))

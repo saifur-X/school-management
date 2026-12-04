@@ -28,6 +28,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.QrCode2
+import com.saifurx.ims.data.UpiPaymentRequest
+import java.net.URLEncoder
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Save
@@ -83,13 +89,15 @@ fun ErpBillingScreen(
     onSaveFeeOverride: (String, Double, Double) -> Unit,
     onCollectPayment: (StudentRecord, List<String>, Double, Double, Double, Double, (ReceiptDocument) -> Unit) -> Unit,
     onUpdateTx: (ErpTransaction, () -> Unit) -> Unit,
+    onApproveUpi: (UpiPaymentRequest) -> Unit,
+    onRejectUpi: (UpiPaymentRequest) -> Unit,
     onToast: (String, Boolean) -> Unit
 ) {
     val palette = LocalImsPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var showDefaulters by remember { mutableStateOf(false) }
+    var erpViewMode by remember { mutableStateOf("billing") } // "billing" | "defaulters" | "upi"
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
     var selectedStudentId by remember { mutableStateOf<String?>(null) }
     var selectedFeeHeads by remember { mutableStateOf(listOf("Tuition Fee")) }
@@ -165,30 +173,38 @@ fun ErpBillingScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header
+        // Header + 3-Tab Switcher (Billing | Defaulters | UPI Verification)
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text("ERP Billing & ", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
                     Text("Fees", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
                 }
-                OutlinedButton(
-                    onClick = { showDefaulters = !showDefaulters },
-                    shape = CircleShape,
-                    border = BorderStroke(1.2.dp, if (showDefaulters) palette.hotPink else palette.textPrimary),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.height(34.dp)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        if (showDefaulters) "Back to Billing" else "Defaulters (${state.pendingDuesList.size})",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (showDefaulters) palette.hotPink else palette.textPrimary
-                    )
+                    listOf(
+                        "billing" to "Collect Fees",
+                        "defaulters" to "Defaulters (${state.pendingDuesList.size})",
+                        "upi" to "UPI Queue (${state.pendingUpiCount})"
+                    ).forEach { (id, lbl) ->
+                        val sel = erpViewMode == id
+                        Surface(
+                            shape = CircleShape,
+                            color = if (sel) (if (id == "upi") palette.hotPink else palette.forestBg) else palette.card,
+                            border = BorderStroke(1.dp, if (sel) Color.Transparent else palette.border),
+                            modifier = Modifier.clip(CircleShape).clickable { erpViewMode = id }
+                        ) {
+                            Text(
+                                lbl,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (sel) Color.White else palette.textSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -233,7 +249,103 @@ fun ErpBillingScreen(
             }
         }
 
-        if (showDefaulters) {
+        if (erpViewMode == "upi") {
+            if (state.upiPayments.isEmpty()) {
+                item {
+                    FloatingEmptyState(
+                        icon = Icons.Rounded.QrCode2,
+                        title = "No UPI payment requests yet.",
+                        subtitle = "Configure your School UPI ID in School Profile so students can pay via UPI QR."
+                    )
+                }
+            } else {
+                items(state.upiPayments) { req ->
+                    val isPending = req.status.equals("Pending", ignoreCase = true)
+                    val isApproved = req.status.equals("Approved", ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.card,
+                        border = BorderStroke(1.dp, if (isPending) palette.hotPink.copy(alpha = 0.45f) else palette.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(req.studentName.ifBlank { "Student" }, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                    Text("${req.studentClass} · ${req.feeType}", fontSize = 11.sp, color = palette.textSecondary)
+                                }
+                                Text(
+                                    Formatters.formatInr(req.amount.roundToLong()),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFamily = FontFamily.Serif,
+                                    color = palette.emeraldText
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("UTR: ${req.utrNumber}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                isApproved -> palette.emeraldTintBg
+                                                isPending -> palette.amberTintBg
+                                                else -> palette.roseTintBg
+                                            }
+                                        )
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        req.status.uppercase(),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = when {
+                                            isApproved -> palette.emeraldText
+                                            isPending -> palette.amberText
+                                            else -> palette.roseText
+                                        }
+                                    )
+                                }
+                            }
+                            if (isPending) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { onApproveUpi(req) },
+                                        enabled = !state.isSubmitting,
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857)),
+                                        modifier = Modifier.weight(1f).height(36.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.CheckCircle, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Approve & Credit", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onRejectUpi(req) },
+                                        shape = CircleShape,
+                                        border = BorderStroke(1.dp, palette.roseText),
+                                        modifier = Modifier.height(36.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Close, null, tint = palette.roseText, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Reject", color = palette.roseText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (erpViewMode == "defaulters") {
             if (state.pendingDuesList.isEmpty()) {
                 item {
                     FloatingEmptyState(
@@ -267,7 +379,7 @@ fun ErpBillingScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.End) {
                                 Button(
                                     onClick = {
-                                        showDefaulters = false
+                                        erpViewMode = "billing"
                                         selectedClass = dueItem.student.studentClass
                                         selectedStudentId = dueItem.student.id
                                         selectedFeeHeads = listOf(dueItem.feeType)
@@ -280,19 +392,39 @@ fun ErpBillingScreen(
                                     Text("Collect", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                                 if (dueItem.student.phone.isNotBlank()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(palette.emeraldTintBg)
-                                            .clickable {
-                                                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${dueItem.student.phone}")))
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Call, null, tint = palette.emeraldText, modifier = Modifier.size(12.dp))
-                                        Text("Call", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.emeraldText)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(palette.emeraldTintBg)
+                                                .clickable {
+                                                    val digits = dueItem.student.phone.replace(Regex("[^0-9]"), "")
+                                                    val waNum = if (digits.length == 10) "91$digits" else digits
+                                                    val upiNote = if (state.school.upiId.isNotBlank()) " You can also pay via UPI ID: ${state.school.upiId}." else ""
+                                                    val msg = "Dear Parent, gentle reminder that ${dueItem.feeType} of ${Formatters.formatInr(dueItem.pendingAmount.roundToLong())} is pending for ${dueItem.student.name} (${dueItem.student.studentClass}, Roll #${dueItem.student.rollNo}).$upiNote - ${state.school.schoolName.ifBlank { "i MS School" }}"
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waNum?text=${URLEncoder.encode(msg, "UTF-8")}")))
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Chat, null, tint = palette.emeraldText, modifier = Modifier.size(12.dp))
+                                            Text("WA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.emeraldText)
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(palette.chipBg)
+                                                .clickable {
+                                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${dueItem.student.phone}")))
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Call, null, tint = palette.textPrimary, modifier = Modifier.size(12.dp))
+                                            Text("Call", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                        }
                                     }
                                 }
                             }

@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 onSetTheme = vm::setTheme,
                                 onRefresh = vm::refreshAll,
+                                onSubmitUpiPayment = vm::submitStudentUpiPayment,
                                 onToast = vm::showToast,
                                 onLogout = vm::logout
                             )
@@ -90,6 +91,7 @@ class MainActivity : ComponentActivity() {
                         else -> {
                             AdminDashboardScreen(
                                 state = state,
+                                vm = vm,
                                 onSetTheme = vm::setTheme,
                                 onRefresh = vm::refreshAll,
                                 onPublishNotice = vm::publishNotice,

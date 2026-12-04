@@ -112,6 +112,7 @@ fun AttendanceScreen(
     var selectedMonth by remember { mutableStateOf(Formatters.currentYearMonth()) }
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull() ?: "Class 1") }
     var scanInput by remember { mutableStateOf("") }
+    var continuousMode by remember { mutableStateOf(true) }
 
     LaunchedEffect(state.activeClasses) {
         if (state.activeClasses.isNotEmpty() && state.activeClasses.none { Formatters.isSameClass(it, selectedClass) }) {
@@ -144,25 +145,27 @@ fun AttendanceScreen(
     val leaveCount = targets.count { state.dailyAttendance[it.id] == "Leave" }
     val ratePct = if (targets.isNotEmpty()) (((presentCount + lateCount) * 100.0) / targets.size).roundToInt() else 0
 
-    fun processScannedCode(rawValue: String) {
+    fun processScannedCode(rawValue: String): Pair<Boolean, String> {
         val raw = rawValue.trim()
-        if (raw.isBlank()) return
-        // Extract ID if a QR URL contains query params like ?id=99999 or ?uid=99999
+        if (raw.isBlank()) return false to "Empty code"
         val extracted = Regex("[?&](?:id|uid|unique_id)=([A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE)
             .find(raw)?.groupValues?.getOrNull(1) ?: raw
 
-        if (mode == "staff") {
+        val outcome: Pair<Boolean, String> = if (mode == "staff") {
             val matchedStaff = targets.firstOrNull {
                 it.phone == extracted || it.id == extracted || it.uniqueId.equals(extracted, ignoreCase = true)
             }
             if (matchedStaff != null) {
                 onMarkSingle(matchedStaff.id, "STAFF", selectedDate, "Present")
-                onToast("${matchedStaff.name} — Marked Present!", false)
+                val m = "${matchedStaff.name} — Marked Present!"
+                onToast(m, false)
+                true to "✓ $m"
             } else {
-                onToast("No staff member found for: $extracted", true)
+                val m = "No staff found: $extracted"
+                onToast(m, true)
+                false to "✗ $m"
             }
         } else {
-            // 1. Check current class first (by Unique ID, Roll No, or ID)
             val inCurrent = targets.firstOrNull {
                 it.uniqueId.equals(extracted, ignoreCase = true) ||
                     it.rollNo.toString() == extracted ||
@@ -170,9 +173,10 @@ fun AttendanceScreen(
             }
             if (inCurrent != null) {
                 onMarkSingle(inCurrent.id, effectiveClassKey, selectedDate, "Present")
-                onToast("${inCurrent.name} (Roll #${inCurrent.rollNo}) — Marked Present!", false)
+                val m = "${inCurrent.name} (Roll #${inCurrent.rollNo}) — Present!"
+                onToast(m, false)
+                true to "✓ $m"
             } else {
-                // 2. Fallback: match across ALL active students by Unique ID (so any class ID card scans seamlessly!)
                 val acrossSchool = state.activeStudents.firstOrNull {
                     it.uniqueId.equals(extracted, ignoreCase = true) || it.id == extracted
                 }
@@ -181,13 +185,18 @@ fun AttendanceScreen(
                     if (!Formatters.isSameClass(selectedClass, acrossSchool.studentClass)) {
                         selectedClass = acrossSchool.studentClass
                     }
-                    onToast("${acrossSchool.name} (${acrossSchool.studentClass}, Roll #${acrossSchool.rollNo}) — Marked Present!", false)
+                    val m = "${acrossSchool.name} (${acrossSchool.studentClass}, #${acrossSchool.rollNo}) — Present!"
+                    onToast(m, false)
+                    true to "✓ $m"
                 } else {
-                    onToast("No student found for code: $extracted", true)
+                    val m = "No student found: $extracted"
+                    onToast(m, true)
+                    false to "✗ $m"
                 }
             }
         }
         scanInput = ""
+        return outcome
     }
 
     fun handleScanSubmit() {
@@ -202,20 +211,25 @@ fun AttendanceScreen(
     }
 
     fun launchCameraScanner() {
-        val opts = ScanOptions().apply {
-            setDesiredBarcodeFormats(
-                ScanOptions.CODE_128,
-                ScanOptions.QR_CODE,
-                ScanOptions.CODE_39,
-                ScanOptions.EAN_13
-            )
-            setPrompt("Scan ID Card Barcode or QR Code to mark Present")
-            setCameraId(0)
-            setBeepEnabled(true)
-            setBarcodeImageEnabled(false)
-            setOrientationLocked(true)
+        if (continuousMode) {
+            ContinuousScanActivity.onLiveScan = { code -> processScannedCode(code) }
+            context.startActivity(Intent(context, ContinuousScanActivity::class.java))
+        } else {
+            val opts = ScanOptions().apply {
+                setDesiredBarcodeFormats(
+                    ScanOptions.CODE_128,
+                    ScanOptions.QR_CODE,
+                    ScanOptions.CODE_39,
+                    ScanOptions.EAN_13
+                )
+                setPrompt("Scan ID Card Barcode or QR Code to mark Present")
+                setCameraId(0)
+                setBeepEnabled(true)
+                setBarcodeImageEnabled(false)
+                setOrientationLocked(true)
+            }
+            barcodeScannerLauncher.launch(opts)
         }
-        barcodeScannerLauncher.launch(opts)
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -464,6 +478,32 @@ fun AttendanceScreen(
                     }
 
                     if (viewMode == "daily") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (continuousMode) "Camera Mode: Rapid-Fire Continuous" else "Camera Mode: Single Card Scan",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textSecondary
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (continuousMode) palette.pinkTintBg else palette.chipBg,
+                                border = BorderStroke(1.dp, if (continuousMode) palette.hotPink else palette.border),
+                                modifier = Modifier.clip(CircleShape).clickable { continuousMode = !continuousMode }
+                            ) {
+                                Text(
+                                    text = if (continuousMode) "⚡ Rapid-Fire ON" else "Single Scan",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (continuousMode) palette.pinkTintText else palette.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                         OutlinedTextField(
                             value = scanInput,
                             onValueChange = { scanInput = it },

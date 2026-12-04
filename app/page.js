@@ -23,6 +23,13 @@ import AnimatedCounter from '../components/AnimatedCounter';
 import StaffPermissionsModal from '../components/StaffPermissionsModal';
 import SystemResetModal from '../components/SystemResetModal';
 import {
+  AccountsPayrollPanel,
+  HomeworkTimetablePanel,
+  StudentV24Panels,
+  CertificatePrintModal,
+  BulkIdPrintModal,
+} from '../components/V24Modules';
+import {
   PERMISSION_MODULES,
   DEFAULT_TEACHER_PERMISSIONS,
   getPresetForRole,
@@ -76,7 +83,7 @@ export default function Dashboard() {
 
   const [school, setSchool] = useState({
     school_name: '', address: '', phone: '', email: '', logo_url: '', cover_url: '',
-    estd_year: '', reg_no: '', principal_name: '', website: '', alternate_phone: '', board: '', medium: '',
+    estd_year: '', reg_no: '', principal_name: '', website: '', alternate_phone: '', board: '', medium: '', upi_id: '',
   });
   const [editSchool, setEditSchool] = useState(false);
 
@@ -159,6 +166,14 @@ export default function Dashboard() {
   const barcodeInputRef = useRef(null);
   const [dayType, setDayType] = useState('Class Day');
   const [isCameraScanOpen, setIsCameraScanOpen] = useState(false);
+  const [continuousWebScan, setContinuousWebScan] = useState(true);
+  const [webScanCount, setWebScanCount] = useState(0);
+  const lastWebScanRef = useRef({});
+  const [certModalStudent, setCertModalStudent] = useState(null);
+  const [bulkIdData, setBulkIdData] = useState(null);
+  const [idCardMode, setIdCardMode] = useState('students');
+  const [upiRequests, setUpiRequests] = useState([]);
+  const [showUpiQueue, setShowUpiQueue] = useState(false);
   const cameraVideoRef = useRef(null);
   const cameraStreamRef = useRef(null);
   const cameraLoopRef = useRef(null);
@@ -324,7 +339,7 @@ export default function Dashboard() {
 
   // Redirect teacher back to Overview if Admin revokes their current active tab
   useEffect(() => {
-    if (teacherSession && activeTab !== 'dashboard' && !(activeTab === 'admit_card' && (hasStaffPermission(teacherSession, 'mark_entry') || hasStaffPermission(teacherSession, 'idcard'))) && !hasStaffPermission(teacherSession, activeTab)) {
+    if (teacherSession && activeTab !== 'dashboard' && !(activeTab === 'admit_card' && (hasStaffPermission(teacherSession, 'mark_entry') || hasStaffPermission(teacherSession, 'idcard'))) && !(activeTab === 'classroom' && (hasStaffPermission(teacherSession, 'attendance') || hasStaffPermission(teacherSession, 'mark_entry'))) && !(activeTab === 'accounts' && hasStaffPermission(teacherSession, 'erp')) && !hasStaffPermission(teacherSession, activeTab)) {
       setActiveTab('dashboard');
     }
   }, [teacherSession, activeTab]);
@@ -347,6 +362,10 @@ export default function Dashboard() {
     ]);
     setStudents(stData || []);
     setAllErpTransactions(txData || []);
+    try {
+      const { data: uData } = await supabase.from('upi_payments').select('*').order('created_at', { ascending: false });
+      if (uData) setUpiRequests(uData);
+    } catch (_) {}
     setLoading(false);
   };
 
@@ -564,6 +583,8 @@ export default function Dashboard() {
       const detector = new window.BarcodeDetector({
         formats: ['code_128', 'qr_code', 'code_39', 'ean_13'],
       });
+      setWebScanCount(0);
+      lastWebScanRef.current = {};
       let detected = false;
       const scanFrame = async () => {
         if (detected || !cameraStreamRef.current) return;
@@ -571,11 +592,20 @@ export default function Dashboard() {
           try {
             const barcodes = await detector.detect(cameraVideoRef.current);
             if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
-              detected = true;
               const code = barcodes[0].rawValue;
-              stopWebCameraScanner();
-              await markAttendanceByScannedValue(code);
-              return;
+              if (continuousWebScan) {
+                const now = Date.now();
+                if (!lastWebScanRef.current[code] || now - lastWebScanRef.current[code] > 2500) {
+                  lastWebScanRef.current[code] = now;
+                  setWebScanCount((c) => c + 1);
+                  await markAttendanceByScannedValue(code);
+                }
+              } else {
+                detected = true;
+                stopWebCameraScanner();
+                await markAttendanceByScannedValue(code);
+                return;
+              }
             }
           } catch (_) {}
         }
@@ -893,7 +923,12 @@ export default function Dashboard() {
       cover_url: normalizeImageUrl(school.cover_url, 1600),
     };
     setSchool(normalizedSchool);
-    const { error } = await supabase.from('school_settings').upsert({ id: 1, ...normalizedSchool }, { onConflict: 'id' });
+    let { error } = await supabase.from('school_settings').upsert({ id: 1, ...normalizedSchool }, { onConflict: 'id' });
+    if (error && String(error.message || '').toLowerCase().includes('upi_id')) {
+      const { upi_id, ...withoutUpi } = normalizedSchool;
+      const retry = await supabase.from('school_settings').upsert({ id: 1, ...withoutUpi }, { onConflict: 'id' });
+      error = retry.error;
+    }
     if (!error) {
       try {
         localStorage.setItem('school_brand_cache', JSON.stringify(normalizedSchool));
@@ -1478,6 +1513,9 @@ export default function Dashboard() {
               </div>
             </div>
 
+            {/* v2.4: UPI QR Fee Payment, Homework & Notes, and Weekly Timetable */}
+            <StudentV24Panels school={school} student={studentSession} totalDue={totalDue} showToast={showToast} />
+
             {/* Fee Tracker & Exam Results */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="editorial-panel rounded-3xl p-6">
@@ -1618,11 +1656,14 @@ export default function Dashboard() {
     { id: 'erp', label: 'ERP Billing & Fees', icon: DollarSign, perm: 'erp' },
     { id: 'admit_card', label: 'Exam Admit Cards', icon: FileText, perm: 'admit_card' },
     { id: 'idcard', label: 'PVC ID Cards', icon: CreditCard, perm: 'idcard' },
+    { id: 'classroom', label: 'Homework & Timetable', icon: BookOpen, perm: 'classroom' },
+    { id: 'accounts', label: 'Accounts & Payroll', icon: PieChart, perm: 'erp' },
     { id: 'profile', label: 'School Profile', icon: Building, perm: 'profile' },
   ];
   const navItems = allNavItems.filter((item) => {
     if (!item.perm) return true;
     if (item.perm === 'admit_card') return can('mark_entry') || can('idcard');
+    if (item.perm === 'classroom') return can('attendance') || can('mark_entry');
     return can(item.perm);
   });
 
@@ -1672,6 +1713,9 @@ export default function Dashboard() {
         showToast={showToast}
       />
 
+      <CertificatePrintModal school={school} certModalData={certModalStudent} onClose={() => setCertModalStudent(null)} />
+      <BulkIdPrintModal school={school} portalUrl={portalUrl} bulkIdData={bulkIdData} onClose={() => setBulkIdData(null)} />
+
       {!teacherSession && permissionModalStaff && (
         <StaffPermissionsModal
           staffMember={permissionModalStaff}
@@ -1718,7 +1762,9 @@ export default function Dashboard() {
               <div className="bg-[#16382B] text-[#F6EFE2] px-5 py-3.5 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Barcode size={18} className="text-[#FF3EA5]" />
-                  <span className="font-serif font-bold text-sm">Scan ID Card Barcode</span>
+                  <span className="font-serif font-bold text-sm">
+                    {continuousWebScan ? `Rapid-Fire Scan (${webScanCount} scanned)` : 'Scan ID Card Barcode'}
+                  </span>
                 </div>
                 <button type="button" onClick={stopWebCameraScanner} className="p-1.5 rounded-full bg-[#0E241B] text-[#F6EFE2]">
                   <X size={16} />
@@ -2539,6 +2585,15 @@ export default function Dashboard() {
 
                   {attendanceView === 'daily' && (
                     <div className="flex flex-col sm:flex-row gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setContinuousWebScan(!continuousWebScan)}
+                        className={`px-3 py-2 rounded-full text-[11px] font-bold border whitespace-nowrap transition ${
+                          continuousWebScan ? 'bg-[#FFE4F2] text-[#C81B78] border-[#FF3EA5]' : 'bg-[#FAF5EA] text-[#486357] border-[#16382B]/15'
+                        }`}
+                      >
+                        {continuousWebScan ? '⚡ Rapid-Fire ON' : 'Single Scan'}
+                      </button>
                       <form onSubmit={handleBarcodeSubmit} className="relative sm:w-72 flex items-center">
                         <button
                           type="button"
@@ -2859,6 +2914,9 @@ export default function Dashboard() {
                               <td className="p-4 flex gap-2 justify-center">
                                 {studentStatusTab === 'Active' ? (
                                   <>
+                                    <button title="Bonafide / Character Certificate" onClick={() => setCertModalStudent(st)} className="bg-[#FFE4F2] hover:bg-[#FF3EA5] text-[#C81B78] hover:text-white px-2.5 py-1.5 rounded-full text-[10px] font-bold transition">
+                                      Cert
+                                    </button>
                                     <button title="Transfer / Passout" onClick={() => setStatusModalStudent(st)} className="bg-[#EFE6D5] hover:bg-[#E3D5BD] text-[#16382B] p-2 rounded-full transition">
                                       <FileOutput size={15} />
                                     </button>
@@ -3175,13 +3233,72 @@ export default function Dashboard() {
                         </h4>
                       </div>
                     </div>
-                    <button onClick={() => setShowOnlyPendingList(!showOnlyPendingList)} className="btn-outline-forest px-4 py-2 text-xs whitespace-nowrap">
-                      {showOnlyPendingList ? 'Back to Billing' : `Defaulters (${pendingTransactionsList.length})`}
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => { setShowUpiQueue(!showUpiQueue); setShowOnlyPendingList(false); }}
+                        className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
+                          showUpiQueue ? 'bg-[#FF3EA5] text-white' : 'bg-[#FFE4F2] text-[#C81B78] border border-[#FF3EA5]/40'
+                        }`}
+                      >
+                        UPI Queue ({upiRequests.filter((u) => u.status === 'Pending').length})
+                      </button>
+                      <button onClick={() => { setShowOnlyPendingList(!showOnlyPendingList); setShowUpiQueue(false); }} className="btn-outline-forest px-4 py-2 text-xs whitespace-nowrap">
+                        {showOnlyPendingList ? 'Back to Billing' : `Defaulters (${pendingTransactionsList.length})`}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                {!showOnlyPendingList ? (
+                {showUpiQueue ? (
+                  <div className="editorial-panel rounded-3xl p-6 space-y-4">
+                    <div className="flex justify-between items-center">
+                      <h4 className="text-base font-serif font-bold text-[#16382B]">UPI Payment Verification Queue</h4>
+                      <button onClick={() => setShowUpiQueue(false)} className="btn-outline-forest px-4 py-1.5 text-xs">Close</button>
+                    </div>
+                    {upiRequests.length === 0 ? (
+                      <p className="text-xs text-[#647F73]">No UPI fee submissions yet. Set your School UPI ID in School Profile.</p>
+                    ) : (
+                      <div className="space-y-3">
+                        {upiRequests.map((u) => (
+                          <div key={u.id} className="bg-[#FAF5EA] border border-[#16382B]/15 rounded-2xl p-4 flex flex-wrap justify-between items-center gap-3">
+                            <div>
+                              <p className="font-bold text-sm text-[#16382B]">{u.student_name} ({u.student_class})</p>
+                              <p className="text-xs font-mono text-[#486357]">₹{u.amount} · {u.fee_type} · UTR: <strong>{u.utr_number}</strong></p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${u.status === 'Approved' ? 'bg-emerald-100 text-emerald-800' : u.status === 'Rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>{u.status}</span>
+                              {u.status === 'Pending' && (
+                                <>
+                                  <button
+                                    onClick={async () => {
+                                      const { error } = await supabase.from('erp_transactions').insert([{
+                                        student_id: u.student_id, fee_type: u.fee_type || 'Tuition Fee', amount: Number(u.amount), discount: 0, final_amount: Number(u.amount), paid_amount: Number(u.amount), pending_amount: 0, status: 'Paid',
+                                      }]);
+                                      if (!error) {
+                                        await supabase.from('upi_payments').update({ status: 'Approved' }).eq('id', u.id);
+                                        showToast('UPI Payment Approved & Receipt Credited!');
+                                        fetchData();
+                                      } else showToast(error.message, 'error');
+                                    }}
+                                    className="bg-emerald-700 text-white px-3 py-1.5 rounded-full text-xs font-bold"
+                                  >Approve</button>
+                                  <button
+                                    onClick={async () => {
+                                      await supabase.from('upi_payments').update({ status: 'Rejected' }).eq('id', u.id);
+                                      showToast('UPI request rejected.');
+                                      fetchData();
+                                    }}
+                                    className="bg-rose-100 text-rose-700 px-3 py-1.5 rounded-full text-xs font-bold"
+                                  >Reject</button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : !showOnlyPendingList ? (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                     <div className="lg:col-span-4 space-y-5">
                       <div className="editorial-panel rounded-3xl p-5 space-y-5">
@@ -3443,9 +3560,19 @@ export default function Dashboard() {
                                     <CreditCard size={12} /> Collect
                                   </button>
                                   {tx.students?.phone ? (
-                                    <a href={`tel:${tx.students.phone}`} className="btn-forest px-3 py-1.5 text-xs inline-flex items-center gap-1">
-                                      <PhoneCall size={12} /> Call
-                                    </a>
+                                    <>
+                                      <a
+                                        href={`https://wa.me/${tx.students.phone.replace(/[^0-9]/g, '').length === 10 ? '91' + tx.students.phone.replace(/[^0-9]/g, '') : tx.students.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Dear Parent, gentle reminder that ${tx.fee_type} of ₹${tx.pending_amount} is pending for ${tx.students.name} (${tx.students.student_class}, Roll #${tx.students.roll_no}).${school.upi_id ? ` UPI ID: ${school.upi_id}.` : ''} - ${school.school_name || 'i MS School'}`)}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="bg-emerald-100 hover:bg-emerald-700 text-emerald-800 hover:text-white px-3 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1 transition"
+                                      >
+                                        <MessageCircle size={12} /> WhatsApp
+                                      </a>
+                                      <a href={`tel:${tx.students.phone}`} className="btn-forest px-3 py-1.5 text-xs inline-flex items-center gap-1">
+                                        <PhoneCall size={12} /> Call
+                                      </a>
+                                    </>
                                   ) : (
                                     <span className="text-xs text-[#647F73]">No Phone</span>
                                   )}
@@ -3792,9 +3919,31 @@ export default function Dashboard() {
             {/* ================= PVC ID CARD TAB ================= */}
             {activeTab === 'idcard' && can('idcard') && (
               <div className="space-y-6 animate-fade-in">
-                <h3 className="font-serif text-3xl font-bold text-[#16382B]">
-                  PVC ID <span className="italic text-[#FF3EA5]">Cards</span> (ISO CR80)
-                </h3>
+                <div className="flex flex-wrap justify-between items-center gap-3">
+                  <h3 className="font-serif text-3xl font-bold text-[#16382B]">
+                    PVC ID <span className="italic text-[#FF3EA5]">Cards</span> (ISO CR80)
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {idSelectedClass && (
+                      <button
+                        type="button"
+                        onClick={() => setBulkIdData({ type: 'students', items: students.filter((s) => isSameClass(s.student_class, idSelectedClass) && isStudentActive(s)) })}
+                        className="btn-forest px-4 py-2 text-xs flex items-center gap-1.5"
+                      >
+                        <Printer size={14} className="text-[#FF3EA5]" /> Bulk Print {idSelectedClass} (9/A4)
+                      </button>
+                    )}
+                    {staffList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setBulkIdData({ type: 'staff', items: staffList.filter((s) => !s.status || String(s.status).toLowerCase() === 'active') })}
+                        className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"
+                      >
+                        <Briefcase size={14} className="text-[#FF3EA5]" /> Print All Staff ID Cards (9/A4)
+                      </button>
+                    )}
+                  </div>
+                </div>
 
                 <div className="editorial-panel rounded-3xl p-6 space-y-6">
                   <div>
@@ -3925,6 +4074,26 @@ export default function Dashboard() {
               </div>
             )}
 
+            {/* ================= CLASSROOM TOOLS (HOMEWORK & TIMETABLE) ================= */}
+            {activeTab === 'classroom' && (can('attendance') || can('mark_entry')) && (
+              <HomeworkTimetablePanel
+                school={school}
+                classList={activeClasses.length > 0 ? activeClasses : classList}
+                teacherName={teacherSession?.name || 'Administrator'}
+                showToast={showToast}
+              />
+            )}
+
+            {/* ================= ACCOUNTS & STAFF PAYROLL ================= */}
+            {activeTab === 'accounts' && can('erp') && (
+              <AccountsPayrollPanel
+                school={school}
+                totalFeeIncome={totalCollectedRevenue}
+                staffList={staffList}
+                showToast={showToast}
+              />
+            )}
+
             {/* ================= SCHOOL PROFILE TAB ================= */}
             {can('profile') && activeTab === 'profile' && (
               <div className="space-y-6 animate-fade-in pb-10">
@@ -4038,6 +4207,10 @@ export default function Dashboard() {
                         <div>
                           <label className="text-xs text-[#486357] font-semibold block mb-1">Website URL</label>
                           <input type="url" value={school.website || ''} onChange={(e) => setSchool({ ...school, website: e.target.value })} className="input-editorial" />
+                        </div>
+                        <div className="md:col-span-2">
+                          <label className="text-xs text-[#486357] font-semibold block mb-1">School UPI ID (For Student Portal UPI QR Fee Collection)</label>
+                          <input type="text" placeholder="e.g. schoolname@okaxis" value={school.upi_id || ''} onChange={(e) => setSchool({ ...school, upi_id: e.target.value })} className="input-editorial font-mono" />
                         </div>
                         <div className="md:col-span-2">
                           <label className="text-xs text-[#486357] font-semibold block mb-1">Full Postal Address</label>

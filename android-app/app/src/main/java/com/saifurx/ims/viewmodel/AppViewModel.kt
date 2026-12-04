@@ -4,6 +4,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.saifurx.ims.data.AttendanceRecord
+import com.saifurx.ims.data.ExpenseRecord
+import com.saifurx.ims.data.HomeworkRecord
+import com.saifurx.ims.data.PayrollRecord
+import com.saifurx.ims.data.TimetableSlot
+import com.saifurx.ims.data.UpiPaymentRequest
 import com.saifurx.ims.data.ClassConfig
 import com.saifurx.ims.data.ClassStrengthItem
 import com.saifurx.ims.data.ErpTransaction
@@ -62,6 +67,14 @@ data class AppUiState(
     // Phase 4: Mark Entry state
     val classMarks: Map<String, Map<String, Int>> = emptyMap(),
     val marksLoading: Boolean = false,
+
+    // v2.4: Finance (UPI, Cashbook, Payroll) & Academics (Homework, Timetable)
+    val upiPayments: List<UpiPaymentRequest> = emptyList(),
+    val expenses: List<ExpenseRecord> = emptyList(),
+    val payrollList: List<PayrollRecord> = emptyList(),
+    val staffMonthlyAttendance: List<AttendanceRecord> = emptyList(),
+    val homeworkList: List<HomeworkRecord> = emptyList(),
+    val timetableList: List<TimetableSlot> = emptyList(),
 
     // Global status & feedback
     val isLoading: Boolean = false,
@@ -138,6 +151,12 @@ data class AppUiState(
 
     val totalPendingDue: Long
         get() = pendingDuesList.sumOf { it.pendingAmount }.roundToLong()
+
+    val totalExpenses: Long
+        get() = expenses.sumOf { it.amount }.roundToLong()
+
+    val pendingUpiCount: Int
+        get() = upiPayments.count { it.status.equals("Pending", ignoreCase = true) }
 
     fun findClassConfig(cls: String?): ClassConfig? {
         if (cls.isNullOrBlank()) return null
@@ -383,7 +402,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         val schoolDef = async { runCatching { repo.fetchSchoolSettings() }.getOrNull() }
                         val cfgDef = async { runCatching { repo.fetchClassConfigs() }.getOrElse { _ui.value.classConfigs } }
                         val noticeDef = async { runCatching { repo.fetchNotices() }.getOrElse { _ui.value.notices } }
-                        val bundleDef = async { runCatching { repo.fetchStudentPortalData(session.student.id) }.getOrElse { StudentPortalBundle() } }
+                        val bundleDef = async { runCatching { repo.fetchStudentPortalData(session.student.id, session.student.studentClass) }.getOrElse { StudentPortalBundle() } }
 
                         val freshSchool = schoolDef.await()
                         if (freshSchool != null) store.saveSchoolCache(freshSchool)
@@ -423,6 +442,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         val txDef = async { runCatching { repo.fetchTransactions(tok) }.getOrElse { _ui.value.transactions } }
                         val noticesDef = async { runCatching { repo.fetchNotices(tok) }.getOrElse { _ui.value.notices } }
                         val cfgDef = async { runCatching { repo.fetchClassConfigs(tok) }.getOrElse { _ui.value.classConfigs } }
+                        val upiDef = async { runCatching { repo.fetchUpiPayments(tok) }.getOrElse { _ui.value.upiPayments } }
+                        val expDef = async { runCatching { repo.fetchExpenses(tok) }.getOrElse { _ui.value.expenses } }
+                        val hwDef = async { runCatching { repo.fetchHomework(tok) }.getOrElse { _ui.value.homeworkList } }
+                        val ttDef = async { runCatching { repo.fetchTimetables(tok) }.getOrElse { _ui.value.timetableList } }
 
                         val freshSchool = schoolDef.await()
                         if (freshSchool != null) store.saveSchoolCache(freshSchool)
@@ -436,6 +459,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 transactions = txDef.await(),
                                 notices = noticesDef.await(),
                                 classConfigs = cfgDef.await(),
+                                upiPayments = upiDef.await(),
+                                expenses = expDef.await(),
+                                homeworkList = hwDef.await(),
+                                timetableList = ttDef.await(),
                                 isLoading = false
                             )
                         }
@@ -964,6 +991,257 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _ui.update { state -> state.copy(notices = state.notices.filterNot { it.id == id }) }
             }.onFailure { err ->
                 showToast(err.message ?: "Delete failed.", isError = true)
+            }
+        }
+    }
+
+    // ==================== V2.4: UPI VERIFICATION, EXPENSES, PAYROLL, HOMEWORK, TIMETABLE ====================
+
+    fun submitStudentUpiPayment(feeType: String, amount: Double, utrNumber: String, onDone: () -> Unit) {
+        val st = _ui.value.session?.student ?: return
+        if (amount <= 0.0 || utrNumber.trim().length < 6) {
+            showToast("Enter a valid amount and UTR / Transaction Reference number.", isError = true)
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val req = UpiPaymentRequest(
+                studentId = st.id,
+                studentName = st.name,
+                studentClass = st.studentClass,
+                feeType = feeType.ifBlank { "Tuition Fee" },
+                amount = amount,
+                utrNumber = utrNumber.trim()
+            )
+            val res = repo.submitUpiPayment(req)
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                showToast("UPI payment submitted! Awaiting Admin verification.")
+                onDone()
+                refreshAll()
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to submit UPI payment. Run v2.4 SQL migration.", isError = true)
+            }
+        }
+    }
+
+    fun approveUpiPayment(req: UpiPaymentRequest) {
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val tx = ErpTransaction(
+                studentId = req.studentId,
+                feeType = req.feeType.ifBlank { "Tuition Fee" },
+                amount = req.amount,
+                discount = 0.0,
+                finalAmount = req.amount,
+                paidAmount = req.amount,
+                pendingAmount = 0.0,
+                status = "Paid"
+            )
+            val ins = repo.insertTransactions(listOf(tx), token())
+            if (ins.isSuccess) {
+                repo.updateUpiPaymentStatus(req.id, "Approved", token())
+                showToast("UPI payment approved & receipt recorded for ${req.studentName}!")
+                refreshAll()
+            } else {
+                showToast(ins.exceptionOrNull()?.message ?: "Failed to approve payment.", isError = true)
+            }
+            _ui.update { it.copy(isSubmitting = false) }
+        }
+    }
+
+    fun rejectUpiPayment(req: UpiPaymentRequest) {
+        viewModelScope.launch(safeHandler) {
+            val res = repo.updateUpiPaymentStatus(req.id, "Rejected", token())
+            if (res.isSuccess) {
+                showToast("UPI payment request rejected.")
+                refreshAll()
+            } else {
+                showToast(res.exceptionOrNull()?.message ?: "Action failed.", isError = true)
+            }
+        }
+    }
+
+    fun addExpense(title: String, category: String, amount: Double, date: String, notes: String, onDone: () -> Unit) {
+        if (title.isBlank() || amount <= 0.0) {
+            showToast("Enter a valid expense title and amount.", isError = true)
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val res = repo.insertExpense(
+                ExpenseRecord(title = title, category = category, amount = amount, expenseDate = date, notes = notes),
+                token()
+            )
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                showToast("Expense recorded in Cashbook!")
+                onDone()
+                refreshAll()
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to save expense. Run v2.4 SQL migration.", isError = true)
+            }
+        }
+    }
+
+    fun deleteExpense(id: String) {
+        viewModelScope.launch(safeHandler) {
+            val res = repo.deleteExpense(id, token())
+            if (res.isSuccess) {
+                showToast("Expense removed.")
+                _ui.update { s -> s.copy(expenses = s.expenses.filterNot { it.id == id }) }
+            } else {
+                showToast(res.exceptionOrNull()?.message ?: "Delete failed.", isError = true)
+            }
+        }
+    }
+
+    fun loadPayrollMonth(yearMonth: String) {
+        if (yearMonth.isBlank()) return
+        viewModelScope.launch(safeHandler) {
+            supervisorScope {
+                val payDef = async { runCatching { repo.fetchPayrollForMonth(yearMonth, token()) }.getOrElse { emptyList() } }
+                val attDef = async { runCatching { repo.fetchMonthlyAttendance("STAFF", yearMonth, token()) }.getOrElse { emptyList() } }
+                _ui.update {
+                    it.copy(
+                        payrollList = payDef.await(),
+                        staffMonthlyAttendance = attDef.await()
+                    )
+                }
+            }
+        }
+    }
+
+    fun payStaffSalary(
+        staff: StaffRecord,
+        yearMonth: String,
+        bonus: Double,
+        deduction: Double,
+        presentDays: Int,
+        absentDays: Int,
+        onReady: (PayrollRecord) -> Unit
+    ) {
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val net = max(0.0, staff.salary + bonus - deduction)
+            val rec = PayrollRecord(
+                staffId = staff.id,
+                staffName = staff.name,
+                staffRole = staff.role,
+                salaryMonth = yearMonth,
+                baseSalary = staff.salary,
+                bonus = bonus,
+                deduction = deduction,
+                netSalary = net,
+                presentDays = presentDays,
+                absentDays = absentDays,
+                status = "Paid",
+                paidDate = Formatters.todayIso()
+            )
+            val res = repo.upsertPayroll(rec, token())
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                showToast("Salary marked Paid for ${staff.name}!")
+                loadPayrollMonth(yearMonth)
+                onReady(rec)
+            }.onFailure { err ->
+                showToast(err.message ?: "Payroll save failed. Run v2.4 SQL migration.", isError = true)
+            }
+        }
+    }
+
+    fun postHomework(
+        className: String,
+        subject: String,
+        title: String,
+        description: String,
+        attachmentUrl: String,
+        dueDate: String,
+        onDone: () -> Unit
+    ) {
+        if (className.isBlank() || title.isBlank()) {
+            showToast("Class and Homework title are required.", isError = true)
+            return
+        }
+        val poster = _ui.value.session?.teacher?.name?.ifBlank { "Administrator" } ?: "Administrator"
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val res = repo.insertHomework(
+                HomeworkRecord(
+                    className = className,
+                    subject = subject,
+                    title = title,
+                    description = description,
+                    attachmentUrl = attachmentUrl,
+                    dueDate = dueDate,
+                    teacherName = poster
+                ),
+                token()
+            )
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                showToast("Homework / Study Note posted!")
+                onDone()
+                refreshAll()
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to post homework. Run v2.4 SQL migration.", isError = true)
+            }
+        }
+    }
+
+    fun deleteHomework(id: String) {
+        viewModelScope.launch(safeHandler) {
+            val res = repo.deleteHomework(id, token())
+            if (res.isSuccess) {
+                showToast("Homework deleted.")
+                _ui.update { s -> s.copy(homeworkList = s.homeworkList.filterNot { it.id == id }) }
+            }
+        }
+    }
+
+    fun addTimetableSlot(
+        className: String,
+        dayOfWeek: String,
+        periodNo: Int,
+        timeSlot: String,
+        subject: String,
+        teacherName: String,
+        onDone: () -> Unit
+    ) {
+        if (className.isBlank() || subject.isBlank()) {
+            showToast("Class and Subject are required.", isError = true)
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val res = repo.insertTimetableSlot(
+                TimetableSlot(
+                    className = className,
+                    dayOfWeek = dayOfWeek,
+                    periodNo = periodNo,
+                    timeSlot = timeSlot,
+                    subject = subject,
+                    teacherName = teacherName
+                ),
+                token()
+            )
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                showToast("Timetable period added!")
+                onDone()
+                refreshAll()
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to save timetable. Run v2.4 SQL migration.", isError = true)
+            }
+        }
+    }
+
+    fun deleteTimetableSlot(id: String) {
+        viewModelScope.launch(safeHandler) {
+            val res = repo.deleteTimetableSlot(id, token())
+            if (res.isSuccess) {
+                showToast("Period removed.")
+                _ui.update { s -> s.copy(timetableList = s.timetableList.filterNot { it.id == id }) }
             }
         }
     }

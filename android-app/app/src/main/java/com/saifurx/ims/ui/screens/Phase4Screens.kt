@@ -124,6 +124,12 @@ fun MarkEntryScreen(
     val classStudents = remember(selectedClass, state.activeStudents) {
         state.activeStudents.filter { Formatters.isSameClass(it.studentClass, selectedClass) }
     }
+    val rankResults = remember(classStudents, subjects, state.classMarks) {
+        Formatters.computeClassRanks(classStudents, subjects, state.classMarks)
+    }
+    val rankIdMap = remember(rankResults) {
+        rankResults.mapValues { it.value.rank }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -192,7 +198,7 @@ fun MarkEntryScreen(
                                     scope.launch {
                                         try {
                                             val msg = NativePdfEngine.generateAndPrintMarksheets(
-                                                context, state.school, examName, subjects, classStudents, state.classMarks
+                                                context, state.school, examName, subjects, classStudents, state.classMarks, rankIdMap
                                             )
                                             onToast(msg, false)
                                         } finally {
@@ -210,6 +216,34 @@ fun MarkEntryScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Bulk PDF (${classStudents.size})", color = Color(0xFFF6EFE2), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (classStudents.isEmpty()) {
+                                onToast("No students to tabulate!", true)
+                            } else if (!isPrintingPdf) {
+                                isPrintingPdf = true
+                                onToast("Generating Class Broadsheet / Tabulation PDF...", false)
+                                scope.launch {
+                                    try {
+                                        val msg = NativePdfEngine.generateAndPrintBroadsheetPdf(
+                                            context, state.school, selectedClass, examName, subjects, classStudents, state.classMarks
+                                        )
+                                        onToast(msg, false)
+                                    } finally {
+                                        isPrintingPdf = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = classStudents.isNotEmpty() && !isPrintingPdf,
+                        shape = CircleShape,
+                        border = BorderStroke(1.2.dp, palette.textPrimary),
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                    ) {
+                        Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Print Master Broadsheet / Rank Sheet PDF", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                     }
                     if (state.marksLoading) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,6 +308,22 @@ fun MarkEntryScreen(
                                             color = if (passed) palette.emeraldText else palette.roseText
                                         )
                                     }
+                                    val stRank = rankIdMap[st.id]
+                                    if (stRank != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(palette.pinkTintBg)
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                "Rank ${Formatters.ordinal(stRank)}",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = palette.pinkTintText
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             OutlinedButton(
@@ -284,7 +334,7 @@ fun MarkEntryScreen(
                                         scope.launch {
                                             try {
                                                 val msg = NativePdfEngine.generateAndPrintMarksheets(
-                                                    context, state.school, examName, subjects, listOf(st), state.classMarks
+                                                    context, state.school, examName, subjects, listOf(st), state.classMarks, rankIdMap
                                                 )
                                                 onToast(msg, false)
                                             } finally {
@@ -376,8 +426,10 @@ fun IdCardScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var cardType by remember { mutableStateOf("students") } // "students" | "staff"
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
     var selectedStudentId by remember { mutableStateOf<String?>(null) }
+    var selectedStaffId by remember { mutableStateOf<String?>(null) }
     var isPrintingId by remember { mutableStateOf(false) }
 
     val classStudents = remember(selectedClass, state.activeStudents) {
@@ -386,6 +438,10 @@ fun IdCardScreen(
     val selectedStudent = remember(selectedStudentId, classStudents) {
         classStudents.firstOrNull { it.id == selectedStudentId } ?: classStudents.firstOrNull()
     }
+    val activeStaff = remember(state.staffList) { state.staffList.filter { it.isActive } }
+    val selectedStaff = remember(selectedStaffId, activeStaff) {
+        activeStaff.firstOrNull { it.id == selectedStaffId } ?: activeStaff.firstOrNull()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -393,12 +449,182 @@ fun IdCardScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("PVC ID ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
-                Text("Cards", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("PVC ID ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                    Text("Cards", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+                }
+                Row(
+                    modifier = Modifier.clip(CircleShape).background(palette.chipBg).border(1.dp, palette.border, CircleShape).padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    listOf("students" to "Students", "staff" to "Staff").forEach { (id, lbl) ->
+                        val active = cardType == id
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (active) palette.forestBg else Color.Transparent)
+                                .clickable { cardType = id }
+                                .padding(horizontal = 11.dp, vertical = 5.dp)
+                        ) {
+                            Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF6EFE2) else palette.textSecondary)
+                        }
+                    }
+                }
             }
         }
 
+        if (cardType == "staff") {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("SELECT STAFF / TEACHER", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            activeStaff.forEach { stf ->
+                                val sel = selectedStaff?.id == stf.id
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (sel) palette.hotPink else palette.chipBg,
+                                    modifier = Modifier.clip(CircleShape).clickable { selectedStaffId = stf.id }
+                                ) {
+                                    Text("${stf.name} (${stf.role})", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color.White else palette.textPrimary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (selectedStaff == null) {
+                item { FloatingEmptyState(icon = Icons.Rounded.Badge, title = "No active staff members found.") }
+            } else {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val stfBcVal = selectedStaff.phone.ifBlank { selectedStaff.id.take(8) }
+                        val stfBcBmp = remember(stfBcVal) { BarcodeHelper.generateCode128Bitmap(stfBcVal, 480, 90) }
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xFF0E241B),
+                            border = BorderStroke(2.dp, Color(0xFF16382B)),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier.width(244.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().background(Color(0xFFF6EFE2)).padding(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 30.dp, cornerRadius = 15.dp)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text((state.school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF16382B), textAlign = TextAlign.Center)
+                                }
+                                Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFFFF3EA5)))
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Box(modifier = Modifier.clip(CircleShape).background(Color(0xFFFF3EA5)).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                                    Text("STAFF IDENTITY", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                val initials = selectedStaff.name.trim().split(" ").take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
+                                Box(
+                                    modifier = Modifier.size(56.dp).clip(CircleShape).background(Color(0xFFF6EFE2)).border(2.dp, Color(0xFFFF3EA5), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(initials.ifBlank { "ST" }, fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color(0xFF16382B))
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(selectedStaff.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = Color(0xFFFFFDF8), textAlign = TextAlign.Center)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Box(modifier = Modifier.clip(CircleShape).background(Color(0xFF1F5943)).padding(horizontal = 11.dp, vertical = 3.dp)) {
+                                    Text(selectedStaff.role.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF6EFE2))
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF16382B)).padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    IdRow("Staff ID:", "STF-${selectedStaff.id.take(6)}", Color(0xFFFF8DC7))
+                                    IdRow("Mobile:", selectedStaff.phone.ifBlank { "N/A" }, Color(0xFFF6EFE2))
+                                    IdRow("Status:", "ACTIVE", Color(0xFF6EE7B7))
+                                }
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(28.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFFFFDF8)).padding(horizontal = 10.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (stfBcBmp != null) {
+                                        Image(bitmap = stfBcBmp.asImageBitmap(), contentDescription = "Staff Barcode", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                                    } else {
+                                        Text(stfBcVal, fontSize = 9.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, color = Color.Black)
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFFFF3EA5)))
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                if (isPrintingId) return@Button
+                                isPrintingId = true
+                                onToast("Preparing Staff ID Card PDF...", false)
+                                scope.launch {
+                                    try {
+                                        val msg = NativePdfEngine.generateAndPrintStaffIdCard(context, state.school, selectedStaff)
+                                        onToast(msg, false)
+                                    } finally {
+                                        isPrintingId = false
+                                    }
+                                }
+                            },
+                            enabled = !isPrintingId,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink),
+                            modifier = Modifier.fillMaxWidth(0.88f).height(46.dp)
+                        ) {
+                            Icon(Icons.Rounded.Print, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Print Staff CR80 ID PDF", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
+
+                        Button(
+                            onClick = {
+                                if (isPrintingId || activeStaff.isEmpty()) return@Button
+                                isPrintingId = true
+                                onToast("Preparing Bulk Staff ID Sheet (9/A4)...", false)
+                                scope.launch {
+                                    try {
+                                        val msg = NativePdfEngine.generateAndPrintBulkStaffIdCards(context, state.school, activeStaff)
+                                        onToast(msg, false)
+                                    } finally {
+                                        isPrintingId = false
+                                    }
+                                }
+                            },
+                            enabled = !isPrintingId && activeStaff.isNotEmpty(),
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.forestBg),
+                            modifier = Modifier.fillMaxWidth(0.88f).height(46.dp)
+                        ) {
+                            Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Bulk Print All Staff (9 Cards / A4)", color = Color(0xFFF6EFE2), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
+                    }
+                }
+            }
+        } else {
         item {
             Surface(
                 shape = RoundedCornerShape(22.dp),
@@ -655,8 +881,33 @@ fun IdCardScreen(
                             Text("Print / Save ISO CR80 PDF", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
+
+                    Button(
+                        onClick = {
+                            if (isPrintingId || classStudents.isEmpty()) return@Button
+                            isPrintingId = true
+                            onToast("Preparing Bulk A4 Sheet (${classStudents.size} ID cards)...", false)
+                            scope.launch {
+                                try {
+                                    val msg = NativePdfEngine.generateAndPrintBulkPvcIdCards(context, state.school, classStudents)
+                                    onToast(msg, false)
+                                } finally {
+                                    isPrintingId = false
+                                }
+                            }
+                        },
+                        enabled = !isPrintingId && classStudents.isNotEmpty(),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.forestBg),
+                        modifier = Modifier.fillMaxWidth(0.85f).height(46.dp)
+                    ) {
+                        Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Bulk Print $selectedClass (9/A4 Sheet)", color = Color(0xFFF6EFE2), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    }
                 }
             }
+        }
         }
     }
 }
@@ -731,6 +982,7 @@ fun SchoolProfileScreen(
                         OutlinedTextField(value = form.alternatePhone, onValueChange = { form = form.copy(alternatePhone = it) }, label = { Text("Alternate / WhatsApp") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = form.email, onValueChange = { form = form.copy(email = it) }, label = { Text("Official Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = form.website, onValueChange = { form = form.copy(website = it) }, label = { Text("Website URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = form.upiId, onValueChange = { form = form.copy(upiId = it) }, label = { Text("School UPI ID (For Student UPI QR Fee Pay)") }, placeholder = { Text("e.g. schoolname@okaxis") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = form.principalName, onValueChange = { form = form.copy(principalName = it) }, label = { Text("Principal / Headmaster") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(value = form.board, onValueChange = { form = form.copy(board = it) }, label = { Text("Board") }, singleLine = true, modifier = Modifier.weight(1f))
@@ -781,6 +1033,7 @@ fun SchoolProfileScreen(
                         ProfileInfoRow(Icons.Rounded.Business, "Board & Medium", "${state.school.board.ifBlank { "N/A" }} · ${state.school.medium.ifBlank { "N/A" }}")
                         ProfileInfoRow(Icons.Rounded.LocationOn, "Reg & Estd", "Reg: ${state.school.regNo.ifBlank { "N/A" }} · Estd: ${state.school.estdYear.ifBlank { "N/A" }}")
                         ProfileInfoRow(Icons.Rounded.Badge, "Principal", state.school.principalName.ifBlank { "N/A" })
+                        ProfileInfoRow(Icons.Rounded.Key, "School UPI ID", state.school.upiId.ifBlank { "Not configured (Edit to enable UPI QR)" })
                     }
                 }
             }

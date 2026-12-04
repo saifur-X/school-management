@@ -45,7 +45,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saifurx.ims.data.Formatters
 import com.saifurx.ims.data.MonthBadgeKind
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
+import com.saifurx.ims.pdf.BarcodeHelper
+import java.net.URLEncoder
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.ui.platform.LocalContext
 import com.saifurx.ims.data.ThemePreference
@@ -68,6 +90,7 @@ fun StudentPortalScreen(
     state: AppUiState,
     onSetTheme: (ThemePreference) -> Unit,
     onRefresh: () -> Unit,
+    onSubmitUpiPayment: (String, Double, String, () -> Unit) -> Unit,
     onToast: (String, Boolean) -> Unit,
     onLogout: () -> Unit
 ) {
@@ -479,6 +502,209 @@ fun StudentPortalScreen(
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // UPI QR Fee Payment Card (Shown when School UPI ID is configured)
+        if (state.school.upiId.isNotBlank()) {
+            item {
+                var payAmountStr by remember(totalDue) { mutableStateOf((if (totalDue > 0L) totalDue else aMonthly.roundToLong().coerceAtLeast(100L)).toString()) }
+                var utrInput by remember { mutableStateOf("") }
+                val payAmt = payAmountStr.toDoubleOrNull() ?: 0.0
+                val upiUri = remember(state.school.upiId, state.school.schoolName, payAmt, student.uniqueId) {
+                    val pa = URLEncoder.encode(state.school.upiId.trim(), "UTF-8")
+                    val pn = URLEncoder.encode(state.school.schoolName.ifBlank { "i MS School" }, "UTF-8")
+                    val tn = URLEncoder.encode("Fee_${student.uniqueId}_${student.name.take(12)}", "UTF-8")
+                    val am = if (payAmt > 0.0) "&am=${payAmt.roundToLong()}" else ""
+                    "upi://pay?pa=$pa&pn=$pn$am&cu=INR&tn=$tn"
+                }
+                val upiQrBmp = remember(upiUri) { BarcodeHelper.generateQrBitmap(upiUri, 260) }
+
+                StaggeredEntrance(index = 4) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = palette.card,
+                        border = BorderStroke(1.2.dp, palette.hotPink.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.QrCode2, null, tint = palette.hotPink, modifier = Modifier.size(19.dp))
+                                Text("Pay School Fees via UPI QR", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                            }
+                            Text("UPI ID: ${state.school.upiId}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = palette.textSecondary)
+
+                            if (upiQrBmp != null) {
+                                Box(
+                                    modifier = Modifier.size(164.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).border(1.dp, palette.border, RoundedCornerShape(16.dp)).padding(8.dp)
+                                ) {
+                                    Image(bitmap = upiQrBmp.asImageBitmap(), contentDescription = "UPI QR", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                                }
+                            }
+
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = payAmountStr,
+                                    onValueChange = { payAmountStr = it },
+                                    label = { Text("Amount (₹)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(upiUri)))
+                                        }.onFailure {
+                                            onToast("No UPI app found on this phone. Scan the QR code instead.", true)
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.forestBg),
+                                    modifier = Modifier.height(50.dp)
+                                ) {
+                                    Text("Pay via App", color = Color(0xFFF6EFE2), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = utrInput,
+                                onValueChange = { utrInput = it },
+                                label = { Text("Enter 12-Digit UTR / Transaction Ref No *") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Button(
+                                onClick = {
+                                    onSubmitUpiPayment("Tuition Fee", payAmt, utrInput) { utrInput = "" }
+                                },
+                                enabled = !state.isSubmitting,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink),
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                Text(if (state.isSubmitting) "Submitting..." else "Submit UTR for Verification", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
+
+                            if (state.studentPortal.upiPayments.isNotEmpty()) {
+                                HorizontalDivider(color = palette.border)
+                                state.studentPortal.upiPayments.take(3).forEach { upi ->
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("₹${upi.amount.roundToLong()} · UTR: ${upi.utrNumber}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = palette.textPrimary)
+                                        Text(
+                                            upi.status.uppercase(),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = when {
+                                                upi.status.equals("Approved", true) -> palette.emeraldText
+                                                upi.status.equals("Rejected", true) -> palette.roseText
+                                                else -> palette.amberText
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Homework & Study Notes Card
+        item {
+            StaggeredEntrance(index = 7) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Book, null, tint = palette.hotPink, modifier = Modifier.size(18.dp))
+                            Text("Homework & Study Notes", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                        }
+                        if (state.studentPortal.homework.isEmpty()) {
+                            FloatingEmptyState(icon = Icons.Rounded.Book, title = "No homework assigned yet.")
+                        } else {
+                            state.studentPortal.homework.forEach { hw ->
+                                Surface(shape = RoundedCornerShape(16.dp), color = palette.cardAlt, border = BorderStroke(1.dp, palette.border), modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(hw.subject.ifBlank { "Homework" }, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = palette.pinkTintText)
+                                            if (hw.dueDate.isNotBlank()) Text("Due: ${hw.dueDate}", fontSize = 10.sp, color = palette.textMuted)
+                                        }
+                                        Text(hw.title, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                        if (hw.description.isNotBlank()) Text(hw.description, fontSize = 12.sp, color = palette.textSecondary)
+                                        if (hw.attachmentUrl.isNotBlank()) {
+                                            Row(
+                                                modifier = Modifier.clip(CircleShape).background(palette.forestBg).clickable {
+                                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(hw.attachmentUrl))) }
+                                                }.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Link, null, tint = palette.hotPink, modifier = Modifier.size(13.dp))
+                                                Text("Open Notes / Video", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF6EFE2))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Weekly Class Timetable Card
+        item {
+            var studentDay by remember { mutableStateOf("Monday") }
+            val dayPeriods = state.studentPortal.timetable.filter { it.dayOfWeek.equals(studentDay, ignoreCase = true) }.sortedBy { it.periodNo }
+            StaggeredEntrance(index = 8) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Schedule, null, tint = palette.hotPink, modifier = Modifier.size(18.dp))
+                            Text("Weekly Class Timetable", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                        }
+                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Formatters.WEEK_DAYS.forEach { d ->
+                                val sel = studentDay == d
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (sel) palette.forestBg else palette.chipBg,
+                                    modifier = Modifier.clip(CircleShape).clickable { studentDay = d }
+                                ) {
+                                    Text(d.take(3), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                }
+                            }
+                        }
+                        if (dayPeriods.isEmpty()) {
+                            Text("No periods listed for $studentDay.", fontSize = 12.sp, color = palette.textMuted)
+                        } else {
+                            dayPeriods.forEach { slot ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(palette.cardAlt).padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("P${slot.periodNo} · ${slot.subject}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                        Text(slot.teacherName.ifBlank { "Class Teacher" }, fontSize = 11.sp, color = palette.textSecondary)
+                                    }
+                                    Text(slot.timeSlot, fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = palette.pinkTintText)
                                 }
                             }
                         }

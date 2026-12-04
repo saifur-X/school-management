@@ -61,6 +61,7 @@ class SessionStore(context: Context) {
             put("principal_name", school.principalName)
             put("board", school.board)
             put("medium", school.medium)
+            put("upi_id", school.upiId)
         }
         prefs.edit().putString("school_cache", json.toString()).apply()
     }
@@ -82,7 +83,8 @@ class SessionStore(context: Context) {
                 regNo = o.optString("reg_no", ""),
                 principalName = o.optString("principal_name", ""),
                 board = o.optString("board", ""),
-                medium = o.optString("medium", "")
+                medium = o.optString("medium", ""),
+                upiId = o.optString("upi_id", "")
             )
         } catch (_: Exception) {
             null

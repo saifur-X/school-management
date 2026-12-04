@@ -30,7 +30,8 @@ data class SchoolSettings(
     val regNo: String = "",
     val principalName: String = "",
     val board: String = "",
-    val medium: String = ""
+    val medium: String = "",
+    val upiId: String = ""
 )
 
 data class ClassConfig(
@@ -170,7 +171,79 @@ enum class MonthBadgeKind { PAID, PARTIAL, DUE, UPCOMING, NA }
 data class StudentPortalBundle(
     val attendance: List<AttendanceRecord> = emptyList(),
     val transactions: List<ErpTransaction> = emptyList(),
-    val marksheets: List<MarksheetRecord> = emptyList()
+    val marksheets: List<MarksheetRecord> = emptyList(),
+    val upiPayments: List<UpiPaymentRequest> = emptyList(),
+    val homework: List<HomeworkRecord> = emptyList(),
+    val timetable: List<TimetableSlot> = emptyList()
+)
+
+data class UpiPaymentRequest(
+    val id: String = "",
+    val studentId: String = "",
+    val studentName: String = "",
+    val studentClass: String = "",
+    val feeType: String = "Tuition Fee",
+    val amount: Double = 0.0,
+    val utrNumber: String = "",
+    val status: String = "Pending",
+    val createdAt: String = ""
+)
+
+data class ExpenseRecord(
+    val id: String = "",
+    val title: String = "",
+    val category: String = "General",
+    val amount: Double = 0.0,
+    val expenseDate: String = "",
+    val notes: String = ""
+)
+
+data class PayrollRecord(
+    val id: String = "",
+    val staffId: String = "",
+    val staffName: String = "",
+    val staffRole: String = "Teacher",
+    val salaryMonth: String = "",
+    val baseSalary: Double = 0.0,
+    val bonus: Double = 0.0,
+    val deduction: Double = 0.0,
+    val netSalary: Double = 0.0,
+    val presentDays: Int = 0,
+    val absentDays: Int = 0,
+    val status: String = "Paid",
+    val paidDate: String = ""
+)
+
+data class HomeworkRecord(
+    val id: String = "",
+    val className: String = "",
+    val subject: String = "",
+    val title: String = "",
+    val description: String = "",
+    val attachmentUrl: String = "",
+    val dueDate: String = "",
+    val teacherName: String = "",
+    val createdAt: String = ""
+)
+
+data class TimetableSlot(
+    val id: String = "",
+    val className: String = "",
+    val dayOfWeek: String = "Monday",
+    val periodNo: Int = 1,
+    val timeSlot: String = "",
+    val subject: String = "",
+    val teacherName: String = ""
+)
+
+data class StudentRankResult(
+    val student: StudentRecord,
+    val grandTotal: Int,
+    val maxTotal: Int,
+    val percentage: Double,
+    val grade: String,
+    val passed: Boolean,
+    val rank: Int? // null if failed
 )
 
 data class UserSession(
@@ -238,6 +311,63 @@ object Formatters {
     val STAFF_ROLES = listOf("Teacher", "Senior Teacher", "Assistant Teacher", "Accountant", "Clerk")
 
     val DAY_TYPES = listOf("Class Day", "Exam Day", "Class Off", "Holiday")
+
+    val EXPENSE_CATEGORIES = listOf("Electricity", "Stationery", "Maintenance", "Salary", "Events", "Internet", "Misc")
+
+    val WEEK_DAYS = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+
+    fun ordinal(n: Int): String {
+        val mod100 = n % 100
+        val suffix = when {
+            mod100 in 11..13 -> "th"
+            n % 10 == 1 -> "st"
+            n % 10 == 2 -> "nd"
+            n % 10 == 3 -> "rd"
+            else -> "th"
+        }
+        return "$n$suffix"
+    }
+
+    fun computeClassRanks(
+        students: List<StudentRecord>,
+        subjects: List<SubjectConfig>,
+        marksByStudent: Map<String, Map<String, Int>>
+    ): Map<String, StudentRankResult> {
+        val raw = students.map { st ->
+            val m = marksByStudent[st.id].orEmpty()
+            var grandTotal = 0
+            var maxTotal = 0
+            var hasFailed = false
+            subjects.forEach { sub ->
+                val subMax = sub.maxTotal
+                val o = m["${sub.name}_oral"] ?: 0
+                val t = m["${sub.name}_theory"] ?: 0
+                val tot = o + t
+                val pct = if (subMax > 0) (tot * 100.0 / subMax) else 0.0
+                if (subMax > 0 && pct < 33.0) hasFailed = true
+                grandTotal += tot
+                maxTotal += subMax
+            }
+            val pct = if (maxTotal > 0) (grandTotal * 100.0 / maxTotal) else 0.0
+            val passed = !hasFailed && maxTotal > 0 && grandTotal > 0
+            val grade = if (hasFailed) "F" else calculateGrade(pct)
+            StudentRankResult(st, grandTotal, maxTotal, pct, grade, passed, null)
+        }
+        val passedSorted = raw.filter { it.passed }.sortedByDescending { it.grandTotal }
+        val rankMap = HashMap<String, Int>()
+        var currentRank = 0
+        var prevScore = -1
+        passedSorted.forEachIndexed { idx, item ->
+            if (item.grandTotal != prevScore) {
+                currentRank = idx + 1
+                prevScore = item.grandTotal
+            }
+            rankMap[item.student.id] = currentRank
+        }
+        return raw.associate { item ->
+            item.student.id to item.copy(rank = rankMap[item.student.id])
+        }
+    }
 
     val NEXT_CLASS_MAP = mapOf(
         "Nursery" to "KG",

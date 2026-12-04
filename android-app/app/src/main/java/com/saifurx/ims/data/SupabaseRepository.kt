@@ -213,7 +213,8 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 regNo = o.str("reg_no"),
                 principalName = o.str("principal_name"),
                 board = o.str("board"),
-                medium = o.str("medium")
+                medium = o.str("medium"),
+                upiId = o.str("upi_id")
             )
         } catch (_: Exception) {
             null
@@ -222,7 +223,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     suspend fun saveSchoolSettings(school: SchoolSettings, token: String?): Result<Unit> =
         withContext(Dispatchers.IO) {
-            val payload = JSONObject().apply {
+            val basePayload = JSONObject().apply {
                 put("id", 1)
                 put("school_name", school.schoolName.trim())
                 put("address", school.address.trim())
@@ -238,7 +239,15 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 put("board", school.board.trim())
                 put("medium", school.medium.trim())
             }
-            executeUpsert("${baseUrl()}/rest/v1/school_settings?on_conflict=id", payload.toString(), token)
+            val withUpi = JSONObject(basePayload.toString()).apply {
+                put("upi_id", school.upiId.trim())
+            }
+            val res = executeUpsert("${baseUrl()}/rest/v1/school_settings?on_conflict=id", withUpi.toString(), token)
+            if (res.isFailure && (res.exceptionOrNull()?.message?.contains("upi_id", ignoreCase = true) == true)) {
+                executeUpsert("${baseUrl()}/rest/v1/school_settings?on_conflict=id", basePayload.toString(), token)
+            } else {
+                res
+            }
         }
 
     // ==================== STUDENTS ====================
@@ -644,7 +653,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     // ==================== STUDENT PORTAL BUNDLE (Each table safely isolated) ====================
 
-    suspend fun fetchStudentPortalData(studentId: String): StudentPortalBundle = withContext(Dispatchers.IO) {
+    suspend fun fetchStudentPortalData(studentId: String, studentClass: String = ""): StudentPortalBundle = withContext(Dispatchers.IO) {
         if (studentId.isBlank()) return@withContext StudentPortalBundle()
         val eid = enc(studentId)
 
@@ -703,7 +712,155 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             emptyList()
         }
 
-        StudentPortalBundle(attendance = attendance, transactions = transactions, marksheets = marksheets)
+        val upiPayments = try {
+            val uArr = executeGetArray("${baseUrl()}/rest/v1/upi_payments?student_id=eq.$eid&select=*&order=created_at.desc")
+            List(uArr.length()) { i -> parseUpiPayment(uArr.getJSONObject(i)) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val homework = try {
+            if (studentClass.isNotBlank()) {
+                val hArr = executeGetArray("${baseUrl()}/rest/v1/homework?class_name=eq.${enc(studentClass)}&select=*&order=created_at.desc")
+                List(hArr.length()) { i -> parseHomework(hArr.getJSONObject(i)) }
+            } else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val timetable = try {
+            if (studentClass.isNotBlank()) {
+                val tArr = executeGetArray("${baseUrl()}/rest/v1/timetables?class_name=eq.${enc(studentClass)}&select=*&order=period_no.asc")
+                List(tArr.length()) { i -> parseTimetableSlot(tArr.getJSONObject(i)) }
+            } else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        StudentPortalBundle(
+            attendance = attendance,
+            transactions = transactions,
+            marksheets = marksheets,
+            upiPayments = upiPayments,
+            homework = homework,
+            timetable = timetable
+        )
+    }
+
+    // ==================== V2.4: UPI PAYMENTS, EXPENSES, PAYROLL, HOMEWORK, TIMETABLE ====================
+
+    suspend fun fetchUpiPayments(token: String? = null): List<UpiPaymentRequest> = withContext(Dispatchers.IO) {
+        val arr = executeGetArray("${baseUrl()}/rest/v1/upi_payments?select=*&order=created_at.desc", token)
+        List(arr.length()) { i -> parseUpiPayment(arr.getJSONObject(i)) }
+    }
+
+    suspend fun submitUpiPayment(req: UpiPaymentRequest): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("student_id", req.studentId)
+            put("student_name", req.studentName.trim())
+            put("student_class", req.studentClass.trim())
+            put("fee_type", req.feeType.ifBlank { "Tuition Fee" })
+            putNum("amount", req.amount)
+            put("utr_number", req.utrNumber.trim())
+            put("status", "Pending")
+        }
+        executePost("${baseUrl()}/rest/v1/upi_payments", payload.toString(), null)
+    }
+
+    suspend fun updateUpiPaymentStatus(id: String, status: String, token: String?): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().apply { put("status", status) }
+            executePatch("${baseUrl()}/rest/v1/upi_payments?id=eq.${enc(id)}", payload.toString(), token)
+        }
+
+    suspend fun fetchExpenses(token: String? = null): List<ExpenseRecord> = withContext(Dispatchers.IO) {
+        val arr = executeGetArray("${baseUrl()}/rest/v1/school_expenses?select=*&order=expense_date.desc,id.desc", token)
+        List(arr.length()) { i -> parseExpense(arr.getJSONObject(i)) }
+    }
+
+    suspend fun insertExpense(exp: ExpenseRecord, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("title", exp.title.trim())
+            put("category", exp.category.ifBlank { "Misc" })
+            putNum("amount", exp.amount)
+            put("expense_date", exp.expenseDate.ifBlank { Formatters.todayIso() })
+            put("notes", exp.notes.trim())
+        }
+        executePost("${baseUrl()}/rest/v1/school_expenses", payload.toString(), token)
+    }
+
+    suspend fun deleteExpense(id: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        executeDelete("${baseUrl()}/rest/v1/school_expenses?id=eq.${enc(id)}", token)
+    }
+
+    suspend fun fetchPayrollForMonth(yearMonth: String, token: String? = null): List<PayrollRecord> =
+        withContext(Dispatchers.IO) {
+            val arr = executeGetArray(
+                "${baseUrl()}/rest/v1/staff_payroll?salary_month=eq.${enc(yearMonth)}&select=*&order=id.asc",
+                token
+            )
+            List(arr.length()) { i -> parsePayroll(arr.getJSONObject(i)) }
+        }
+
+    suspend fun upsertPayroll(rec: PayrollRecord, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("staff_id", rec.staffId)
+            put("staff_name", rec.staffName.trim())
+            put("staff_role", rec.staffRole.ifBlank { "Teacher" })
+            put("salary_month", rec.salaryMonth)
+            putNum("base_salary", rec.baseSalary)
+            putNum("bonus", rec.bonus)
+            putNum("deduction", rec.deduction)
+            putNum("net_salary", rec.netSalary)
+            put("present_days", rec.presentDays)
+            put("absent_days", rec.absentDays)
+            put("status", rec.status.ifBlank { "Paid" })
+            put("paid_date", rec.paidDate.ifBlank { Formatters.todayIso() })
+        }
+        executeUpsert("${baseUrl()}/rest/v1/staff_payroll?on_conflict=staff_id,salary_month", payload.toString(), token)
+    }
+
+    suspend fun fetchHomework(token: String? = null): List<HomeworkRecord> = withContext(Dispatchers.IO) {
+        val arr = executeGetArray("${baseUrl()}/rest/v1/homework?select=*&order=created_at.desc", token)
+        List(arr.length()) { i -> parseHomework(arr.getJSONObject(i)) }
+    }
+
+    suspend fun insertHomework(hw: HomeworkRecord, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("class_name", hw.className.trim())
+            put("subject", hw.subject.trim())
+            put("title", hw.title.trim())
+            put("description", hw.description.trim())
+            put("attachment_url", hw.attachmentUrl.trim())
+            put("due_date", hw.dueDate.trim())
+            put("teacher_name", hw.teacherName.trim())
+        }
+        executePost("${baseUrl()}/rest/v1/homework", payload.toString(), token)
+    }
+
+    suspend fun deleteHomework(id: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        executeDelete("${baseUrl()}/rest/v1/homework?id=eq.${enc(id)}", token)
+    }
+
+    suspend fun fetchTimetables(token: String? = null): List<TimetableSlot> = withContext(Dispatchers.IO) {
+        val arr = executeGetArray("${baseUrl()}/rest/v1/timetables?select=*&order=period_no.asc", token)
+        List(arr.length()) { i -> parseTimetableSlot(arr.getJSONObject(i)) }
+    }
+
+    suspend fun insertTimetableSlot(slot: TimetableSlot, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("class_name", slot.className.trim())
+            put("day_of_week", slot.dayOfWeek.ifBlank { "Monday" })
+            put("period_no", slot.periodNo)
+            put("time_slot", slot.timeSlot.trim())
+            put("subject", slot.subject.trim())
+            put("teacher_name", slot.teacherName.trim())
+        }
+        executePost("${baseUrl()}/rest/v1/timetables", payload.toString(), token)
+    }
+
+    suspend fun deleteTimetableSlot(id: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        executeDelete("${baseUrl()}/rest/v1/timetables?id=eq.${enc(id)}", token)
     }
 
     // ==================== SYSTEM RESET (UUID & BigInt Safe: id=not.is.null) ====================
@@ -905,6 +1062,75 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             content = o.str("content"),
             targetClass = o.str("target_class", "All"),
             publishDate = o.str("publish_date")
+        )
+    }
+
+    private fun parseUpiPayment(o: JSONObject): UpiPaymentRequest {
+        return UpiPaymentRequest(
+            id = o.idStr("id"),
+            studentId = o.idStr("student_id"),
+            studentName = o.str("student_name"),
+            studentClass = o.str("student_class"),
+            feeType = o.str("fee_type", "Tuition Fee"),
+            amount = o.optDouble("amount", 0.0),
+            utrNumber = o.str("utr_number"),
+            status = o.str("status", "Pending"),
+            createdAt = o.str("created_at")
+        )
+    }
+
+    private fun parseExpense(o: JSONObject): ExpenseRecord {
+        return ExpenseRecord(
+            id = o.idStr("id"),
+            title = o.str("title"),
+            category = o.str("category", "Misc"),
+            amount = o.optDouble("amount", 0.0),
+            expenseDate = o.str("expense_date"),
+            notes = o.str("notes")
+        )
+    }
+
+    private fun parsePayroll(o: JSONObject): PayrollRecord {
+        return PayrollRecord(
+            id = o.idStr("id"),
+            staffId = o.idStr("staff_id"),
+            staffName = o.str("staff_name"),
+            staffRole = o.str("staff_role", "Teacher"),
+            salaryMonth = o.str("salary_month"),
+            baseSalary = o.optDouble("base_salary", 0.0),
+            bonus = o.optDouble("bonus", 0.0),
+            deduction = o.optDouble("deduction", 0.0),
+            netSalary = o.optDouble("net_salary", 0.0),
+            presentDays = o.optInt("present_days", 0),
+            absentDays = o.optInt("absent_days", 0),
+            status = o.str("status", "Paid"),
+            paidDate = o.str("paid_date")
+        )
+    }
+
+    private fun parseHomework(o: JSONObject): HomeworkRecord {
+        return HomeworkRecord(
+            id = o.idStr("id"),
+            className = o.str("class_name"),
+            subject = o.str("subject"),
+            title = o.str("title"),
+            description = o.str("description"),
+            attachmentUrl = o.str("attachment_url"),
+            dueDate = o.str("due_date"),
+            teacherName = o.str("teacher_name"),
+            createdAt = o.str("created_at")
+        )
+    }
+
+    private fun parseTimetableSlot(o: JSONObject): TimetableSlot {
+        return TimetableSlot(
+            id = o.idStr("id"),
+            className = o.str("class_name"),
+            dayOfWeek = o.str("day_of_week", "Monday"),
+            periodNo = o.optInt("period_no", 1),
+            timeSlot = o.str("time_slot"),
+            subject = o.str("subject"),
+            teacherName = o.str("teacher_name")
         )
     }
 }

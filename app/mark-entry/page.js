@@ -23,6 +23,7 @@ export default function MarkEntryPage() {
   const [marks, setMarks] = useState({});
   const [school, setSchool] = useState({});
   const [printData, setPrintData] = useState(null);
+  const [broadsheetOpen, setBroadsheetOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState('');
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
@@ -242,9 +243,34 @@ export default function MarkEntryPage() {
       maxTotal,
       percentage,
       grade: hasFailed ? 'F' : calculateGrade(percentage),
-      passed: !hasFailed && maxTotal > 0,
+      passed: !hasFailed && maxTotal > 0 && grandTotal > 0,
     };
   };
+
+  const toOrdinal = (n) => {
+    const mod100 = n % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+    if (n % 10 === 1) return `${n}st`;
+    if (n % 10 === 2) return `${n}nd`;
+    if (n % 10 === 3) return `${n}rd`;
+    return `${n}th`;
+  };
+
+  const classRankMap = (() => {
+    const rows = students.map((st) => ({ id: st.id, ...computeStudentSummary(st.id) }));
+    const passedSorted = rows.filter((r) => r.passed).sort((a, b) => b.grandTotal - a.grandTotal);
+    const map = {};
+    let rank = 0;
+    let prev = -1;
+    passedSorted.forEach((item, idx) => {
+      if (item.grandTotal !== prev) {
+        rank = idx + 1;
+        prev = item.grandTotal;
+      }
+      map[item.id] = rank;
+    });
+    return map;
+  })();
 
   if (accessDenied) {
     return (
@@ -396,10 +422,11 @@ export default function MarkEntryPage() {
                       </tbody>
                     </table>
 
-                    <div className="grid grid-cols-4 gap-2 bg-[#FAF5EA] p-3 rounded-lg border border-[#16382B]/20 text-[11px]">
+                    <div className="grid grid-cols-5 gap-2 bg-[#FAF5EA] p-3 rounded-lg border border-[#16382B]/20 text-[11px]">
                       <p><strong>Grand Total:</strong> {summary.grandTotal} / {summary.maxTotal}</p>
                       <p><strong>Percentage:</strong> {summary.percentage.toFixed(1)}%</p>
                       <p><strong>Final Grade:</strong> <span className="text-[#16382B] font-black">{summary.grade}</span></p>
+                      <p><strong>Class Rank:</strong> <span className="text-[#C81B78] font-black">{classRankMap[st.id] ? toOrdinal(classRankMap[st.id]) : '-'}</span></p>
                       <p>
                         <strong>Result:</strong>{' '}
                         <span className={`font-black ${summary.passed ? 'text-emerald-700' : 'text-rose-700'}`}>
@@ -424,6 +451,79 @@ export default function MarkEntryPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* MASTER BROADSHEET / TABULATION PRINT OVERLAY */}
+      {broadsheetOpen && (
+        <div className="marksheet-print-overlay fixed inset-0 bg-white text-slate-900 z-50 overflow-y-auto p-4 print:p-0 flex flex-col items-center">
+          <div className="max-w-6xl w-full flex justify-between items-center mb-4 no-print">
+            <button onClick={() => setBroadsheetOpen(false)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
+              <X size={16} /> Close Broadsheet
+            </button>
+            <button onClick={() => window.print()} className="btn-pink px-6 py-2.5 text-xs flex items-center gap-2">
+              <Printer size={16} /> Print / Save Broadsheet PDF
+            </button>
+          </div>
+          <div className="keep-light print-wrapper bg-white max-w-6xl w-full">
+            <div className="print-card relative overflow-hidden bg-white border-4 border-[#16382B] p-6 rounded-xl shadow-xl w-full">
+              {school.logo_url && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                  <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="" className="w-72 h-72 object-contain opacity-[0.07]" />
+                </div>
+              )}
+              <div className="relative z-10">
+                <div className="text-center border-b-2 border-[#16382B] pb-3 mb-4">
+                  <h1 className="text-xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
+                  <p className="text-xs font-bold text-[#C81B78] uppercase tracking-wider mt-0.5">
+                    MASTER TABULATION / BROADSHEET REGISTER — {selectedClass} · {examName}
+                  </p>
+                </div>
+                <table className="w-full text-[11px] border-collapse border border-slate-900">
+                  <thead>
+                    <tr className="bg-[#EFE6D5] text-[#16382B]">
+                      <th className="p-2 border border-slate-900 text-center">Roll</th>
+                      <th className="p-2 border border-slate-900 text-left">Student Name</th>
+                      {subjects.map((sub, i) => (
+                        <th key={i} className="p-2 border border-slate-900 text-center">{sub.name}</th>
+                      ))}
+                      <th className="p-2 border border-slate-900 text-center">Total</th>
+                      <th className="p-2 border border-slate-900 text-center">%</th>
+                      <th className="p-2 border border-slate-900 text-center">Grade</th>
+                      <th className="p-2 border border-slate-900 text-center">Rank</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {students.map((st) => {
+                      const m = marks[st.id] || {};
+                      const sum = computeStudentSummary(st.id);
+                      const r = classRankMap[st.id];
+                      return (
+                        <tr key={st.id}>
+                          <td className="p-1.5 border border-slate-900 text-center font-bold">#{st.roll_no}</td>
+                          <td className="p-1.5 border border-slate-900 font-bold">{st.name}</td>
+                          {subjects.map((sub, i) => {
+                            const tot = (Number(m[`${sub.name}_oral`]) || 0) + (Number(m[`${sub.name}_theory`]) || 0);
+                            return <td key={i} className="p-1.5 border border-slate-900 text-center tabular-nums">{tot}</td>;
+                          })}
+                          <td className="p-1.5 border border-slate-900 text-center font-black tabular-nums">{sum.grandTotal}/{sum.maxTotal}</td>
+                          <td className="p-1.5 border border-slate-900 text-center tabular-nums">{sum.percentage.toFixed(1)}%</td>
+                          <td className="p-1.5 border border-slate-900 text-center font-black">{sum.grade}</td>
+                          <td className={`p-1.5 border border-slate-900 text-center font-black ${r ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {r ? toOrdinal(r) : 'FAIL'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <div className="flex justify-between items-end pt-10 px-8 text-[11px] font-bold text-slate-700">
+                  <span className="border-t border-slate-800 pt-1 px-4">Class Teacher</span>
+                  <span className="border-t border-slate-800 pt-1 px-4">Principal Signature</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -495,6 +595,9 @@ export default function MarkEntryPage() {
                 <button onClick={() => setPrintData(students)} className="btn-forest px-5 py-2.5 text-xs flex items-center gap-2">
                   <Printer size={15} /> Bulk Marksheets ({students.length})
                 </button>
+                <button onClick={() => setBroadsheetOpen(true)} className="btn-outline-forest px-4 py-2.5 text-xs flex items-center gap-2">
+                  <Award size={15} className="text-[#FF3EA5]" /> Broadsheet / Rank PDF
+                </button>
               </div>
             </div>
 
@@ -556,6 +659,11 @@ export default function MarkEntryPage() {
                           }`}>
                             <Award size={10} /> {summary.percentage.toFixed(0)}% ({summary.grade})
                           </span>
+                          {classRankMap[st.id] && (
+                            <span className="block mt-1 text-[10px] font-extrabold text-[#C81B78]">
+                              Rank: {toOrdinal(classRankMap[st.id])}
+                            </span>
+                          )}
                         </td>
                         <td className="p-3 text-center">
                           <button onClick={() => setPrintData([st])} className="btn-forest px-3.5 py-1.5 text-[11px] inline-flex items-center gap-1">

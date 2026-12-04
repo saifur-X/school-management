@@ -1,0 +1,718 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { supabase } from '../lib/supabase';
+import { normalizeImageUrl, getPhotoSrc, handleImgError } from '../lib/imageUrl';
+import {
+  Plus, Trash2, Printer, X, School, DollarSign, BookOpen, Calendar, Link as LinkIcon,
+  Clock, CheckCircle, AlertCircle, QrCode, Loader2, Award, Briefcase,
+} from 'lucide-react';
+
+const EXPENSE_CATEGORIES = ['Electricity', 'Stationery', 'Maintenance', 'Salary', 'Events', 'Internet', 'Misc'];
+const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+// ==============================================================
+// 1. ACCOUNTS CASHBOOK & STAFF PAYROLL PANEL (Admin/Accountant)
+// ==============================================================
+export function AccountsPayrollPanel({ school, totalFeeIncome, staffList, showToast }) {
+  const [subTab, setSubTab] = useState('cashbook');
+  const [expenses, setExpenses] = useState([]);
+  const [expForm, setExpForm] = useState({
+    title: '', category: 'Electricity', amount: '', expense_date: new Date().toISOString().split('T')[0], notes: '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [printCashbook, setPrintCashbook] = useState(false);
+
+  const [payMonth, setPayMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [payrollRows, setPayrollRows] = useState([]);
+  const [staffAtt, setStaffAtt] = useState([]);
+  const [payEdits, setPayEdits] = useState({});
+  const [printPayslip, setPrintPayslip] = useState(null);
+
+  const loadExpenses = async () => {
+    try {
+      const { data } = await supabase.from('school_expenses').select('*').order('expense_date', { ascending: false });
+      if (data) setExpenses(data);
+    } catch (_) {}
+  };
+
+  const loadPayroll = async (ym) => {
+    try {
+      const [yr, mo] = ym.split('-').map(Number);
+      const lastDay = new Date(yr, mo, 0).getDate();
+      const [{ data: pData }, { data: aData }] = await Promise.all([
+        supabase.from('staff_payroll').select('*').eq('salary_month', ym),
+        supabase.from('attendance').select('*').eq('class_name', 'STAFF').gte('date', `${ym}-01`).lte('date', `${ym}-${String(lastDay).padStart(2, '0')}`),
+      ]);
+      setPayrollRows(pData || []);
+      setStaffAtt(aData || []);
+    } catch (_) {}
+  };
+
+  useEffect(() => { loadExpenses(); }, []);
+  useEffect(() => { if (subTab === 'payroll') loadPayroll(payMonth); }, [subTab, payMonth]);
+
+  useEffect(() => {
+    const isA4 = Boolean(printCashbook || printPayslip);
+    document.body.classList.toggle('printing-a4', isA4);
+    return () => document.body.classList.remove('printing-a4');
+  }, [printCashbook, printPayslip]);
+
+  const handleAddExpense = async (e) => {
+    e.preventDefault();
+    if (!expForm.title || Number(expForm.amount) <= 0) return showToast('Enter title and amount.', 'error');
+    setSaving(true);
+    const { error } = await supabase.from('school_expenses').insert([{
+      title: expForm.title.trim(),
+      category: expForm.category,
+      amount: Number(expForm.amount),
+      expense_date: expForm.expense_date,
+      notes: expForm.notes.trim(),
+    }]);
+    if (error) showToast('Run supabase_v2.4_migration.sql first: ' + error.message, 'error');
+    else {
+      showToast('Expense recorded!');
+      setExpForm({ title: '', category: 'Electricity', amount: '', expense_date: new Date().toISOString().split('T')[0], notes: '' });
+      loadExpenses();
+    }
+    setSaving(false);
+  };
+
+  const handleDeleteExpense = async (id) => {
+    const { error } = await supabase.from('school_expenses').delete().eq('id', id);
+    if (!error) { showToast('Expense deleted.'); loadExpenses(); }
+  };
+
+  const handlePayStaff = async (stf) => {
+    setSaving(true);
+    const edit = payEdits[stf.id] || {};
+    const bonus = Number(edit.bonus || 0);
+    const deduction = Number(edit.deduction || 0);
+    const base = Number(stf.salary || 0);
+    const net = Math.max(0, base + bonus - deduction);
+    const recs = staffAtt.filter((a) => String(a.student_id) === String(stf.id));
+    const pres = recs.filter((a) => a.status === 'Present' || a.status === 'Late').length;
+    const abs = recs.filter((a) => a.status === 'Absent').length;
+    const payload = {
+      staff_id: String(stf.id),
+      staff_name: stf.name,
+      staff_role: stf.role || 'Teacher',
+      salary_month: payMonth,
+      base_salary: base,
+      bonus,
+      deduction,
+      net_salary: net,
+      present_days: pres,
+      absent_days: abs,
+      status: 'Paid',
+      paid_date: new Date().toISOString().split('T')[0],
+    };
+    const { error } = await supabase.from('staff_payroll').upsert(payload, { onConflict: 'staff_id,salary_month' });
+    if (error) showToast('Run supabase_v2.4_migration.sql first: ' + error.message, 'error');
+    else {
+      showToast(`Salary marked Paid for ${stf.name}!`);
+      setPrintPayslip(payload);
+      loadPayroll(payMonth);
+    }
+    setSaving(false);
+  };
+
+  const totalExp = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const netBalance = totalFeeIncome - totalExp;
+  const activeStaff = staffList.filter((s) => !s.status || String(s.status).toLowerCase() === 'active');
+
+  return (
+    <div className="space-y-6 animate-fade-in">
+      {/* Cashbook P&L Print Modal */}
+      {printCashbook && (
+        <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+          <div className="max-w-3xl w-full flex justify-between mb-4 no-print">
+            <button onClick={() => setPrintCashbook(false)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
+            <button onClick={() => window.print()} className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2"><Printer size={15} /> Print Cashbook PDF</button>
+          </div>
+          <div className="keep-light bg-white text-slate-900 max-w-3xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#16382B]">
+            <div className="text-center border-b-2 border-[#16382B] pb-4 mb-5">
+              <h1 className="text-xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
+              <p className="text-xs font-bold text-[#C81B78] uppercase mt-1">Financial Cashbook — Income vs Expense P&amp;L Report</p>
+            </div>
+            <div className="grid grid-cols-3 gap-3 mb-6 text-xs">
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><p className="text-slate-500">Fee Income</p><p className="text-lg font-extrabold text-emerald-800">₹{totalFeeIncome.toLocaleString('en-IN')}</p></div>
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200"><p className="text-slate-500">Total Expenses</p><p className="text-lg font-extrabold text-rose-700">₹{totalExp.toLocaleString('en-IN')}</p></div>
+              <div className="p-3 rounded-xl bg-[#FAF5EA] border border-[#16382B]/20"><p className="text-slate-500">Net Balance</p><p className="text-lg font-extrabold text-[#16382B]">₹{netBalance.toLocaleString('en-IN')}</p></div>
+            </div>
+            <table className="w-full text-xs border-collapse border border-slate-300">
+              <thead><tr className="bg-[#EFE6D5] text-[#16382B]"><th className="p-2 border border-slate-300 text-left">Date</th><th className="p-2 border border-slate-300 text-left">Title</th><th className="p-2 border border-slate-300 text-left">Category</th><th className="p-2 border border-slate-300 text-right">Amount</th></tr></thead>
+              <tbody>
+                {expenses.map((ex) => (
+                  <tr key={ex.id}><td className="p-2 border border-slate-300">{ex.expense_date}</td><td className="p-2 border border-slate-300 font-bold">{ex.title}</td><td className="p-2 border border-slate-300">{ex.category}</td><td className="p-2 border border-slate-300 text-right font-bold text-rose-700">₹{Number(ex.amount).toLocaleString('en-IN')}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Payslip Print Modal */}
+      {printPayslip && (
+        <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+          <div className="max-w-2xl w-full flex justify-between mb-4 no-print">
+            <button onClick={() => setPrintPayslip(null)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
+            <button onClick={() => window.print()} className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2"><Printer size={15} /> Print Payslip PDF</button>
+          </div>
+          <div className="keep-light bg-white text-slate-900 max-w-2xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#16382B]">
+            <div className="flex justify-between items-center border-b-2 border-[#16382B] pb-4 mb-5">
+              <div><h2 className="text-lg font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h2><p className="text-xs text-slate-500">{school.address}</p></div>
+              <div className="text-right"><span className="bg-[#16382B] text-[#F6EFE2] px-3 py-1 rounded-full text-[10px] font-bold">SALARY PAYSLIP</span><p className="text-xs font-mono font-bold mt-1">{printPayslip.salary_month}</p></div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 bg-[#FAF5EA] p-4 rounded-xl text-xs mb-5 border border-[#16382B]/15">
+              <p><strong>Employee:</strong> {printPayslip.staff_name}</p>
+              <p><strong>Role:</strong> {printPayslip.staff_role}</p>
+              <p><strong>Attendance:</strong> {printPayslip.present_days}P / {printPayslip.absent_days}A</p>
+              <p><strong>Paid Date:</strong> {printPayslip.paid_date}</p>
+            </div>
+            <table className="w-full text-xs border-collapse border border-slate-300 mb-8">
+              <tbody>
+                <tr><td className="p-2.5 border border-slate-300">Basic Monthly Salary</td><td className="p-2.5 border border-slate-300 text-right font-bold">₹{Number(printPayslip.base_salary).toLocaleString('en-IN')}</td></tr>
+                <tr><td className="p-2.5 border border-slate-300">Bonus / Allowances (+)</td><td className="p-2.5 border border-slate-300 text-right font-bold text-emerald-700">₹{Number(printPayslip.bonus).toLocaleString('en-IN')}</td></tr>
+                <tr><td className="p-2.5 border border-slate-300">Deductions (-)</td><td className="p-2.5 border border-slate-300 text-right font-bold text-rose-700">₹{Number(printPayslip.deduction).toLocaleString('en-IN')}</td></tr>
+                <tr className="bg-[#16382B] text-[#F6EFE2] font-bold"><td className="p-3">NET SALARY PAID</td><td className="p-3 text-right text-sm">₹{Number(printPayslip.net_salary).toLocaleString('en-IN')}</td></tr>
+              </tbody>
+            </table>
+            <div className="flex justify-between pt-8 text-xs font-bold text-slate-700">
+              <span className="border-t border-slate-700 pt-1 px-4">Employee Signature</span>
+              <span className="border-t border-slate-700 pt-1 px-4">Principal / Accounts</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <h3 className="font-serif text-3xl font-bold text-[#16382B]">Accounts &amp; <span className="italic text-[#FF3EA5]">Payroll</span></h3>
+        <div className="bg-[#EFE6D5] p-1 rounded-full border border-[#16382B]/15 flex gap-1">
+          <button onClick={() => setSubTab('cashbook')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'cashbook' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Expense Cashbook</button>
+          <button onClick={() => setSubTab('payroll')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'payroll' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Staff Payroll</button>
+        </div>
+      </div>
+
+      {subTab === 'cashbook' ? (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="forest-panel rounded-3xl p-5"><p className="text-[10px] uppercase text-[#F6EFE2]/70 font-bold">Total Fee Income</p><h4 className="text-2xl font-serif font-extrabold text-[#FFFDF8] mt-1">₹{totalFeeIncome.toLocaleString('en-IN')}</h4></div>
+            <div className="editorial-card rounded-3xl p-5"><p className="text-[10px] uppercase text-[#486357] font-bold">Total Expenses</p><h4 className="text-2xl font-serif font-extrabold text-rose-700 mt-1">₹{totalExp.toLocaleString('en-IN')}</h4></div>
+            <div className="editorial-card rounded-3xl p-5 flex justify-between items-center">
+              <div><p className="text-[10px] uppercase text-[#486357] font-bold">Net Balance</p><h4 className="text-2xl font-serif font-extrabold text-[#16382B] mt-1">₹{netBalance.toLocaleString('en-IN')}</h4></div>
+              <button onClick={() => setPrintCashbook(true)} className="btn-pink px-4 py-2 text-xs flex items-center gap-1.5"><Printer size={14} /> P&amp;L PDF</button>
+            </div>
+          </div>
+
+          <form onSubmit={handleAddExpense} className="editorial-panel rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+            <div className="lg:col-span-2"><label className="text-[11px] font-bold text-[#486357] block mb-1">Expense Title *</label><input type="text" value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} placeholder="e.g. Electricity Bill / Chalk & Stationery" className="input-editorial" required /></div>
+            <div><label className="text-[11px] font-bold text-[#486357] block mb-1">Category</label><select value={expForm.category} onChange={(e) => setExpForm({ ...expForm, category: e.target.value })} className="input-editorial">{EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+            <div><label className="text-[11px] font-bold text-[#486357] block mb-1">Amount (₹) *</label><input type="number" value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} className="input-editorial font-bold" required /></div>
+            <button type="submit" disabled={saving} className="btn-pink py-2.5 text-xs flex justify-center items-center gap-1.5"><Plus size={15} /> Add Expense</button>
+          </form>
+
+          <div className="editorial-panel rounded-3xl overflow-hidden">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#EFE6D5] text-[#16382B] uppercase"><tr><th className="p-3.5">Date</th><th className="p-3.5">Title</th><th className="p-3.5">Category</th><th className="p-3.5 text-right">Amount</th><th className="p-3.5 text-center">Action</th></tr></thead>
+              <tbody className="divide-y divide-[#16382B]/10 bg-[#FFFDF8]">
+                {expenses.map((ex) => (
+                  <tr key={ex.id}><td className="p-3.5 font-mono">{ex.expense_date}</td><td className="p-3.5 font-bold text-[#16382B]">{ex.title}</td><td className="p-3.5">{ex.category}</td><td className="p-3.5 text-right font-extrabold text-rose-700">₹{Number(ex.amount).toLocaleString('en-IN')}</td><td className="p-3.5 text-center"><button onClick={() => handleDeleteExpense(ex.id)} className="bg-rose-100 text-rose-700 p-1.5 rounded-full"><Trash2 size={13} /></button></td></tr>
+                ))}
+                {expenses.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-[#647F73]">No expenses recorded yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="editorial-panel rounded-3xl p-4 flex items-center justify-between gap-3">
+            <span className="text-xs font-bold text-[#16382B]">Payroll Month:</span>
+            <input type="month" value={payMonth} onChange={(e) => setPayMonth(e.target.value)} className="input-editorial w-auto font-bold" />
+          </div>
+          <div className="editorial-panel rounded-3xl overflow-x-auto">
+            <table className="w-full text-left text-xs min-w-[700px]">
+              <thead className="bg-[#EFE6D5] text-[#16382B] uppercase"><tr><th className="p-3.5">Staff</th><th className="p-3.5 text-center">Att (P/A)</th><th className="p-3.5 text-right">Base ₹</th><th className="p-3.5 text-center">Bonus ₹</th><th className="p-3.5 text-center">Deduction ₹</th><th className="p-3.5 text-center">Action</th></tr></thead>
+              <tbody className="divide-y divide-[#16382B]/10 bg-[#FFFDF8]">
+                {activeStaff.map((stf) => {
+                  const paidRow = payrollRows.find((p) => String(p.staff_id) === String(stf.id));
+                  const recs = staffAtt.filter((a) => String(a.student_id) === String(stf.id));
+                  const pres = recs.filter((a) => a.status === 'Present' || a.status === 'Late').length;
+                  const abs = recs.filter((a) => a.status === 'Absent').length;
+                  const ed = payEdits[stf.id] || { bonus: paidRow?.bonus || 0, deduction: paidRow?.deduction || 0 };
+                  return (
+                    <tr key={stf.id}>
+                      <td className="p-3.5"><p className="font-bold text-[#16382B]">{stf.name}</p><p className="text-[10px] text-[#647F73]">{stf.role}</p></td>
+                      <td className="p-3.5 text-center font-bold">{pres}P / {abs}A</td>
+                      <td className="p-3.5 text-right font-bold">₹{Number(stf.salary || 0).toLocaleString('en-IN')}</td>
+                      <td className="p-3.5 text-center"><input type="number" value={ed.bonus} onChange={(e) => setPayEdits({ ...payEdits, [stf.id]: { ...ed, bonus: e.target.value } })} className="input-editorial w-20 text-center py-1 text-xs" /></td>
+                      <td className="p-3.5 text-center"><input type="number" value={ed.deduction} onChange={(e) => setPayEdits({ ...payEdits, [stf.id]: { ...ed, deduction: e.target.value } })} className="input-editorial w-20 text-center py-1 text-xs" /></td>
+                      <td className="p-3.5 text-center">
+                        <div className="inline-flex gap-2">
+                          <button onClick={() => handlePayStaff(stf)} disabled={saving} className="btn-pink px-3 py-1.5 text-[11px]">{paidRow ? 'Update Pay' : 'Pay Salary'}</button>
+                          {paidRow && <button onClick={() => setPrintPayslip(paidRow)} className="btn-forest px-3 py-1.5 text-[11px] inline-flex items-center gap-1"><Printer size={12} /> Slip</button>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ==============================================================
+// 2. HOMEWORK & WEEKLY TIMETABLE PANEL (Admin / Teacher)
+// ==============================================================
+export function HomeworkTimetablePanel({ school, classList, teacherName, showToast }) {
+  const [subTab, setSubTab] = useState('homework');
+  const [selectedClass, setSelectedClass] = useState(classList[0] || 'Class 1');
+  const [homeworkList, setHomeworkList] = useState([]);
+  const [timetableList, setTimetableList] = useState([]);
+  const [hwForm, setHwForm] = useState({ subject: '', title: '', description: '', attachment_url: '', due_date: new Date().toISOString().split('T')[0] });
+  const [ttForm, setTtForm] = useState({ day_of_week: 'Monday', period_no: 1, time_slot: '10:30 - 11:15', subject: '', teacher_name: '' });
+  const [printTimetable, setPrintTimetable] = useState(false);
+
+  const loadAll = async () => {
+    try {
+      const [{ data: h }, { data: t }] = await Promise.all([
+        supabase.from('homework').select('*').order('created_at', { ascending: false }),
+        supabase.from('timetables').select('*').order('period_no', { ascending: true }),
+      ]);
+      if (h) setHomeworkList(h);
+      if (t) setTimetableList(t);
+    } catch (_) {}
+  };
+
+  useEffect(() => { loadAll(); }, []);
+  useEffect(() => {
+    document.body.classList.toggle('printing-a4', printTimetable);
+    return () => document.body.classList.remove('printing-a4');
+  }, [printTimetable]);
+
+  const handlePostHw = async (e) => {
+    e.preventDefault();
+    if (!hwForm.title) return showToast('Homework title required.', 'error');
+    const { error } = await supabase.from('homework').insert([{ ...hwForm, class_name: selectedClass, teacher_name: teacherName || 'Administrator' }]);
+    if (error) showToast('Run supabase_v2.4_migration.sql first: ' + error.message, 'error');
+    else {
+      showToast('Homework posted!');
+      setHwForm({ subject: '', title: '', description: '', attachment_url: '', due_date: new Date().toISOString().split('T')[0] });
+      loadAll();
+    }
+  };
+
+  const handleAddPeriod = async (e) => {
+    e.preventDefault();
+    if (!ttForm.subject) return showToast('Subject required.', 'error');
+    const { error } = await supabase.from('timetables').insert([{ ...ttForm, period_no: Number(ttForm.period_no) || 1, class_name: selectedClass }]);
+    if (error) showToast('Run supabase_v2.4_migration.sql first: ' + error.message, 'error');
+    else {
+      showToast('Period added to timetable!');
+      setTtForm({ ...ttForm, subject: '', period_no: (Number(ttForm.period_no) || 1) + 1 });
+      loadAll();
+    }
+  };
+
+  const clsHw = homeworkList.filter((h) => String(h.class_name).toLowerCase() === String(selectedClass).toLowerCase());
+  const clsTt = timetableList.filter((t) => String(t.class_name).toLowerCase() === String(selectedClass).toLowerCase());
+  const periods = Array.from(new Set(clsTt.map((t) => t.period_no))).sort((a, b) => a - b);
+
+  return (
+    <div className="space-y-6 animate-fade-in">
+      {printTimetable && (
+        <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+          <div className="max-w-5xl w-full flex justify-between mb-4 no-print">
+            <button onClick={() => setPrintTimetable(false)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
+            <button onClick={() => window.print()} className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2"><Printer size={15} /> Print Timetable PDF</button>
+          </div>
+          <div className="keep-light bg-white text-slate-900 max-w-5xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#16382B]">
+            <div className="text-center border-b-2 border-[#16382B] pb-3 mb-5">
+              <h1 className="text-xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
+              <p className="text-xs font-bold text-[#C81B78] uppercase mt-1">WEEKLY CLASS TIMETABLE — {selectedClass}</p>
+            </div>
+            <table className="w-full text-xs border-collapse border border-slate-800">
+              <thead>
+                <tr className="bg-[#EFE6D5] text-[#16382B]">
+                  <th className="p-2 border border-slate-800">DAY</th>
+                  {(periods.length ? periods : [1, 2, 3, 4, 5, 6]).map((p) => <th key={p} className="p-2 border border-slate-800">Period {p}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {WEEK_DAYS.map((day) => (
+                  <tr key={day}>
+                    <td className="p-2 border border-slate-800 font-bold bg-[#FAF5EA]">{day}</td>
+                    {(periods.length ? periods : [1, 2, 3, 4, 5, 6]).map((p) => {
+                      const slot = clsTt.find((s) => s.day_of_week === day && Number(s.period_no) === Number(p));
+                      return (
+                        <td key={p} className="p-2 border border-slate-800 text-center">
+                          {slot ? (<><p className="font-bold text-[#16382B]">{slot.subject}</p><p className="text-[10px] text-[#C81B78]">{slot.time_slot}</p><p className="text-[10px] text-slate-500">{slot.teacher_name}</p></>) : '-'}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <h3 className="font-serif text-3xl font-bold text-[#16382B]">Classroom <span className="italic text-[#FF3EA5]">Tools</span></h3>
+        <div className="bg-[#EFE6D5] p-1 rounded-full border border-[#16382B]/15 flex gap-1">
+          <button onClick={() => setSubTab('homework')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'homework' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Homework &amp; Notes</button>
+          <button onClick={() => setSubTab('timetable')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'timetable' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Weekly Timetable</button>
+        </div>
+      </div>
+
+      <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+        {classList.map((cls) => (
+          <button key={cls} onClick={() => setSelectedClass(cls)} className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap ${selectedClass === cls ? 'bg-[#FF3EA5] text-white' : 'bg-[#FFFDF8] text-[#486357] border border-[#16382B]/15'}`}>{cls}</button>
+        ))}
+      </div>
+
+      {subTab === 'homework' ? (
+        <div className="space-y-5">
+          <form onSubmit={handlePostHw} className="editorial-panel rounded-3xl p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
+            <input type="text" placeholder="Subject (e.g. Math / Bengali)" value={hwForm.subject} onChange={(e) => setHwForm({ ...hwForm, subject: e.target.value })} className="input-editorial" />
+            <input type="text" placeholder="Homework Title *" value={hwForm.title} onChange={(e) => setHwForm({ ...hwForm, title: e.target.value })} className="input-editorial font-bold" required />
+            <input type="text" placeholder="Google Drive PDF / YouTube Video Link (Optional)" value={hwForm.attachment_url} onChange={(e) => setHwForm({ ...hwForm, attachment_url: e.target.value })} className="input-editorial" />
+            <input type="date" value={hwForm.due_date} onChange={(e) => setHwForm({ ...hwForm, due_date: e.target.value })} className="input-editorial" />
+            <textarea rows={2} placeholder="Homework instructions..." value={hwForm.description} onChange={(e) => setHwForm({ ...hwForm, description: e.target.value })} className="input-editorial md:col-span-2 resize-none" />
+            <button type="submit" className="btn-pink py-2.5 text-xs md:col-span-2">Post Homework for {selectedClass}</button>
+          </form>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {clsHw.map((hw) => (
+              <div key={hw.id} className="editorial-card rounded-2xl p-4 space-y-2">
+                <div className="flex justify-between items-center"><span className="text-[10px] font-bold bg-[#FFE4F2] text-[#C81B78] px-2.5 py-0.5 rounded-full">{hw.subject || 'General'}</span><button onClick={async () => { await supabase.from('homework').delete().eq('id', hw.id); loadAll(); }} className="text-rose-600 p-1"><Trash2 size={14} /></button></div>
+                <h4 className="font-bold text-[#16382B] text-sm">{hw.title}</h4>
+                <p className="text-xs text-[#486357]">{hw.description}</p>
+                <div className="flex justify-between items-center pt-2 text-[11px]">
+                  <span className="text-[#647F73]">Due: {hw.due_date || 'N/A'}</span>
+                  {hw.attachment_url && <a href={hw.attachment_url} target="_blank" rel="noopener noreferrer" className="btn-forest px-3 py-1 text-[10px] inline-flex items-center gap-1"><LinkIcon size={11} /> Open Link</a>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <form onSubmit={handleAddPeriod} className="editorial-panel rounded-3xl p-5 grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end">
+            <select value={ttForm.day_of_week} onChange={(e) => setTtForm({ ...ttForm, day_of_week: e.target.value })} className="input-editorial text-xs">{WEEK_DAYS.map((d) => <option key={d} value={d}>{d}</option>)}</select>
+            <input type="number" min={1} max={10} value={ttForm.period_no} onChange={(e) => setTtForm({ ...ttForm, period_no: e.target.value })} placeholder="Period #" className="input-editorial text-xs" />
+            <input type="text" value={ttForm.time_slot} onChange={(e) => setTtForm({ ...ttForm, time_slot: e.target.value })} placeholder="10:30 - 11:15" className="input-editorial text-xs" />
+            <input type="text" value={ttForm.subject} onChange={(e) => setTtForm({ ...ttForm, subject: e.target.value })} placeholder="Subject *" className="input-editorial text-xs font-bold" required />
+            <input type="text" value={ttForm.teacher_name} onChange={(e) => setTtForm({ ...ttForm, teacher_name: e.target.value })} placeholder="Teacher" className="input-editorial text-xs" />
+            <div className="flex gap-2">
+              <button type="submit" className="btn-pink flex-1 py-2.5 text-xs">Add</button>
+              <button type="button" onClick={() => setPrintTimetable(true)} className="btn-forest px-3 py-2.5 text-xs"><Printer size={14} /></button>
+            </div>
+          </form>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {WEEK_DAYS.map((day) => {
+              const slots = clsTt.filter((s) => s.day_of_week === day).sort((a, b) => a.period_no - b.period_no);
+              return (
+                <div key={day} className="editorial-panel rounded-2xl p-4 space-y-2">
+                  <h4 className="font-serif font-bold text-sm text-[#16382B] border-b border-[#16382B]/15 pb-1.5">{day}</h4>
+                  {slots.length === 0 ? <p className="text-[11px] text-[#647F73]">No periods</p> : slots.map((s) => (
+                    <div key={s.id} className="flex justify-between items-center bg-[#FAF5EA] p-2 rounded-xl text-xs">
+                      <div><p className="font-bold text-[#16382B]">P{s.period_no} · {s.subject}</p><p className="text-[10px] text-[#647F73]">{s.time_slot} · {s.teacher_name}</p></div>
+                      <button onClick={async () => { await supabase.from('timetables').delete().eq('id', s.id); loadAll(); }} className="text-rose-600 p-1"><Trash2 size={13} /></button>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ==============================================================
+// 3. STUDENT PORTAL V2.4 EXTRAS (UPI QR Pay + Homework + Timetable)
+// ==============================================================
+export function StudentV24Panels({ school, student, totalDue, showToast }) {
+  const [amount, setAmount] = useState(totalDue > 0 ? totalDue : 500);
+  const [utr, setUtr] = useState('');
+  const [upiRows, setUpiRows] = useState([]);
+  const [hwRows, setHwRows] = useState([]);
+  const [ttRows, setTtRows] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadExtras = async () => {
+    try {
+      const [{ data: u }, { data: h }, { data: t }] = await Promise.all([
+        supabase.from('upi_payments').select('*').eq('student_id', String(student.id)).order('created_at', { ascending: false }),
+        supabase.from('homework').select('*').eq('class_name', student.student_class).order('created_at', { ascending: false }),
+        supabase.from('timetables').select('*').eq('class_name', student.student_class).order('period_no', { ascending: true }),
+      ]);
+      if (u) setUpiRows(u);
+      if (h) setHwRows(h);
+      if (t) setTtRows(t);
+    } catch (_) {}
+  };
+
+  useEffect(() => { loadExtras(); }, [student?.id]);
+
+  const upiUri = school.upi_id
+    ? `upi://pay?pa=${encodeURIComponent(school.upi_id.trim())}&pn=${encodeURIComponent(school.school_name || 'i MS School')}&am=${Number(amount) || 0}&cu=INR&tn=${encodeURIComponent(`Fee_${student.unique_id}`)}`
+    : '';
+
+  const submitUtr = async (e) => {
+    e.preventDefault();
+    if (!utr.trim() || utr.trim().length < 6) return showToast('Enter a valid 12-digit UTR number.', 'error');
+    setSubmitting(true);
+    const { error } = await supabase.from('upi_payments').insert([{
+      student_id: String(student.id),
+      student_name: student.name,
+      student_class: student.student_class,
+      fee_type: 'Tuition Fee',
+      amount: Number(amount) || 0,
+      utr_number: utr.trim(),
+      status: 'Pending',
+    }]);
+    if (error) showToast('UPI submit failed: ' + error.message, 'error');
+    else {
+      showToast('UTR submitted! Admin will verify and issue receipt.');
+      setUtr('');
+      loadExtras();
+    }
+    setSubmitting(false);
+  };
+
+  return (
+    <div className="space-y-6">
+      {school.upi_id && (
+        <div className="editorial-panel rounded-3xl p-6 space-y-4">
+          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><QrCode size={18} className="text-[#FF3EA5]" /> Pay School Fees via UPI QR</h3>
+          <div className="flex flex-col md:flex-row gap-6 items-center">
+            <div className="bg-white p-3 rounded-2xl border border-[#16382B]/15 shrink-0 text-center">
+              <img src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiUri)}`} alt="UPI QR" className="w-40 h-40 object-contain" />
+              <p className="text-[10px] font-mono font-bold text-[#16382B] mt-1">{school.upi_id}</p>
+            </div>
+            <form onSubmit={submitUtr} className="flex-1 w-full space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div><label className="text-xs font-bold text-[#486357] block mb-1">Amount (₹)</label><input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="input-editorial font-bold" required /></div>
+                <div><label className="text-xs font-bold text-[#486357] block mb-1">12-Digit UTR / Ref No *</label><input type="text" value={utr} onChange={(e) => setUtr(e.target.value)} placeholder="Paste UTR after payment" className="input-editorial font-mono" required /></div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a href={upiUri} className="btn-forest px-4 py-2.5 text-xs">Open UPI App</a>
+                <button type="submit" disabled={submitting} className="btn-pink px-5 py-2.5 text-xs">{submitting ? 'Submitting...' : 'Submit UTR for Verification'}</button>
+              </div>
+              {upiRows.length > 0 && (
+                <div className="pt-2 space-y-1">
+                  {upiRows.slice(0, 3).map((r) => (
+                    <div key={r.id} className="flex justify-between text-xs bg-[#FAF5EA] px-3 py-1.5 rounded-xl">
+                      <span className="font-mono">₹{r.amount} · UTR {r.utr_number}</span>
+                      <span className={`font-bold ${r.status === 'Approved' ? 'text-emerald-700' : r.status === 'Rejected' ? 'text-rose-700' : 'text-amber-700'}`}>{r.status}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="editorial-panel rounded-3xl p-6 space-y-3">
+          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><BookOpen size={18} className="text-[#FF3EA5]" /> Homework &amp; Study Notes</h3>
+          {hwRows.length === 0 ? <p className="text-xs text-[#647F73]">No homework assigned for {student.student_class}.</p> : hwRows.map((hw) => (
+            <div key={hw.id} className="bg-[#FAF5EA] border border-[#16382B]/15 p-4 rounded-2xl space-y-1.5">
+              <div className="flex justify-between text-[10px]"><span className="font-bold text-[#C81B78] uppercase">{hw.subject}</span><span className="text-[#647F73]">Due: {hw.due_date || 'N/A'}</span></div>
+              <p className="font-bold text-sm text-[#16382B]">{hw.title}</p>
+              <p className="text-xs text-[#486357]">{hw.description}</p>
+              {hw.attachment_url && <a href={hw.attachment_url} target="_blank" rel="noopener noreferrer" className="btn-forest px-3 py-1 text-[10px] inline-flex items-center gap-1 mt-1"><LinkIcon size={11} /> Open Notes / Video</a>}
+            </div>
+          ))}
+        </div>
+
+        <div className="editorial-panel rounded-3xl p-6 space-y-3">
+          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><Clock size={18} className="text-[#FF3EA5]" /> Weekly Class Timetable</h3>
+          {ttRows.length === 0 ? <p className="text-xs text-[#647F73]">No class timetable published yet.</p> : (
+            <div className="space-y-2">
+              {WEEK_DAYS.map((day) => {
+                const slots = ttRows.filter((s) => s.day_of_week === day);
+                if (slots.length === 0) return null;
+                return (
+                  <div key={day} className="bg-[#FAF5EA] p-3 rounded-2xl border border-[#16382B]/10">
+                    <p className="text-xs font-bold text-[#16382B] mb-1.5">{day}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {slots.map((s) => (
+                        <span key={s.id} className="bg-white border border-[#16382B]/15 px-2.5 py-1 rounded-xl text-[11px]">
+                          <strong>P{s.period_no}:</strong> {s.subject} <span className="text-[#C81B78]">({s.time_slot})</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ==============================================================
+// 4. BONAFIDE & CHARACTER CERTIFICATE PRINT MODAL
+// ==============================================================
+export function CertificatePrintModal({ school, certModalData, onClose }) {
+  const [certType, setCertType] = useState('BONAFIDE');
+  const [purpose, setPurpose] = useState('Scholarship / Bank Account / Official Verification');
+
+  useEffect(() => {
+    document.body.classList.toggle('printing-a4', Boolean(certModalData));
+    return () => document.body.classList.remove('printing-a4');
+  }, [certModalData]);
+
+  if (!certModalData) return null;
+  const st = certModalData;
+  const isBonafide = certType === 'BONAFIDE';
+
+  return (
+    <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+      <div className="max-w-3xl w-full flex flex-wrap justify-between items-center gap-2 mb-4 no-print">
+        <button onClick={onClose} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
+        <div className="flex gap-2 items-center">
+          <button onClick={() => setCertType('BONAFIDE')} className={`px-3.5 py-1.5 rounded-full text-xs font-bold ${isBonafide ? 'bg-[#16382B] text-[#F6EFE2]' : 'bg-white text-[#16382B]'}`}>Bonafide</button>
+          <button onClick={() => setCertType('CHARACTER')} className={`px-3.5 py-1.5 rounded-full text-xs font-bold ${!isBonafide ? 'bg-[#16382B] text-[#F6EFE2]' : 'bg-white text-[#16382B]'}`}>Character</button>
+          {isBonafide && <input type="text" value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="Purpose..." className="input-editorial py-1.5 text-xs w-48" />}
+          <button onClick={() => window.print()} className="btn-pink px-5 py-2 text-xs flex items-center gap-1.5"><Printer size={15} /> Print PDF</button>
+        </div>
+      </div>
+
+      <div className="keep-light relative overflow-hidden bg-white text-slate-900 max-w-3xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-10 border-4 border-double border-[#16382B]">
+        {school.logo_url && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+            <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="" className="w-64 h-64 object-contain opacity-[0.08]" />
+          </div>
+        )}
+        <div className="relative z-10">
+          <div className="text-center border-b-2 border-[#16382B] pb-5 mb-6">
+            {school.logo_url && <img src={normalizeImageUrl(school.logo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-16 h-16 object-contain mx-auto mb-2" />}
+            <h1 className="text-2xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
+            <p className="text-xs text-slate-600 mt-1">{school.address}</p>
+            <div className="mt-4 inline-block bg-[#16382B] text-[#F6EFE2] px-6 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest">
+              {isBonafide ? 'BONAFIDE STUDENT CERTIFICATE' : 'CHARACTER & CONDUCT CERTIFICATE'}
+            </div>
+          </div>
+
+          <div className="flex justify-between text-xs font-bold mb-8">
+            <span>Ref No: {isBonafide ? 'BF' : 'CH'}-{st.unique_id || '0000'}</span>
+            <span>Date: {new Date().toLocaleDateString('en-IN')}</span>
+          </div>
+
+          <p className="text-center font-bold text-sm text-[#16382B] underline mb-6">TO WHOMSOEVER IT MAY CONCERN</p>
+
+          <p className="text-sm leading-8 text-slate-800 text-justify mb-6">
+            {isBonafide ? (
+              <>This is to certify that <strong>{st.name}</strong>, son/daughter of <strong>{st.father_name || 'N/A'}</strong> and <strong>{st.mother_name || 'N/A'}</strong>, bearing Student Unique ID <strong>{st.unique_id || 'N/A'}</strong>, is a bonafide student of this institution currently enrolled in <strong>{st.student_class}</strong> (Roll No. #{st.roll_no}). According to our school admission register, his/her Date of Birth is <strong>{st.dob || 'N/A'}</strong>.</>
+            ) : (
+              <>This is to certify that <strong>{st.name}</strong>, son/daughter of <strong>{st.father_name || 'N/A'}</strong> and <strong>{st.mother_name || 'N/A'}</strong>, bearing Student Unique ID <strong>{st.unique_id || 'N/A'}</strong>, of <strong>{st.student_class}</strong> (Roll No. #{st.roll_no}), has been a disciplined and sincere student of our institution. To the best of my knowledge, he/she bears a <strong>GOOD</strong> moral character and conduct.</>
+            )}
+          </p>
+
+          {isBonafide && purpose && (
+            <div className="bg-[#FAF5EA] border border-[#16382B]/20 rounded-xl p-3.5 text-xs mb-6">
+              <strong>Purpose of Issue:</strong> {purpose}
+            </div>
+          )}
+
+          <p className="text-xs text-slate-600 mb-16">We wish him/her every success in all future endeavours.</p>
+
+          <div className="flex justify-between items-end pt-8 text-xs font-bold">
+            <div className="text-center"><div className="w-36 border-b border-slate-900 mb-1"></div><p>School Seal / Office</p></div>
+            <div className="text-center"><div className="w-40 border-b border-slate-900 mb-1"></div><p>Principal / Headmaster</p>{school.principal_name && <p className="text-[11px] font-normal text-slate-600">{school.principal_name}</p>}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ==============================================================
+// 5. BULK PVC ID CARD A4 SHEET PRINT MODAL (9 CR80 Cards/Page — Students & Staff)
+// ==============================================================
+export function BulkIdPrintModal({ school, portalUrl, bulkIdData, onClose }) {
+  useEffect(() => {
+    document.body.classList.toggle('printing-a4', Boolean(bulkIdData));
+    return () => document.body.classList.remove('printing-a4');
+  }, [bulkIdData]);
+
+  if (!bulkIdData || !bulkIdData.items?.length) return null;
+  const { type, items } = bulkIdData; // type: 'students' | 'staff'
+  const pages = [];
+  for (let i = 0; i < items.length; i += 9) pages.push(items.slice(i, i + 9));
+
+  return (
+    <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/85 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+      <style dangerouslySetInnerHTML={{ __html: `@media print { @page { size: A4 portrait; margin: 6mm; } }` }} />
+      <div className="max-w-4xl w-full flex justify-between mb-4 no-print">
+        <button onClick={onClose} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
+        <button onClick={() => window.print()} className="btn-pink px-6 py-2.5 text-xs flex items-center gap-2"><Printer size={15} /> Print Bulk Sheet ({items.length} Cards)</button>
+      </div>
+      {pages.map((batch, pIdx) => (
+        <div key={pIdx} className={`keep-light bg-white p-4 grid grid-cols-3 gap-4 justify-items-center mb-6 print:mb-0 ${pIdx < pages.length - 1 ? 'print:break-after-page' : ''}`}>
+          {batch.map((item) => {
+            const isStaff = type === 'staff';
+            const bcVal = isStaff ? (item.phone || String(item.id)) : (item.unique_id || String(item.id));
+            return (
+              <div key={item.id} className="w-[204px] h-[323px] bg-[#16382B] overflow-hidden relative flex flex-col text-[#F6EFE2] rounded-xl border border-dashed border-slate-500">
+                <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#FF3EA5] relative flex flex-col items-center">
+                  <img src={`https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(portalUrl)}`} className="w-5 h-5 rounded bg-white p-0.5 absolute top-1.5 right-1.5" alt="QR" />
+                  {school.logo_url ? <img src={normalizeImageUrl(school.logo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} className="w-6 h-6 rounded-full bg-white object-contain p-0.5 mb-0.5" alt="" /> : <School size={14} />}
+                  <h2 className="font-black text-[8px] uppercase leading-tight px-1">{school.school_name || 'i MS SCHOOL'}</h2>
+                  {school.phone && <p className="text-[5px] font-bold">Tel: {school.phone}{school.email ? ` · ${school.email}` : ''}</p>}
+                </div>
+                <div className="flex justify-center mt-2">
+                  {isStaff ? (
+                    <div className="w-12 h-12 rounded-full bg-[#F6EFE2] text-[#16382B] border-2 border-[#FF3EA5] flex items-center justify-center font-black text-base">
+                      {(item.name || 'ST').split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                    </div>
+                  ) : (
+                    <div className="p-[2px] bg-[#FF3EA5] rounded-full"><img src={getPhotoSrc(item.photo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(item.photo_url)} className="w-12 h-12 rounded-full object-cover bg-[#0E241B]" alt="" /></div>
+                  )}
+                </div>
+                <div className="text-center mt-1 px-2">
+                  <h3 className="font-serif font-bold text-[10.5px] text-[#FFFDF8]">{item.name}</h3>
+                  <span className="inline-block mt-0.5 bg-[#FF3EA5] text-white font-bold text-[7px] px-2.5 py-0.5 rounded-full">
+                    {isStaff ? item.role : `${item.student_class} · Roll #${item.roll_no}`}
+                  </span>
+                </div>
+                <div className="bg-[#0E241B]/80 mx-2.5 rounded-lg px-2 py-1.5 text-[6.8px] space-y-1 mt-1.5 border border-[#F6EFE2]/15">
+                  {isStaff ? (
+                    <>
+                      <div className="flex justify-between"><span>Staff ID:</span><strong className="text-[#FF8DC7]">STF-{String(item.id).slice(0, 6)}</strong></div>
+                      <div className="flex justify-between"><span>Mobile:</span><strong>{item.phone || 'N/A'}</strong></div>
+                      <div className="flex justify-between"><span>Status:</span><strong className="text-emerald-300">ACTIVE</strong></div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex justify-between"><span>Student ID:</span><strong className="text-[#FF8DC7]">{item.unique_id}</strong></div>
+                      <div className="flex justify-between"><span>DOB:</span><strong>{item.dob || 'N/A'}</strong></div>
+                      <div className="flex justify-between"><span>Blood:</span><strong className="text-[#FF63B6]">{item.blood_group || 'N/A'}</strong></div>
+                      <div className="flex justify-between"><span>Phone:</span><strong>{item.phone || 'N/A'}</strong></div>
+                    </>
+                  )}
+                </div>
+                <div className="flex justify-center items-center mt-auto mb-1.5 bg-[#FFFDF8] px-2 py-0.5 mx-4 rounded h-5">
+                  <img src={`https://bwipjs-api.metafloor.com/?bcid=code128&text=${encodeURIComponent(bcVal)}&scale=2&height=8&includetext=false`} alt="bc" className="h-full w-full object-contain" />
+                </div>
+                <div className="w-full h-1.5 bg-[#FF3EA5]" />
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
