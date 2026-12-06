@@ -15,7 +15,7 @@
 
 ---
 
-## Core Modules & Features (v2.4.1)
+## Core Modules & Features (v2.4.2)
 
 ### 1. Multi-Role Portals & Access Control
 * **Three Dedicated Portals:** Separate sign-in flows for **Admin** (Supabase Auth), **Teachers / Staff** (mobile + password), and **Students** (Unique ID + Date of Birth).

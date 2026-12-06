@@ -428,6 +428,11 @@ fun IdCardScreen(
 
     var cardType by remember { mutableStateOf("students") } // "students" | "staff"
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
+    LaunchedEffect(state.activeClasses) {
+        if (selectedClass.isBlank() && state.activeClasses.isNotEmpty()) {
+            selectedClass = state.activeClasses.first()
+        }
+    }
     var selectedStudentId by remember { mutableStateOf<String?>(null) }
     var selectedStaffId by remember { mutableStateOf<String?>(null) }
     var isPrintingId by remember { mutableStateOf(false) }

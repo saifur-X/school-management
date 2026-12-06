@@ -1,5 +1,6 @@
 package com.saifurx.ims.data
 
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -14,6 +15,11 @@ import java.util.concurrent.TimeUnit
 
 class SupabaseRepository(private val sessionStore: SessionStore) {
 
+    var onSessionRefreshed: ((UserSession) -> Unit)? = null
+    var onSessionExpired: (() -> Unit)? = null
+
+    private val refreshLock = Any()
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
@@ -26,8 +32,109 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
     private fun anonKey(): String = sessionStore.getSupabaseAnonKey()
     private fun enc(v: String): String = URLEncoder.encode(v, "UTF-8")
 
-    private fun authBearer(accessToken: String? = null): String {
-        return if (!accessToken.isNullOrBlank()) accessToken else anonKey()
+    private fun isJwtExpiringSoon(jwt: String, bufferSeconds: Long = 120L): Boolean {
+        return try {
+            val parts = jwt.split(".")
+            if (parts.size < 2) return false
+            val payloadBytes = Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+            val payload = JSONObject(String(payloadBytes, Charsets.UTF_8))
+            val exp = payload.optLong("exp", 0L)
+            if (exp <= 0L) false else (System.currentTimeMillis() / 1000L) >= (exp - bufferSeconds)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isJwtAuthError(code: Int, body: String): Boolean {
+        if (code == 401) return true
+        val lower = body.lowercase()
+        return lower.contains("jwt expired") || lower.contains("invalid jwt") || lower.contains("pgrst301")
+    }
+
+    /**
+     * Thread-safe Admin JWT refresh using stored refresh_token.
+     * Returns fresh access_token or null if refresh fails.
+     */
+    fun refreshAdminTokenSync(force: Boolean = false): String? {
+        synchronized(refreshLock) {
+            val current = sessionStore.loadSession() ?: return null
+            if (current.role != UserRole.ADMIN) return null
+
+            // If another thread already refreshed the token while we waited on the lock, reuse it!
+            if (!force && current.accessToken.isNotBlank() && !isJwtExpiringSoon(current.accessToken, 90L)) {
+                return current.accessToken
+            }
+
+            val rToken = current.refreshToken.trim()
+            if (rToken.isBlank() || !sessionStore.isConfigured()) {
+                return null
+            }
+
+            return try {
+                val payload = JSONObject().apply {
+                    put("refresh_token", rToken)
+                }.toString()
+                val req = Request.Builder()
+                    .url("${baseUrl()}/auth/v1/token?grant_type=refresh_token")
+                    .post(payload.toRequestBody(jsonMedia))
+                    .header("apikey", anonKey())
+                    .header("Content-Type", "application/json")
+                    .build()
+
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        if (resp.code == 400 || resp.code == 401) {
+                            onSessionExpired?.invoke()
+                        }
+                        return null
+                    }
+                    val obj = JSONObject(body)
+                    val newAccess = obj.str("access_token")
+                    val newRefresh = obj.str("refresh_token").ifBlank { rToken }
+                    if (newAccess.isBlank()) return null
+
+                    val updatedSession = current.copy(
+                        accessToken = newAccess,
+                        refreshToken = newRefresh
+                    )
+                    sessionStore.saveSession(updatedSession)
+                    onSessionRefreshed?.invoke(updatedSession)
+                    newAccess
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    suspend fun ensureFreshAdminSession(): UserSession? = withContext(Dispatchers.IO) {
+        val current = sessionStore.loadSession() ?: return@withContext null
+        if (current.role != UserRole.ADMIN) return@withContext current
+        if (current.accessToken.isBlank() || isJwtExpiringSoon(current.accessToken, 120L)) {
+            refreshAdminTokenSync(force = true)
+        }
+        sessionStore.loadSession()
+    }
+
+    private fun resolveBearer(passedToken: String?): String {
+        val stored = sessionStore.loadSession()
+        if (stored?.role == UserRole.ADMIN && !passedToken.isNullOrBlank()) {
+            // Always prefer the latest stored Admin access token over a potentially stale passedToken
+            val candidate = stored.accessToken.ifBlank { passedToken }
+            if (isJwtExpiringSoon(candidate, 120L)) {
+                val refreshed = refreshAdminTokenSync(force = false)
+                if (!refreshed.isNullOrBlank()) return refreshed
+            }
+            return candidate
+        }
+        return if (!passedToken.isNullOrBlank()) passedToken else anonKey()
+    }
+
+    private fun canAttemptAdminRefresh(passedToken: String?): Boolean {
+        if (passedToken.isNullOrBlank()) return false
+        val stored = sessionStore.loadSession() ?: return false
+        return stored.role == UserRole.ADMIN && stored.refreshToken.isNotBlank()
     }
 
     private fun JSONObject.str(key: String, fallback: String = ""): String {
@@ -119,18 +226,36 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         withContext(Dispatchers.IO) {
             try {
                 val payload = JSONObject().apply { put("password", newPassword) }.toString()
-                val req = Request.Builder()
-                    .url("${baseUrl()}/auth/v1/user")
-                    .put(payload.toRequestBody(jsonMedia))
-                    .header("apikey", anonKey())
-                    .header("Authorization", "Bearer $accessToken")
-                    .header("Content-Type", "application/json")
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    if (resp.isSuccessful) Result.success(Unit)
-                    else Result.failure(Exception(extractErrorDetail(body, resp.code, "Password update failed")))
+                var bearer = resolveBearer(accessToken)
+                for (attempt in 0..1) {
+                    val req = Request.Builder()
+                        .url("${baseUrl()}/auth/v1/user")
+                        .put(payload.toRequestBody(jsonMedia))
+                        .header("apikey", anonKey())
+                        .header("Authorization", "Bearer $bearer")
+                        .header("Content-Type", "application/json")
+                        .build()
+                    var retry = false
+                    var result: Result<Unit>? = null
+                    client.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (resp.isSuccessful) {
+                            result = Result.success(Unit)
+                        } else if (attempt == 0 && isJwtAuthError(resp.code, body) && canAttemptAdminRefresh(accessToken)) {
+                            val fresh = refreshAdminTokenSync(force = true)
+                            if (!fresh.isNullOrBlank()) {
+                                bearer = fresh
+                                retry = true
+                            } else {
+                                result = Result.failure(Exception("Session expired. Please sign in again."))
+                            }
+                        } else {
+                            result = Result.failure(Exception(extractErrorDetail(body, resp.code, "Password update failed")))
+                        }
+                    }
+                    if (!retry && result != null) return@withContext result!!
                 }
+                Result.failure(Exception("Session expired. Please sign in again."))
             } catch (e: Exception) {
                 Result.failure(Exception("Password update failed: ${e.message}"))
             }
@@ -342,6 +467,16 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         }
     }
 
+    suspend fun fetchFreshStudent(id: String): StudentRecord? = withContext(Dispatchers.IO) {
+        if (id.isBlank()) return@withContext null
+        try {
+            val arr = executeGetArray("${baseUrl()}/rest/v1/students?id=eq.${enc(id)}&select=*&limit=1")
+            if (arr.length() > 0) parseStudent(arr.getJSONObject(0)) else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun fetchStaff(token: String? = null): List<StaffRecord> = withContext(Dispatchers.IO) {
         val arr = executeGetArray("${baseUrl()}/rest/v1/staff?select=*&order=id.asc", token)
         List(arr.length()) { i -> parseStaff(arr.getJSONObject(i)) }
@@ -349,19 +484,30 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     suspend fun saveStaff(staff: StaffRecord, perms: Map<String, Boolean>, token: String?): Result<Unit> =
         withContext(Dispatchers.IO) {
-            val payload = JSONObject().apply {
+            val basePayload = JSONObject().apply {
                 put("name", staff.name.trim())
                 put("role", staff.role.ifBlank { "Teacher" })
                 put("phone", staff.phone.trim())
                 put("password", staff.password.trim())
                 putNum("salary", staff.salary)
                 put("status", staff.status.ifBlank { "Active" })
+            }
+            val fullPayload = JSONObject(basePayload.toString()).apply {
                 put("permissions", Permissions.toJsonObject(perms))
             }
-            if (staff.id.isNotBlank()) {
-                executePatch("${baseUrl()}/rest/v1/staff?id=eq.${enc(staff.id)}", payload.toString(), token)
+            val res = if (staff.id.isNotBlank()) {
+                executePatch("${baseUrl()}/rest/v1/staff?id=eq.${enc(staff.id)}", fullPayload.toString(), token)
             } else {
-                executePost("${baseUrl()}/rest/v1/staff", payload.toString(), token)
+                executePost("${baseUrl()}/rest/v1/staff", fullPayload.toString(), token)
+            }
+            if (res.isFailure && (res.exceptionOrNull()?.message?.contains("permissions", ignoreCase = true) == true)) {
+                if (staff.id.isNotBlank()) {
+                    executePatch("${baseUrl()}/rest/v1/staff?id=eq.${enc(staff.id)}", basePayload.toString(), token)
+                } else {
+                    executePost("${baseUrl()}/rest/v1/staff", basePayload.toString(), token)
+                }
+            } else {
+                res
             }
         }
 
@@ -870,6 +1016,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             try {
                 if (selection.erpTransactions || selection.students) {
                     executeDelete("${baseUrl()}/rest/v1/erp_transactions?id=not.is.null", token)
+                    runCatching { executeDelete("${baseUrl()}/rest/v1/upi_payments?id=not.is.null", token) }
                 }
                 if (selection.attendance || selection.students) {
                     executeDelete("${baseUrl()}/rest/v1/attendance?id=not.is.null", token)
@@ -885,6 +1032,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                     executeDelete("${baseUrl()}/rest/v1/notices?id=not.is.null", token)
                 }
                 if (selection.staff) {
+                    runCatching { executeDelete("${baseUrl()}/rest/v1/staff_payroll?id=not.is.null", token) }
                     executeDelete("${baseUrl()}/rest/v1/staff?id=not.is.null", token)
                 }
                 if (selection.classConfigs) {
@@ -899,99 +1047,105 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             }
         }
 
-    // ==================== LOW-LEVEL HTTP HELPERS ====================
+    // ==================== LOW-LEVEL HTTP HELPERS (AUTO JWT REFRESH & 401 RETRY) ====================
 
     private fun executeGetArray(url: String, token: String? = null): JSONArray {
-        val req = Request.Builder()
-            .url(url)
-            .get()
-            .header("apikey", anonKey())
-            .header("Authorization", "Bearer ${authBearer(token)}")
-            .build()
-        client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw IllegalStateException(extractErrorDetail(body, resp.code, "Request error"))
-            return if (body.trim().startsWith("[")) JSONArray(body) else JSONArray()
-        }
-    }
-
-    private fun executePost(url: String, jsonBody: String, token: String?): Result<Unit> {
-        return try {
+        var bearer = resolveBearer(token)
+        var lastError = "Request error"
+        for (attempt in 0..1) {
             val req = Request.Builder()
                 .url(url)
-                .post(jsonBody.toRequestBody(jsonMedia))
+                .get()
                 .header("apikey", anonKey())
-                .header("Authorization", "Bearer ${authBearer(token)}")
-                .header("Content-Type", "application/json")
-                .header("Prefer", "return=minimal")
+                .header("Authorization", "Bearer $bearer")
                 .build()
+            var retry = false
+            var parsed: JSONArray? = null
             client.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) Result.success(Unit)
-                else Result.failure(Exception(extractErrorDetail(body, resp.code, "Save error")))
+                if (resp.isSuccessful) {
+                    parsed = if (body.trim().startsWith("[")) JSONArray(body) else JSONArray()
+                } else if (attempt == 0 && isJwtAuthError(resp.code, body) && canAttemptAdminRefresh(token)) {
+                    val fresh = refreshAdminTokenSync(force = true)
+                    if (!fresh.isNullOrBlank()) {
+                        bearer = fresh
+                        retry = true
+                    } else {
+                        lastError = extractErrorDetail(body, resp.code, "Session expired")
+                    }
+                } else {
+                    lastError = extractErrorDetail(body, resp.code, "Request error")
+                }
             }
+            if (parsed != null) return parsed!!
+            if (!retry) throw IllegalStateException(lastError)
+        }
+        throw IllegalStateException(lastError)
+    }
+
+    private fun executeWrite(
+        method: String,
+        url: String,
+        jsonBody: String?,
+        token: String?,
+        preferHeader: String?,
+        errorPrefix: String
+    ): Result<Unit> {
+        return try {
+            var bearer = resolveBearer(token)
+            for (attempt in 0..1) {
+                val builder = Request.Builder()
+                    .url(url)
+                    .header("apikey", anonKey())
+                    .header("Authorization", "Bearer $bearer")
+                if (jsonBody != null) {
+                    builder.header("Content-Type", "application/json")
+                }
+                if (!preferHeader.isNullOrBlank()) {
+                    builder.header("Prefer", preferHeader)
+                }
+                when (method) {
+                    "POST" -> builder.post((jsonBody ?: "{}").toRequestBody(jsonMedia))
+                    "PATCH" -> builder.patch((jsonBody ?: "{}").toRequestBody(jsonMedia))
+                    "DELETE" -> builder.delete()
+                }
+                var retry = false
+                var outcome: Result<Unit>? = null
+                client.newCall(builder.build()).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) {
+                        outcome = Result.success(Unit)
+                    } else if (attempt == 0 && isJwtAuthError(resp.code, body) && canAttemptAdminRefresh(token)) {
+                        val fresh = refreshAdminTokenSync(force = true)
+                        if (!fresh.isNullOrBlank()) {
+                            bearer = fresh
+                            retry = true
+                        } else {
+                            outcome = Result.failure(Exception("Session expired. Please sign in again."))
+                        }
+                    } else {
+                        outcome = Result.failure(Exception(extractErrorDetail(body, resp.code, errorPrefix)))
+                    }
+                }
+                if (!retry && outcome != null) return outcome!!
+            }
+            Result.failure(Exception("Session expired. Please sign in again."))
         } catch (e: Exception) {
             Result.failure(Exception("Network error: ${e.message}"))
         }
     }
 
-    private fun executeUpsert(url: String, jsonBody: String, token: String?): Result<Unit> {
-        return try {
-            val req = Request.Builder()
-                .url(url)
-                .post(jsonBody.toRequestBody(jsonMedia))
-                .header("apikey", anonKey())
-                .header("Authorization", "Bearer ${authBearer(token)}")
-                .header("Content-Type", "application/json")
-                .header("Prefer", "resolution=merge-duplicates,return=minimal")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) Result.success(Unit)
-                else Result.failure(Exception(extractErrorDetail(body, resp.code, "Sync error")))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception("Network error: ${e.message}"))
-        }
-    }
+    private fun executePost(url: String, jsonBody: String, token: String?): Result<Unit> =
+        executeWrite("POST", url, jsonBody, token, "return=minimal", "Save error")
 
-    private fun executePatch(url: String, jsonBody: String, token: String?): Result<Unit> {
-        return try {
-            val req = Request.Builder()
-                .url(url)
-                .patch(jsonBody.toRequestBody(jsonMedia))
-                .header("apikey", anonKey())
-                .header("Authorization", "Bearer ${authBearer(token)}")
-                .header("Content-Type", "application/json")
-                .header("Prefer", "return=minimal")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) Result.success(Unit)
-                else Result.failure(Exception(extractErrorDetail(body, resp.code, "Update error")))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception("Network error: ${e.message}"))
-        }
-    }
+    private fun executeUpsert(url: String, jsonBody: String, token: String?): Result<Unit> =
+        executeWrite("POST", url, jsonBody, token, "resolution=merge-duplicates,return=minimal", "Sync error")
 
-    private fun executeDelete(url: String, token: String?): Result<Unit> {
-        return try {
-            val req = Request.Builder()
-                .url(url)
-                .delete()
-                .header("apikey", anonKey())
-                .header("Authorization", "Bearer ${authBearer(token)}")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) Result.success(Unit)
-                else Result.failure(Exception(extractErrorDetail(body, resp.code, "Delete error")))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception("Network error: ${e.message}"))
-        }
-    }
+    private fun executePatch(url: String, jsonBody: String, token: String?): Result<Unit> =
+        executeWrite("PATCH", url, jsonBody, token, "return=minimal", "Update error")
+
+    private fun executeDelete(url: String, token: String?): Result<Unit> =
+        executeWrite("DELETE", url, null, token, null, "Delete error")
 
     // ==================== PARSERS ====================
 

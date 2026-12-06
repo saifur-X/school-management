@@ -70,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -181,6 +182,26 @@ fun AdminDashboardScreen(
     // Pressing Android Back on any sub-tab returns smoothly to Home
     BackHandler(enabled = activeSection != AppSection.HOME) {
         activeSection = AppSection.HOME
+    }
+
+    // Redirect teacher back to Home immediately if Admin revokes access to current module
+    LaunchedEffect(state.session, activeSection) {
+        if (isTeacher && activeSection != AppSection.HOME) {
+            val allowed = when (activeSection) {
+                AppSection.HOME -> true
+                AppSection.STUDENTS -> state.can("students")
+                AppSection.ATTENDANCE -> state.can("attendance")
+                AppSection.ERP, AppSection.ACCOUNTS_PAYROLL -> state.can("erp")
+                AppSection.MARK_ENTRY -> state.can("mark_entry")
+                AppSection.ADMIT_CARDS -> state.can("mark_entry") || state.can("idcard")
+                AppSection.ID_CARDS -> state.can("idcard")
+                AppSection.HOMEWORK_TIMETABLE -> state.can("attendance") || state.can("mark_entry")
+                AppSection.STAFF -> state.can("staff")
+                AppSection.CLASS_CONFIG -> state.can("class_mgmt")
+                AppSection.PROFILE -> state.can("profile")
+            }
+            if (!allowed) activeSection = AppSection.HOME
+        }
     }
 
     val bottomTabs = remember(state.session) {

@@ -234,6 +234,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
 
     init {
+        repo.onSessionRefreshed = { freshSession ->
+            _ui.update { it.copy(session = freshSession) }
+        }
+        repo.onSessionExpired = {
+            store.clearSession()
+            _ui.update {
+                it.copy(
+                    session = null,
+                    isLoading = false,
+                    isSubmitting = false,
+                    toastMessage = "Admin session expired. Please sign in again.",
+                    toastIsError = true
+                )
+            }
+        }
         bootstrap()
     }
 
@@ -399,16 +414,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             supervisorScope {
                 try {
                     if (session.role == UserRole.STUDENT && session.student != null) {
+                        val freshStudent = runCatching { repo.fetchFreshStudent(session.student.id) }.getOrNull()
+                        if (freshStudent != null && !freshStudent.isActive) {
+                            logout()
+                            showToast("Your student profile is currently inactive.", isError = true)
+                            return@supervisorScope
+                        }
+                        val activeStudent = freshStudent ?: session.student
+                        val updatedSession = session.copy(student = activeStudent)
+                        if (freshStudent != null) store.saveSession(updatedSession)
+
                         val schoolDef = async { runCatching { repo.fetchSchoolSettings() }.getOrNull() }
                         val cfgDef = async { runCatching { repo.fetchClassConfigs() }.getOrElse { _ui.value.classConfigs } }
                         val noticeDef = async { runCatching { repo.fetchNotices() }.getOrElse { _ui.value.notices } }
-                        val bundleDef = async { runCatching { repo.fetchStudentPortalData(session.student.id, session.student.studentClass) }.getOrElse { StudentPortalBundle() } }
+                        val bundleDef = async { runCatching { repo.fetchStudentPortalData(activeStudent.id, activeStudent.studentClass) }.getOrElse { StudentPortalBundle() } }
 
                         val freshSchool = schoolDef.await()
                         if (freshSchool != null) store.saveSchoolCache(freshSchool)
 
                         _ui.update {
                             it.copy(
+                                session = updatedSession,
                                 school = freshSchool ?: it.school,
                                 classConfigs = cfgDef.await(),
                                 notices = noticeDef.await(),
@@ -417,7 +443,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                     } else {
-                        var activeSession = session
+                        var activeSession = if (session.role == UserRole.ADMIN) {
+                            val refreshed = runCatching { repo.ensureFreshAdminSession() }.getOrNull()
+                            if (refreshed == null && store.loadSession() == null) {
+                                _ui.update { it.copy(isLoading = false) }
+                                return@supervisorScope
+                            }
+                            refreshed ?: session
+                        } else {
+                            session
+                        }
                         if (session.role == UserRole.TEACHER && session.teacher != null) {
                             val freshTeacher = runCatching { repo.fetchFreshTeacher(session.teacher.id) }.getOrNull()
                             if (freshTeacher != null) {
@@ -488,7 +523,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 repo.updateStudent(student, token())
             } else {
                 val roll = _ui.value.nextRollForClass(student.studentClass)
-                val uid = repo.getNextUniqueId(token())
+                val dbUid = repo.getNextUniqueId(token())
+                val existingNumericIds = _ui.value.students.mapNotNull { it.uniqueId.trim().toIntOrNull() }
+                val localLowest = existingNumericIds.minOrNull()?.let { if (it > 1000) it - 1 else 99999 } ?: 99999
+                var uid = minOf(dbUid, localLowest)
+                while (existingNumericIds.contains(uid) && uid > 1000) uid -= 1
                 repo.insertStudent(student, roll, uid, token())
             }
             _ui.update { it.copy(isSubmitting = false) }

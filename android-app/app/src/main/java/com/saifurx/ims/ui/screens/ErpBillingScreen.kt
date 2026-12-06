@@ -99,6 +99,11 @@ fun ErpBillingScreen(
 
     var erpViewMode by remember { mutableStateOf("billing") } // "billing" | "defaulters" | "upi"
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
+    LaunchedEffect(state.activeClasses) {
+        if (selectedClass.isBlank() && state.activeClasses.isNotEmpty()) {
+            selectedClass = state.activeClasses.first()
+        }
+    }
     var selectedStudentId by remember { mutableStateOf<String?>(null) }
     var selectedFeeHeads by remember { mutableStateOf(listOf("Tuition Fee")) }
 

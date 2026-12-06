@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -139,7 +140,11 @@ fun StudentPortalScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onRefresh) {
-                        Icon(Icons.Rounded.Refresh, "Refresh", tint = palette.textPrimary)
+                        if (state.isLoading) {
+                            CircularProgressIndicator(color = palette.hotPink, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        } else {
+                            Icon(Icons.Rounded.Refresh, "Refresh", tint = palette.textPrimary)
+                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

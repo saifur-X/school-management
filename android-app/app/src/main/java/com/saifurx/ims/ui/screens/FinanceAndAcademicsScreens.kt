@@ -448,6 +448,11 @@ fun HomeworkTimetableScreen(
 
     var subTab by remember { mutableStateOf("homework") } // "homework" | "timetable"
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull() ?: "Class 1") }
+    LaunchedEffect(state.activeClasses) {
+        if (state.activeClasses.isNotEmpty() && state.activeClasses.none { Formatters.isSameClass(it, selectedClass) }) {
+            selectedClass = state.activeClasses.first()
+        }
+    }
     var selectedDay by remember { mutableStateOf("Monday") }
     var showHwDialog by remember { mutableStateOf(false) }
     var showTtDialog by remember { mutableStateOf(false) }

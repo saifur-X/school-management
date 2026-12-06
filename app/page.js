@@ -3270,17 +3270,20 @@ export default function Dashboard() {
                               {u.status === 'Pending' && (
                                 <>
                                   <button
+                                    disabled={isProcessing}
                                     onClick={async () => {
+                                      setIsProcessing(true);
                                       const { error } = await supabase.from('erp_transactions').insert([{
                                         student_id: u.student_id, fee_type: u.fee_type || 'Tuition Fee', amount: Number(u.amount), discount: 0, final_amount: Number(u.amount), paid_amount: Number(u.amount), pending_amount: 0, status: 'Paid',
                                       }]);
                                       if (!error) {
                                         await supabase.from('upi_payments').update({ status: 'Approved' }).eq('id', u.id);
                                         showToast('UPI Payment Approved & Receipt Credited!');
-                                        fetchData();
+                                        await fetchData();
                                       } else showToast(error.message, 'error');
+                                      setIsProcessing(false);
                                     }}
-                                    className="bg-emerald-700 text-white px-3 py-1.5 rounded-full text-xs font-bold"
+                                    className="bg-emerald-700 text-white px-3 py-1.5 rounded-full text-xs font-bold disabled:opacity-50"
                                   >Approve</button>
                                   <button
                                     onClick={async () => {
@@ -4258,6 +4261,7 @@ export default function Dashboard() {
                         <p className="flex items-center gap-2.5"><Phone size={15} className="text-[#16382B]" /> <span>{school.alternate_phone || 'N/A'}</span></p>
                         <p className="flex items-center gap-2.5"><Mail size={15} className="text-[#FF3EA5]" /> <span>{school.email || 'N/A'}</span></p>
                         <p className="flex items-center gap-2.5"><Globe size={15} className="text-[#16382B]" /> <span>{school.website || 'N/A'}</span></p>
+                        <p className="flex items-center gap-2.5"><Key size={15} className="text-[#FF3EA5]" /> <span className="font-mono font-bold">{school.upi_id || 'UPI ID not set'}</span></p>
                       </div>
 
                       <div className="bg-[#FAF5EA] border border-[#16382B]/15 p-5 rounded-2xl space-y-3.5 text-xs">
