@@ -56,10 +56,10 @@ import kotlin.math.roundToLong
 
 object NativePdfEngine {
 
-    private const val COLOR_FOREST = 0xFF16382B.toInt()
-    private const val COLOR_CREAM = 0xFFF6EFE2.toInt()
-    private const val COLOR_CREAM_SOFT = 0xFFFAF5EA.toInt()
-    private const val COLOR_PINK = 0xFF881D3D.toInt()
+    private const val COLOR_FOREST = 0xFF0F172A.toInt()
+    private const val COLOR_CREAM = 0xFFF1F5F9.toInt()
+    private const val COLOR_CREAM_SOFT = 0xFFF8FAFC.toInt()
+    private const val COLOR_PINK = 0xFF2563EB.toInt()
     private const val COLOR_SLATE = 0xFF1E293B.toInt()
     private const val COLOR_MUTED = 0xFF475569.toInt()
     private const val COLOR_LINE = 0xFFCBD5E1.toInt()
@@ -511,7 +511,7 @@ object NativePdfEngine {
             )
 
             // Student Info Strip
-            fillPaint.color = 0xE6FAF5EA.toInt() // slightly translucent so watermark still breathes cleanly
+            fillPaint.color = 0xE6F8FAFC.toInt() // slightly translucent so watermark still breathes cleanly
             c.drawRoundRect(RectF(38f, 112f, 804f, 158f), 8f, 8f, fillPaint)
             strokePaint.strokeWidth = 1f
             strokePaint.color = COLOR_LINE
@@ -528,7 +528,7 @@ object NativePdfEngine {
             var y = 172f
             val cols = floatArrayOf(38f, 260f, 345f, 430f, 515f, 600f, 715f, 804f)
             val headers = listOf("Subject", "Oral Max", "Oral Obt", "Theory Max", "Theory Obt", "Total", "Grade")
-            fillPaint.color = 0xEBEFE6D5.toInt()
+            fillPaint.color = 0xEBE2E8F0.toInt()
             c.drawRect(cols.first(), y, cols.last(), y + 24f, fillPaint)
             strokePaint.color = COLOR_SLATE
             c.drawRect(cols.first(), y, cols.last(), y + 24f, strokePaint)
@@ -578,7 +578,7 @@ object NativePdfEngine {
             val passed = !failedAny && maxTotal > 0
 
             y += 12f
-            fillPaint.color = 0xE6FAF5EA.toInt()
+            fillPaint.color = 0xE6F8FAFC.toInt()
             c.drawRoundRect(RectF(38f, y, 804f, y + 36f), 8f, 8f, fillPaint)
             strokePaint.color = COLOR_LINE
             c.drawRoundRect(RectF(38f, y, 804f, y + 36f), 8f, 8f, strokePaint)
@@ -719,7 +719,7 @@ object NativePdfEngine {
         val photoRadius = 19.5f
         fill.color = COLOR_PINK
         c.drawCircle(76.5f, photoCy, photoRadius + 2.0f, fill)
-        fill.color = 0xFF0E241B.toInt()
+        fill.color = 0xFF1E293B.toInt()
         c.drawCircle(76.5f, photoCy, photoRadius, fill)
 
         if (photoBmp != null) {
@@ -736,9 +736,9 @@ object NativePdfEngine {
 
         // Student Name (Serif Bold) & Hot Pink Class/Roll Pill
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFFFDF8.toInt()
+            color = 0xFFFFFFFF.toInt()
             textSize = 9.3f
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         c.drawText(student.name.take(24), 76.5f, 123.5f, namePaint)
@@ -753,15 +753,15 @@ object NativePdfEngine {
         )
 
         // Dark info box
-        fill.color = 0xCC0E241B.toInt()
+        fill.color = 0xCC1E293B.toInt()
         c.drawRoundRect(RectF(12f, 146f, 141f, 200f), 8f, 8f, fill)
-        stroke.color = 0x26F6EFE2
+        stroke.color = 0x26E2E8F0
         stroke.strokeWidth = 0.6f
         c.drawRoundRect(RectF(12f, 146f, 141f, 200f), 8f, 8f, stroke)
 
-        val lblP = paint(0xA6F6EFE2.toInt(), 5.8f)
+        val lblP = paint(0xFF94A3B8.toInt(), 5.8f)
         val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }
-        val pinkValP = paint(0xFFF2A4BC.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        val pinkValP = paint(0xFF93C5FD.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
 
         c.drawText("Student ID:", 19f, 158.5f, lblP)
         c.drawText(student.uniqueId.ifBlank { "N/A" }, 134f, 158.5f, pinkValP)
@@ -777,7 +777,7 @@ object NativePdfEngine {
 
         // Real Scannable ZXing Code-128 Barcode inside White Strip
         val bcBox = RectF(15f, 208f, 138f, 232f)
-        fill.color = 0xFFFFFDF8.toInt()
+        fill.color = 0xFFFFFFFF.toInt()
         c.drawRoundRect(bcBox, 4f, 4f, fill)
         if (code128Bmp != null) {
             drawBitmapFit(c, code128Bmp, RectF(bcBox.left + 8f, bcBox.top + 3f, bcBox.right - 8f, bcBox.bottom - 3f))
@@ -924,7 +924,7 @@ object NativePdfEngine {
         // Student Details Box (Left) + Student Photo Box (Right)
         val infoTop = topOffset + 75f
         val photoBox = RectF(right - 88f, infoTop, right - 16f, infoTop + 88f)
-        fill.color = 0xE6FAF5EA.toInt()
+        fill.color = 0xE6F8FAFC.toInt()
         canvas.drawRoundRect(RectF(left + 14f, infoTop, right - 98f, infoTop + 88f), 8f, 8f, fill)
         stroke.color = COLOR_LINE
         stroke.strokeWidth = 0.9f
@@ -979,7 +979,7 @@ object NativePdfEngine {
                 rowPair.forEachIndexed { colIdx, slot ->
                     val rx = left + 14f + colIdx * colWidth
                     val rBox = RectF(rx, y, rx + colWidth - 4f, y + rowH)
-                    fill.color = 0xE6FAF5EA.toInt()
+                    fill.color = 0xE6F8FAFC.toInt()
                     canvas.drawRect(rBox, fill)
                     stroke.color = COLOR_LINE
                     stroke.strokeWidth = 0.7f
@@ -1149,7 +1149,7 @@ object NativePdfEngine {
         val photoRadius = 19.5f
         fill.color = COLOR_PINK
         c.drawCircle(76.5f, photoCy, photoRadius + 2.0f, fill)
-        fill.color = 0xFF0E241B.toInt()
+        fill.color = 0xFF1E293B.toInt()
         c.drawCircle(76.5f, photoCy, photoRadius, fill)
         if (photoBmp != null) {
             drawBitmapCircleCrop(c, photoBmp, 76.5f, photoCy, photoRadius)
@@ -1159,9 +1159,9 @@ object NativePdfEngine {
         }
 
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFFFDF8.toInt()
+            color = 0xFFFFFFFF.toInt()
             textSize = 9.3f
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         c.drawText(student.name.take(24), 76.5f, 123.5f, namePaint)
@@ -1170,11 +1170,11 @@ object NativePdfEngine {
         c.drawRoundRect(RectF(33f, 128f, 120f, 140f), 6.0f, 6.0f, fill)
         c.drawText("${student.studentClass} · Roll #${student.rollNo}", 76.5f, 136.2f, paint(Color.WHITE, 6.3f, bold = true).apply { textAlign = Paint.Align.CENTER })
 
-        fill.color = 0xCC0E241B.toInt()
+        fill.color = 0xCC1E293B.toInt()
         c.drawRoundRect(RectF(12f, 146f, 141f, 200f), 8f, 8f, fill)
-        val lblP = paint(0xA6F6EFE2.toInt(), 5.8f)
+        val lblP = paint(0xFF94A3B8.toInt(), 5.8f)
         val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }
-        val pinkValP = paint(0xFFF2A4BC.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        val pinkValP = paint(0xFF93C5FD.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
 
         c.drawText("Student ID:", 19f, 158.5f, lblP); c.drawText(student.uniqueId.ifBlank { "N/A" }, 134f, 158.5f, pinkValP)
         c.drawText("DOB:", 19f, 170.5f, lblP); c.drawText(student.dob.ifBlank { "N/A" }, 134f, 170.5f, valP)
@@ -1182,7 +1182,7 @@ object NativePdfEngine {
         c.drawText("Emergency:", 19f, 194.5f, lblP); c.drawText(student.phone.ifBlank { "N/A" }, 134f, 194.5f, valP)
 
         val bcBox = RectF(15f, 208f, 138f, 232f)
-        fill.color = 0xFFFFFDF8.toInt()
+        fill.color = 0xFFFFFFFF.toInt()
         c.drawRoundRect(bcBox, 4f, 4f, fill)
         if (code128Bmp != null) {
             drawBitmapFit(c, code128Bmp, RectF(bcBox.left + 8f, bcBox.top + 3f, bcBox.right - 8f, bcBox.bottom - 3f))
@@ -1269,7 +1269,7 @@ object NativePdfEngine {
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
         // Deep Charcoal-Emerald Staff Identity background
-        fill.color = 0xFF0E241B.toInt()
+        fill.color = 0xFF1E293B.toInt()
         c.drawRect(0f, 0f, w, h, fill)
 
         val headerH = 66f
@@ -1322,25 +1322,25 @@ object NativePdfEngine {
         c.drawText(initials.ifBlank { "ST" }, 76.5f, 113.5f, paint(COLOR_FOREST, 14f, bold = true).apply { textAlign = Paint.Align.CENTER })
 
         val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFFFDF8.toInt(); textSize = 9.5f
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER
+            color = 0xFFFFFFFF.toInt(); textSize = 9.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER
         }
         c.drawText(staff.name.take(24), 76.5f, 140f, namePaint)
 
-        fill.color = 0xFF1F5943.toInt()
+        fill.color = 0xFF1E3A8A.toInt()
         c.drawRoundRect(RectF(32f, 144f, 121f, 156f), 6f, 6f, fill)
         c.drawText(staff.role.uppercase().take(20), 76.5f, 152.2f, paint(COLOR_CREAM, 6.2f, bold = true).apply { textAlign = Paint.Align.CENTER })
 
-        fill.color = 0xFF16382B.toInt()
+        fill.color = 0xFF0F172A.toInt()
         c.drawRoundRect(RectF(12f, 162f, 141f, 200f), 8f, 8f, fill)
-        val lblP = paint(0xA6F6EFE2.toInt(), 5.8f)
+        val lblP = paint(0xFF94A3B8.toInt(), 5.8f)
         val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }
         c.drawText("Staff ID:", 19f, 174f, lblP); c.drawText("STF-${staff.id.take(6)}", 134f, 174f, valP)
         c.drawText("Mobile:", 19f, 185.5f, lblP); c.drawText(staff.phone.ifBlank { "N/A" }, 134f, 185.5f, valP)
         c.drawText("Status:", 19f, 197f, lblP); c.drawText(if (staff.isActive) "ACTIVE" else "PAUSED", 134f, 197f, paint(0xFF6EE7B7.toInt(), 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT })
 
         val bcBox = RectF(15f, 208f, 138f, 232f)
-        fill.color = 0xFFFFFDF8.toInt()
+        fill.color = 0xFFFFFFFF.toInt()
         c.drawRoundRect(bcBox, 4f, 4f, fill)
         if (code128Bmp != null) {
             drawBitmapFit(c, code128Bmp, RectF(bcBox.left + 8f, bcBox.top + 3f, bcBox.right - 8f, bcBox.bottom - 3f))

@@ -182,8 +182,8 @@ fun ErpBillingScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("ERP Billing & ", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
-                    Text("Fees", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+                    Text("ERP Billing & ", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
+                    Text("Fees", fontSize = 22.sp, fontWeight = FontWeight.Bold,  fontFamily = FontFamily.SansSerif, color = palette.hotPink)
                 }
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -224,12 +224,12 @@ fun ErpBillingScreen(
                     border = BorderStroke(1.dp, palette.forestBorder)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Text("COLLECTED", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xB8F6EFE2))
+                        Text("COLLECTED", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8))
                         Spacer(modifier = Modifier.height(4.dp))
                         AnimatedCounterText(
                             targetValue = state.totalCollectedRevenue,
                             prefix = "₹",
-                            color = Color(0xFFFFFDF8),
+                            color = Color(0xFFFFFFFF),
                             fontSize = 19.sp
                         )
                     }
@@ -287,7 +287,7 @@ fun ErpBillingScreen(
                                     Formatters.formatInr(req.amount.roundToLong()),
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontFamily = FontFamily.Serif,
+                                    fontFamily = FontFamily.SansSerif,
                                     color = palette.emeraldText
                                 )
                             }
@@ -463,7 +463,7 @@ fun ErpBillingScreen(
                                         selectedStudentId = null
                                     }
                                 ) {
-                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                                 }
                             }
                         }
@@ -530,7 +530,7 @@ fun ErpBillingScreen(
                                     "Fee Tracker (${selectedClassCfg?.academicYear ?: "2026"})",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Serif,
+                                    fontFamily = FontFamily.SansSerif,
                                     color = palette.textPrimary
                                 )
                                 Box(
@@ -586,7 +586,7 @@ fun ErpBillingScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Collect Payment", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                            Text("Collect Payment", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
 
                             // Fee Heads Multi-Select
                             Row(
@@ -613,7 +613,7 @@ fun ErpBillingScreen(
                                             receivingStr = due.roundToLong().toString()
                                         }
                                     ) {
-                                        Text(head, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                                        Text(head, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
                                     }
                                 }
                             }
@@ -634,7 +634,7 @@ fun ErpBillingScreen(
                                         Formatters.formatInr(currentArrears.roundToLong()),
                                         fontSize = 20.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontFamily = FontFamily.Serif,
+                                        fontFamily = FontFamily.SansSerif,
                                         color = palette.pinkTintText
                                     )
                                 }
@@ -755,7 +755,7 @@ fun ErpBillingScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Transaction History (${studentTx.size})", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                            Text("Transaction History (${studentTx.size})", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                             if (studentTx.isEmpty()) {
                                 Text("No transactions recorded yet.", fontSize = 12.sp, color = palette.textMuted)
                             } else {
@@ -806,7 +806,7 @@ fun ErpBillingScreen(
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Rounded.Print, "Print Receipt", tint = Color(0xFFF6EFE2), modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.Print, "Print Receipt", tint = Color(0xFFF1F5F9), modifier = Modifier.size(16.dp))
                                         }
                                         Box(
                                             modifier = Modifier
@@ -857,7 +857,7 @@ private fun EditTransactionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.card,
-        title = { Text("Edit Payment (${tx.feeType})", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary) },
+        title = { Text("Edit Payment (${tx.feeType})", fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = amountStr, onValueChange = { amountStr = it }, label = { Text("Payable Amount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)

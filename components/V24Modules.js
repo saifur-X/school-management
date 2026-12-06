@@ -125,23 +125,23 @@ export function AccountsPayrollPanel({ school, totalFeeIncome, staffList, showTo
     <div className="space-y-6 animate-fade-in">
       {/* Cashbook P&L Print Modal */}
       {printCashbook && (
-        <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+        <div className="a4-print-overlay fixed inset-0 bg-[#0F172A]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
           <div className="max-w-3xl w-full flex justify-between mb-4 no-print">
             <button onClick={() => setPrintCashbook(false)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
             <button onClick={() => window.print()} className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2"><Printer size={15} /> Print Cashbook PDF</button>
           </div>
-          <div className="keep-light bg-white text-slate-900 max-w-3xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#16382B]">
-            <div className="text-center border-b-2 border-[#16382B] pb-4 mb-5">
-              <h1 className="text-xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
-              <p className="text-xs font-bold text-[#7A1634] uppercase mt-1">Financial Cashbook — Income vs Expense P&amp;L Report</p>
+          <div className="keep-light bg-white text-slate-900 max-w-3xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#0F172A]">
+            <div className="text-center border-b-2 border-[#0F172A] pb-4 mb-5">
+              <h1 className="text-xl font-sans tracking-tight font-extrabold uppercase text-[#0F172A]">{school.school_name || 'i MS SCHOOL'}</h1>
+              <p className="text-xs font-bold text-[#1D4ED8] uppercase mt-1">Financial Cashbook — Income vs Expense P&amp;L Report</p>
             </div>
             <div className="grid grid-cols-3 gap-3 mb-6 text-xs">
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><p className="text-slate-500">Fee Income</p><p className="text-lg font-extrabold text-emerald-800">₹{totalFeeIncome.toLocaleString('en-IN')}</p></div>
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200"><p className="text-slate-500">Total Expenses</p><p className="text-lg font-extrabold text-rose-700">₹{totalExp.toLocaleString('en-IN')}</p></div>
-              <div className="p-3 rounded-xl bg-[#FAF5EA] border border-[#16382B]/20"><p className="text-slate-500">Net Balance</p><p className="text-lg font-extrabold text-[#16382B]">₹{netBalance.toLocaleString('en-IN')}</p></div>
+              <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#0F172A]/20"><p className="text-slate-500">Net Balance</p><p className="text-lg font-extrabold text-[#0F172A]">₹{netBalance.toLocaleString('en-IN')}</p></div>
             </div>
             <table className="w-full text-xs border-collapse border border-slate-300">
-              <thead><tr className="bg-[#EFE6D5] text-[#16382B]"><th className="p-2 border border-slate-300 text-left">Date</th><th className="p-2 border border-slate-300 text-left">Title</th><th className="p-2 border border-slate-300 text-left">Category</th><th className="p-2 border border-slate-300 text-right">Amount</th></tr></thead>
+              <thead><tr className="bg-[#EDF2F7] text-[#0F172A]"><th className="p-2 border border-slate-300 text-left">Date</th><th className="p-2 border border-slate-300 text-left">Title</th><th className="p-2 border border-slate-300 text-left">Category</th><th className="p-2 border border-slate-300 text-right">Amount</th></tr></thead>
               <tbody>
                 {expenses.map((ex) => (
                   <tr key={ex.id}><td className="p-2 border border-slate-300">{ex.expense_date}</td><td className="p-2 border border-slate-300 font-bold">{ex.title}</td><td className="p-2 border border-slate-300">{ex.category}</td><td className="p-2 border border-slate-300 text-right font-bold text-rose-700">₹{Number(ex.amount).toLocaleString('en-IN')}</td></tr>
@@ -154,17 +154,17 @@ export function AccountsPayrollPanel({ school, totalFeeIncome, staffList, showTo
 
       {/* Payslip Print Modal */}
       {printPayslip && (
-        <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+        <div className="a4-print-overlay fixed inset-0 bg-[#0F172A]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
           <div className="max-w-2xl w-full flex justify-between mb-4 no-print">
             <button onClick={() => setPrintPayslip(null)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
             <button onClick={() => window.print()} className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2"><Printer size={15} /> Print Payslip PDF</button>
           </div>
-          <div className="keep-light bg-white text-slate-900 max-w-2xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#16382B]">
-            <div className="flex justify-between items-center border-b-2 border-[#16382B] pb-4 mb-5">
-              <div><h2 className="text-lg font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h2><p className="text-xs text-slate-500">{school.address}</p></div>
-              <div className="text-right"><span className="bg-[#16382B] text-[#F6EFE2] px-3 py-1 rounded-full text-[10px] font-bold">SALARY PAYSLIP</span><p className="text-xs font-mono font-bold mt-1">{printPayslip.salary_month}</p></div>
+          <div className="keep-light bg-white text-slate-900 max-w-2xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#0F172A]">
+            <div className="flex justify-between items-center border-b-2 border-[#0F172A] pb-4 mb-5">
+              <div><h2 className="text-lg font-sans tracking-tight font-extrabold uppercase text-[#0F172A]">{school.school_name || 'i MS SCHOOL'}</h2><p className="text-xs text-slate-500">{school.address}</p></div>
+              <div className="text-right"><span className="bg-[#0F172A] text-[#F4F7FB] px-3 py-1 rounded-full text-[10px] font-bold">SALARY PAYSLIP</span><p className="text-xs font-mono font-bold mt-1">{printPayslip.salary_month}</p></div>
             </div>
-            <div className="grid grid-cols-2 gap-2 bg-[#FAF5EA] p-4 rounded-xl text-xs mb-5 border border-[#16382B]/15">
+            <div className="grid grid-cols-2 gap-2 bg-[#F8FAFC] p-4 rounded-xl text-xs mb-5 border border-[#0F172A]/15">
               <p><strong>Employee:</strong> {printPayslip.staff_name}</p>
               <p><strong>Role:</strong> {printPayslip.staff_role}</p>
               <p><strong>Attendance:</strong> {printPayslip.present_days}P / {printPayslip.absent_days}A</p>
@@ -175,7 +175,7 @@ export function AccountsPayrollPanel({ school, totalFeeIncome, staffList, showTo
                 <tr><td className="p-2.5 border border-slate-300">Basic Monthly Salary</td><td className="p-2.5 border border-slate-300 text-right font-bold">₹{Number(printPayslip.base_salary).toLocaleString('en-IN')}</td></tr>
                 <tr><td className="p-2.5 border border-slate-300">Bonus / Allowances (+)</td><td className="p-2.5 border border-slate-300 text-right font-bold text-emerald-700">₹{Number(printPayslip.bonus).toLocaleString('en-IN')}</td></tr>
                 <tr><td className="p-2.5 border border-slate-300">Deductions (-)</td><td className="p-2.5 border border-slate-300 text-right font-bold text-rose-700">₹{Number(printPayslip.deduction).toLocaleString('en-IN')}</td></tr>
-                <tr className="bg-[#16382B] text-[#F6EFE2] font-bold"><td className="p-3">NET SALARY PAID</td><td className="p-3 text-right text-sm">₹{Number(printPayslip.net_salary).toLocaleString('en-IN')}</td></tr>
+                <tr className="bg-[#0F172A] text-[#F4F7FB] font-bold"><td className="p-3">NET SALARY PAID</td><td className="p-3 text-right text-sm">₹{Number(printPayslip.net_salary).toLocaleString('en-IN')}</td></tr>
               </tbody>
             </table>
             <div className="flex justify-between pt-8 text-xs font-bold text-slate-700">
@@ -187,39 +187,39 @@ export function AccountsPayrollPanel({ school, totalFeeIncome, staffList, showTo
       )}
 
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-        <h3 className="font-serif text-3xl font-bold text-[#16382B]">Accounts &amp; <span className="italic text-[#881D3D]">Payroll</span></h3>
-        <div className="bg-[#EFE6D5] p-1 rounded-full border border-[#16382B]/15 flex gap-1">
-          <button onClick={() => setSubTab('cashbook')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'cashbook' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Expense Cashbook</button>
-          <button onClick={() => setSubTab('payroll')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'payroll' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Staff Payroll</button>
+        <h3 className="font-sans tracking-tight text-3xl font-bold text-[#0F172A]">Accounts &amp; <span className="italic text-[#2563EB]">Payroll</span></h3>
+        <div className="bg-[#EDF2F7] p-1 rounded-full border border-[#0F172A]/15 flex gap-1">
+          <button onClick={() => setSubTab('cashbook')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'cashbook' ? 'bg-[#0F172A] text-[#F4F7FB]' : 'text-[#475569]'}`}>Expense Cashbook</button>
+          <button onClick={() => setSubTab('payroll')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'payroll' ? 'bg-[#0F172A] text-[#F4F7FB]' : 'text-[#475569]'}`}>Staff Payroll</button>
         </div>
       </div>
 
       {subTab === 'cashbook' ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="forest-panel rounded-3xl p-5"><p className="text-[10px] uppercase text-[#F6EFE2]/70 font-bold">Total Fee Income</p><h4 className="text-2xl font-serif font-extrabold text-[#FFFDF8] mt-1">₹{totalFeeIncome.toLocaleString('en-IN')}</h4></div>
-            <div className="editorial-card rounded-3xl p-5"><p className="text-[10px] uppercase text-[#486357] font-bold">Total Expenses</p><h4 className="text-2xl font-serif font-extrabold text-rose-700 mt-1">₹{totalExp.toLocaleString('en-IN')}</h4></div>
+            <div className="forest-panel rounded-3xl p-5"><p className="text-[10px] uppercase text-[#F4F7FB]/70 font-bold">Total Fee Income</p><h4 className="text-2xl font-sans tracking-tight font-extrabold text-[#FFFFFF] mt-1">₹{totalFeeIncome.toLocaleString('en-IN')}</h4></div>
+            <div className="editorial-card rounded-3xl p-5"><p className="text-[10px] uppercase text-[#475569] font-bold">Total Expenses</p><h4 className="text-2xl font-sans tracking-tight font-extrabold text-rose-700 mt-1">₹{totalExp.toLocaleString('en-IN')}</h4></div>
             <div className="editorial-card rounded-3xl p-5 flex justify-between items-center">
-              <div><p className="text-[10px] uppercase text-[#486357] font-bold">Net Balance</p><h4 className="text-2xl font-serif font-extrabold text-[#16382B] mt-1">₹{netBalance.toLocaleString('en-IN')}</h4></div>
+              <div><p className="text-[10px] uppercase text-[#475569] font-bold">Net Balance</p><h4 className="text-2xl font-sans tracking-tight font-extrabold text-[#0F172A] mt-1">₹{netBalance.toLocaleString('en-IN')}</h4></div>
               <button onClick={() => setPrintCashbook(true)} className="btn-pink px-4 py-2 text-xs flex items-center gap-1.5"><Printer size={14} /> P&amp;L PDF</button>
             </div>
           </div>
 
           <form onSubmit={handleAddExpense} className="editorial-panel rounded-3xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-            <div className="lg:col-span-2"><label className="text-[11px] font-bold text-[#486357] block mb-1">Expense Title *</label><input type="text" value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} placeholder="e.g. Electricity Bill / Chalk & Stationery" className="input-editorial" required /></div>
-            <div><label className="text-[11px] font-bold text-[#486357] block mb-1">Category</label><select value={expForm.category} onChange={(e) => setExpForm({ ...expForm, category: e.target.value })} className="input-editorial">{EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
-            <div><label className="text-[11px] font-bold text-[#486357] block mb-1">Amount (₹) *</label><input type="number" value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} className="input-editorial font-bold" required /></div>
+            <div className="lg:col-span-2"><label className="text-[11px] font-bold text-[#475569] block mb-1">Expense Title *</label><input type="text" value={expForm.title} onChange={(e) => setExpForm({ ...expForm, title: e.target.value })} placeholder="e.g. Electricity Bill / Chalk & Stationery" className="input-editorial" required /></div>
+            <div><label className="text-[11px] font-bold text-[#475569] block mb-1">Category</label><select value={expForm.category} onChange={(e) => setExpForm({ ...expForm, category: e.target.value })} className="input-editorial">{EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+            <div><label className="text-[11px] font-bold text-[#475569] block mb-1">Amount (₹) *</label><input type="number" value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} className="input-editorial font-bold" required /></div>
             <button type="submit" disabled={saving} className="btn-pink py-2.5 text-xs flex justify-center items-center gap-1.5"><Plus size={15} /> Add Expense</button>
           </form>
 
           <div className="editorial-panel rounded-3xl overflow-hidden">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#EFE6D5] text-[#16382B] uppercase"><tr><th className="p-3.5">Date</th><th className="p-3.5">Title</th><th className="p-3.5">Category</th><th className="p-3.5 text-right">Amount</th><th className="p-3.5 text-center">Action</th></tr></thead>
-              <tbody className="divide-y divide-[#16382B]/10 bg-[#FFFDF8]">
+              <thead className="bg-[#EDF2F7] text-[#0F172A] uppercase"><tr><th className="p-3.5">Date</th><th className="p-3.5">Title</th><th className="p-3.5">Category</th><th className="p-3.5 text-right">Amount</th><th className="p-3.5 text-center">Action</th></tr></thead>
+              <tbody className="divide-y divide-[#0F172A]/10 bg-[#FFFFFF]">
                 {expenses.map((ex) => (
-                  <tr key={ex.id}><td className="p-3.5 font-mono">{ex.expense_date}</td><td className="p-3.5 font-bold text-[#16382B]">{ex.title}</td><td className="p-3.5">{ex.category}</td><td className="p-3.5 text-right font-extrabold text-rose-700">₹{Number(ex.amount).toLocaleString('en-IN')}</td><td className="p-3.5 text-center"><button onClick={() => handleDeleteExpense(ex.id)} className="bg-rose-100 text-rose-700 p-1.5 rounded-full"><Trash2 size={13} /></button></td></tr>
+                  <tr key={ex.id}><td className="p-3.5 font-mono">{ex.expense_date}</td><td className="p-3.5 font-bold text-[#0F172A]">{ex.title}</td><td className="p-3.5">{ex.category}</td><td className="p-3.5 text-right font-extrabold text-rose-700">₹{Number(ex.amount).toLocaleString('en-IN')}</td><td className="p-3.5 text-center"><button onClick={() => handleDeleteExpense(ex.id)} className="bg-rose-100 text-rose-700 p-1.5 rounded-full"><Trash2 size={13} /></button></td></tr>
                 ))}
-                {expenses.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-[#647F73]">No expenses recorded yet.</td></tr>}
+                {expenses.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-[#64748B]">No expenses recorded yet.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -227,13 +227,13 @@ export function AccountsPayrollPanel({ school, totalFeeIncome, staffList, showTo
       ) : (
         <div className="space-y-4">
           <div className="editorial-panel rounded-3xl p-4 flex items-center justify-between gap-3">
-            <span className="text-xs font-bold text-[#16382B]">Payroll Month:</span>
+            <span className="text-xs font-bold text-[#0F172A]">Payroll Month:</span>
             <input type="month" value={payMonth} onChange={(e) => setPayMonth(e.target.value)} className="input-editorial w-auto font-bold" />
           </div>
           <div className="editorial-panel rounded-3xl overflow-x-auto">
             <table className="w-full text-left text-xs min-w-[700px]">
-              <thead className="bg-[#EFE6D5] text-[#16382B] uppercase"><tr><th className="p-3.5">Staff</th><th className="p-3.5 text-center">Att (P/A)</th><th className="p-3.5 text-right">Base ₹</th><th className="p-3.5 text-center">Bonus ₹</th><th className="p-3.5 text-center">Deduction ₹</th><th className="p-3.5 text-center">Action</th></tr></thead>
-              <tbody className="divide-y divide-[#16382B]/10 bg-[#FFFDF8]">
+              <thead className="bg-[#EDF2F7] text-[#0F172A] uppercase"><tr><th className="p-3.5">Staff</th><th className="p-3.5 text-center">Att (P/A)</th><th className="p-3.5 text-right">Base ₹</th><th className="p-3.5 text-center">Bonus ₹</th><th className="p-3.5 text-center">Deduction ₹</th><th className="p-3.5 text-center">Action</th></tr></thead>
+              <tbody className="divide-y divide-[#0F172A]/10 bg-[#FFFFFF]">
                 {activeStaff.map((stf) => {
                   const paidRow = payrollRows.find((p) => String(p.staff_id) === String(stf.id));
                   const recs = staffAtt.filter((a) => String(a.student_id) === String(stf.id));
@@ -242,7 +242,7 @@ export function AccountsPayrollPanel({ school, totalFeeIncome, staffList, showTo
                   const ed = payEdits[stf.id] || { bonus: paidRow?.bonus || 0, deduction: paidRow?.deduction || 0 };
                   return (
                     <tr key={stf.id}>
-                      <td className="p-3.5"><p className="font-bold text-[#16382B]">{stf.name}</p><p className="text-[10px] text-[#647F73]">{stf.role}</p></td>
+                      <td className="p-3.5"><p className="font-bold text-[#0F172A]">{stf.name}</p><p className="text-[10px] text-[#64748B]">{stf.role}</p></td>
                       <td className="p-3.5 text-center font-bold">{pres}P / {abs}A</td>
                       <td className="p-3.5 text-right font-bold">₹{Number(stf.salary || 0).toLocaleString('en-IN')}</td>
                       <td className="p-3.5 text-center"><input type="number" value={ed.bonus} onChange={(e) => setPayEdits({ ...payEdits, [stf.id]: { ...ed, bonus: e.target.value } })} className="input-editorial w-20 text-center py-1 text-xs" /></td>
@@ -325,19 +325,19 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
   return (
     <div className="space-y-6 animate-fade-in">
       {printTimetable && (
-        <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+        <div className="a4-print-overlay fixed inset-0 bg-[#0F172A]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
           <div className="max-w-5xl w-full flex justify-between mb-4 no-print">
             <button onClick={() => setPrintTimetable(false)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
             <button onClick={() => window.print()} className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2"><Printer size={15} /> Print Timetable PDF</button>
           </div>
-          <div className="keep-light bg-white text-slate-900 max-w-5xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#16382B]">
-            <div className="text-center border-b-2 border-[#16382B] pb-3 mb-5">
-              <h1 className="text-xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
-              <p className="text-xs font-bold text-[#7A1634] uppercase mt-1">WEEKLY CLASS TIMETABLE — {selectedClass}</p>
+          <div className="keep-light bg-white text-slate-900 max-w-5xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#0F172A]">
+            <div className="text-center border-b-2 border-[#0F172A] pb-3 mb-5">
+              <h1 className="text-xl font-sans tracking-tight font-extrabold uppercase text-[#0F172A]">{school.school_name || 'i MS SCHOOL'}</h1>
+              <p className="text-xs font-bold text-[#1D4ED8] uppercase mt-1">WEEKLY CLASS TIMETABLE — {selectedClass}</p>
             </div>
             <table className="w-full text-xs border-collapse border border-slate-800">
               <thead>
-                <tr className="bg-[#EFE6D5] text-[#16382B]">
+                <tr className="bg-[#EDF2F7] text-[#0F172A]">
                   <th className="p-2 border border-slate-800">DAY</th>
                   {(periods.length ? periods : [1, 2, 3, 4, 5, 6]).map((p) => <th key={p} className="p-2 border border-slate-800">Period {p}</th>)}
                 </tr>
@@ -345,12 +345,12 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
               <tbody>
                 {WEEK_DAYS.map((day) => (
                   <tr key={day}>
-                    <td className="p-2 border border-slate-800 font-bold bg-[#FAF5EA]">{day}</td>
+                    <td className="p-2 border border-slate-800 font-bold bg-[#F8FAFC]">{day}</td>
                     {(periods.length ? periods : [1, 2, 3, 4, 5, 6]).map((p) => {
                       const slot = clsTt.find((s) => s.day_of_week === day && Number(s.period_no) === Number(p));
                       return (
                         <td key={p} className="p-2 border border-slate-800 text-center">
-                          {slot ? (<><p className="font-bold text-[#16382B]">{slot.subject}</p><p className="text-[10px] text-[#7A1634]">{slot.time_slot}</p><p className="text-[10px] text-slate-500">{slot.teacher_name}</p></>) : '-'}
+                          {slot ? (<><p className="font-bold text-[#0F172A]">{slot.subject}</p><p className="text-[10px] text-[#1D4ED8]">{slot.time_slot}</p><p className="text-[10px] text-slate-500">{slot.teacher_name}</p></>) : '-'}
                         </td>
                       );
                     })}
@@ -363,16 +363,16 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
       )}
 
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-        <h3 className="font-serif text-3xl font-bold text-[#16382B]">Classroom <span className="italic text-[#881D3D]">Tools</span></h3>
-        <div className="bg-[#EFE6D5] p-1 rounded-full border border-[#16382B]/15 flex gap-1">
-          <button onClick={() => setSubTab('homework')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'homework' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Homework &amp; Notes</button>
-          <button onClick={() => setSubTab('timetable')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'timetable' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Weekly Timetable</button>
+        <h3 className="font-sans tracking-tight text-3xl font-bold text-[#0F172A]">Classroom <span className="italic text-[#2563EB]">Tools</span></h3>
+        <div className="bg-[#EDF2F7] p-1 rounded-full border border-[#0F172A]/15 flex gap-1">
+          <button onClick={() => setSubTab('homework')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'homework' ? 'bg-[#0F172A] text-[#F4F7FB]' : 'text-[#475569]'}`}>Homework &amp; Notes</button>
+          <button onClick={() => setSubTab('timetable')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'timetable' ? 'bg-[#0F172A] text-[#F4F7FB]' : 'text-[#475569]'}`}>Weekly Timetable</button>
         </div>
       </div>
 
       <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
         {classList.map((cls) => (
-          <button key={cls} onClick={() => setSelectedClass(cls)} className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap ${selectedClass === cls ? 'bg-[#881D3D] text-white' : 'bg-[#FFFDF8] text-[#486357] border border-[#16382B]/15'}`}>{cls}</button>
+          <button key={cls} onClick={() => setSelectedClass(cls)} className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap ${selectedClass === cls ? 'bg-[#2563EB] text-white' : 'bg-[#FFFFFF] text-[#475569] border border-[#0F172A]/15'}`}>{cls}</button>
         ))}
       </div>
 
@@ -389,11 +389,11 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {clsHw.map((hw) => (
               <div key={hw.id} className="editorial-card rounded-2xl p-4 space-y-2">
-                <div className="flex justify-between items-center"><span className="text-[10px] font-bold bg-[#F8E6EC] text-[#7A1634] px-2.5 py-0.5 rounded-full">{hw.subject || 'General'}</span><button onClick={async () => { await supabase.from('homework').delete().eq('id', hw.id); loadAll(); }} className="text-rose-600 p-1"><Trash2 size={14} /></button></div>
-                <h4 className="font-bold text-[#16382B] text-sm">{hw.title}</h4>
-                <p className="text-xs text-[#486357]">{hw.description}</p>
+                <div className="flex justify-between items-center"><span className="text-[10px] font-bold bg-[#EFF6FF] text-[#1D4ED8] px-2.5 py-0.5 rounded-full">{hw.subject || 'General'}</span><button onClick={async () => { await supabase.from('homework').delete().eq('id', hw.id); loadAll(); }} className="text-rose-600 p-1"><Trash2 size={14} /></button></div>
+                <h4 className="font-bold text-[#0F172A] text-sm">{hw.title}</h4>
+                <p className="text-xs text-[#475569]">{hw.description}</p>
                 <div className="flex justify-between items-center pt-2 text-[11px]">
-                  <span className="text-[#647F73]">Due: {hw.due_date || 'N/A'}</span>
+                  <span className="text-[#64748B]">Due: {hw.due_date || 'N/A'}</span>
                   {hw.attachment_url && <a href={hw.attachment_url} target="_blank" rel="noopener noreferrer" className="btn-forest px-3 py-1 text-[10px] inline-flex items-center gap-1"><LinkIcon size={11} /> Open Link</a>}
                 </div>
               </div>
@@ -418,10 +418,10 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
               const slots = clsTt.filter((s) => s.day_of_week === day).sort((a, b) => a.period_no - b.period_no);
               return (
                 <div key={day} className="editorial-panel rounded-2xl p-4 space-y-2">
-                  <h4 className="font-serif font-bold text-sm text-[#16382B] border-b border-[#16382B]/15 pb-1.5">{day}</h4>
-                  {slots.length === 0 ? <p className="text-[11px] text-[#647F73]">No periods</p> : slots.map((s) => (
-                    <div key={s.id} className="flex justify-between items-center bg-[#FAF5EA] p-2 rounded-xl text-xs">
-                      <div><p className="font-bold text-[#16382B]">P{s.period_no} · {s.subject}</p><p className="text-[10px] text-[#647F73]">{s.time_slot} · {s.teacher_name}</p></div>
+                  <h4 className="font-sans tracking-tight font-bold text-sm text-[#0F172A] border-b border-[#0F172A]/15 pb-1.5">{day}</h4>
+                  {slots.length === 0 ? <p className="text-[11px] text-[#64748B]">No periods</p> : slots.map((s) => (
+                    <div key={s.id} className="flex justify-between items-center bg-[#F8FAFC] p-2 rounded-xl text-xs">
+                      <div><p className="font-bold text-[#0F172A]">P{s.period_no} · {s.subject}</p><p className="text-[10px] text-[#64748B]">{s.time_slot} · {s.teacher_name}</p></div>
                       <button onClick={async () => { await supabase.from('timetables').delete().eq('id', s.id); loadAll(); }} className="text-rose-600 p-1"><Trash2 size={13} /></button>
                     </div>
                   ))}
@@ -491,16 +491,16 @@ export function StudentV24Panels({ school, student, totalDue, showToast }) {
     <div className="space-y-6">
       {school.upi_id && (
         <div className="editorial-panel rounded-3xl p-6 space-y-4">
-          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><QrCode size={18} className="text-[#881D3D]" /> Pay School Fees via UPI QR</h3>
+          <h3 className="text-lg font-sans tracking-tight font-bold text-[#0F172A] flex items-center gap-2"><QrCode size={18} className="text-[#2563EB]" /> Pay School Fees via UPI QR</h3>
           <div className="flex flex-col md:flex-row gap-6 items-center">
-            <div className="bg-white p-3 rounded-2xl border border-[#16382B]/15 shrink-0 text-center">
+            <div className="bg-white p-3 rounded-2xl border border-[#0F172A]/15 shrink-0 text-center">
               <img src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiUri)}`} alt="UPI QR" className="w-40 h-40 object-contain" />
-              <p className="text-[10px] font-mono font-bold text-[#16382B] mt-1">{school.upi_id}</p>
+              <p className="text-[10px] font-mono font-bold text-[#0F172A] mt-1">{school.upi_id}</p>
             </div>
             <form onSubmit={submitUtr} className="flex-1 w-full space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div><label className="text-xs font-bold text-[#486357] block mb-1">Amount (₹)</label><input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="input-editorial font-bold" required /></div>
-                <div><label className="text-xs font-bold text-[#486357] block mb-1">12-Digit UTR / Ref No *</label><input type="text" value={utr} onChange={(e) => setUtr(e.target.value)} placeholder="Paste UTR after payment" className="input-editorial font-mono" required /></div>
+                <div><label className="text-xs font-bold text-[#475569] block mb-1">Amount (₹)</label><input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="input-editorial font-bold" required /></div>
+                <div><label className="text-xs font-bold text-[#475569] block mb-1">12-Digit UTR / Ref No *</label><input type="text" value={utr} onChange={(e) => setUtr(e.target.value)} placeholder="Paste UTR after payment" className="input-editorial font-mono" required /></div>
               </div>
               <div className="flex flex-wrap gap-2">
                 <a href={upiUri} className="btn-forest px-4 py-2.5 text-xs">Open UPI App</a>
@@ -509,7 +509,7 @@ export function StudentV24Panels({ school, student, totalDue, showToast }) {
               {upiRows.length > 0 && (
                 <div className="pt-2 space-y-1">
                   {upiRows.slice(0, 3).map((r) => (
-                    <div key={r.id} className="flex justify-between text-xs bg-[#FAF5EA] px-3 py-1.5 rounded-xl">
+                    <div key={r.id} className="flex justify-between text-xs bg-[#F8FAFC] px-3 py-1.5 rounded-xl">
                       <span className="font-mono">₹{r.amount} · UTR {r.utr_number}</span>
                       <span className={`font-bold ${r.status === 'Approved' ? 'text-emerald-700' : r.status === 'Rejected' ? 'text-rose-700' : 'text-amber-700'}`}>{r.status}</span>
                     </div>
@@ -523,31 +523,31 @@ export function StudentV24Panels({ school, student, totalDue, showToast }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="editorial-panel rounded-3xl p-6 space-y-3">
-          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><BookOpen size={18} className="text-[#881D3D]" /> Homework &amp; Study Notes</h3>
-          {hwRows.length === 0 ? <p className="text-xs text-[#647F73]">No homework assigned for {student.student_class}.</p> : hwRows.map((hw) => (
-            <div key={hw.id} className="bg-[#FAF5EA] border border-[#16382B]/15 p-4 rounded-2xl space-y-1.5">
-              <div className="flex justify-between text-[10px]"><span className="font-bold text-[#7A1634] uppercase">{hw.subject}</span><span className="text-[#647F73]">Due: {hw.due_date || 'N/A'}</span></div>
-              <p className="font-bold text-sm text-[#16382B]">{hw.title}</p>
-              <p className="text-xs text-[#486357]">{hw.description}</p>
+          <h3 className="text-lg font-sans tracking-tight font-bold text-[#0F172A] flex items-center gap-2"><BookOpen size={18} className="text-[#2563EB]" /> Homework &amp; Study Notes</h3>
+          {hwRows.length === 0 ? <p className="text-xs text-[#64748B]">No homework assigned for {student.student_class}.</p> : hwRows.map((hw) => (
+            <div key={hw.id} className="bg-[#F8FAFC] border border-[#0F172A]/15 p-4 rounded-2xl space-y-1.5">
+              <div className="flex justify-between text-[10px]"><span className="font-bold text-[#1D4ED8] uppercase">{hw.subject}</span><span className="text-[#64748B]">Due: {hw.due_date || 'N/A'}</span></div>
+              <p className="font-bold text-sm text-[#0F172A]">{hw.title}</p>
+              <p className="text-xs text-[#475569]">{hw.description}</p>
               {hw.attachment_url && <a href={hw.attachment_url} target="_blank" rel="noopener noreferrer" className="btn-forest px-3 py-1 text-[10px] inline-flex items-center gap-1 mt-1"><LinkIcon size={11} /> Open Notes / Video</a>}
             </div>
           ))}
         </div>
 
         <div className="editorial-panel rounded-3xl p-6 space-y-3">
-          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><Clock size={18} className="text-[#881D3D]" /> Weekly Class Timetable</h3>
-          {ttRows.length === 0 ? <p className="text-xs text-[#647F73]">No class timetable published yet.</p> : (
+          <h3 className="text-lg font-sans tracking-tight font-bold text-[#0F172A] flex items-center gap-2"><Clock size={18} className="text-[#2563EB]" /> Weekly Class Timetable</h3>
+          {ttRows.length === 0 ? <p className="text-xs text-[#64748B]">No class timetable published yet.</p> : (
             <div className="space-y-2">
               {WEEK_DAYS.map((day) => {
                 const slots = ttRows.filter((s) => s.day_of_week === day);
                 if (slots.length === 0) return null;
                 return (
-                  <div key={day} className="bg-[#FAF5EA] p-3 rounded-2xl border border-[#16382B]/10">
-                    <p className="text-xs font-bold text-[#16382B] mb-1.5">{day}</p>
+                  <div key={day} className="bg-[#F8FAFC] p-3 rounded-2xl border border-[#0F172A]/10">
+                    <p className="text-xs font-bold text-[#0F172A] mb-1.5">{day}</p>
                     <div className="flex flex-wrap gap-1.5">
                       {slots.map((s) => (
-                        <span key={s.id} className="bg-white border border-[#16382B]/15 px-2.5 py-1 rounded-xl text-[11px]">
-                          <strong>P{s.period_no}:</strong> {s.subject} <span className="text-[#7A1634]">({s.time_slot})</span>
+                        <span key={s.id} className="bg-white border border-[#0F172A]/15 px-2.5 py-1 rounded-xl text-[11px]">
+                          <strong>P{s.period_no}:</strong> {s.subject} <span className="text-[#1D4ED8]">({s.time_slot})</span>
                         </span>
                       ))}
                     </div>
@@ -579,29 +579,29 @@ export function CertificatePrintModal({ school, certModalData, onClose }) {
   const isBonafide = certType === 'BONAFIDE';
 
   return (
-    <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+    <div className="a4-print-overlay fixed inset-0 bg-[#0F172A]/80 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
       <div className="max-w-3xl w-full flex flex-wrap justify-between items-center gap-2 mb-4 no-print">
         <button onClick={onClose} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
         <div className="flex gap-2 items-center">
-          <button onClick={() => setCertType('BONAFIDE')} className={`px-3.5 py-1.5 rounded-full text-xs font-bold ${isBonafide ? 'bg-[#16382B] text-[#F6EFE2]' : 'bg-white text-[#16382B]'}`}>Bonafide</button>
-          <button onClick={() => setCertType('CHARACTER')} className={`px-3.5 py-1.5 rounded-full text-xs font-bold ${!isBonafide ? 'bg-[#16382B] text-[#F6EFE2]' : 'bg-white text-[#16382B]'}`}>Character</button>
+          <button onClick={() => setCertType('BONAFIDE')} className={`px-3.5 py-1.5 rounded-full text-xs font-bold ${isBonafide ? 'bg-[#0F172A] text-[#F4F7FB]' : 'bg-white text-[#0F172A]'}`}>Bonafide</button>
+          <button onClick={() => setCertType('CHARACTER')} className={`px-3.5 py-1.5 rounded-full text-xs font-bold ${!isBonafide ? 'bg-[#0F172A] text-[#F4F7FB]' : 'bg-white text-[#0F172A]'}`}>Character</button>
           {isBonafide && <input type="text" value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="Purpose..." className="input-editorial py-1.5 text-xs w-48" />}
           <button onClick={() => window.print()} className="btn-pink px-5 py-2 text-xs flex items-center gap-1.5"><Printer size={15} /> Print PDF</button>
         </div>
       </div>
 
-      <div className="keep-light relative overflow-hidden bg-white text-slate-900 max-w-3xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-10 border-4 border-double border-[#16382B]">
+      <div className="keep-light relative overflow-hidden bg-white text-slate-900 max-w-3xl w-full rounded-3xl print:rounded-none shadow-2xl print:shadow-none p-10 border-4 border-double border-[#0F172A]">
         {school.logo_url && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
             <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="" className="w-64 h-64 object-contain opacity-[0.08]" />
           </div>
         )}
         <div className="relative z-10">
-          <div className="text-center border-b-2 border-[#16382B] pb-5 mb-6">
+          <div className="text-center border-b-2 border-[#0F172A] pb-5 mb-6">
             {school.logo_url && <img src={normalizeImageUrl(school.logo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-16 h-16 object-contain mx-auto mb-2" />}
-            <h1 className="text-2xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
+            <h1 className="text-2xl font-sans tracking-tight font-extrabold uppercase text-[#0F172A]">{school.school_name || 'i MS SCHOOL'}</h1>
             <p className="text-xs text-slate-600 mt-1">{school.address}</p>
-            <div className="mt-4 inline-block bg-[#16382B] text-[#F6EFE2] px-6 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest">
+            <div className="mt-4 inline-block bg-[#0F172A] text-[#F4F7FB] px-6 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest">
               {isBonafide ? 'BONAFIDE STUDENT CERTIFICATE' : 'CHARACTER & CONDUCT CERTIFICATE'}
             </div>
           </div>
@@ -611,7 +611,7 @@ export function CertificatePrintModal({ school, certModalData, onClose }) {
             <span>Date: {new Date().toLocaleDateString('en-IN')}</span>
           </div>
 
-          <p className="text-center font-bold text-sm text-[#16382B] underline mb-6">TO WHOMSOEVER IT MAY CONCERN</p>
+          <p className="text-center font-bold text-sm text-[#0F172A] underline mb-6">TO WHOMSOEVER IT MAY CONCERN</p>
 
           <p className="text-sm leading-8 text-slate-800 text-justify mb-6">
             {isBonafide ? (
@@ -622,7 +622,7 @@ export function CertificatePrintModal({ school, certModalData, onClose }) {
           </p>
 
           {isBonafide && purpose && (
-            <div className="bg-[#FAF5EA] border border-[#16382B]/20 rounded-xl p-3.5 text-xs mb-6">
+            <div className="bg-[#F8FAFC] border border-[#0F172A]/20 rounded-xl p-3.5 text-xs mb-6">
               <strong>Purpose of Issue:</strong> {purpose}
             </div>
           )}
@@ -654,7 +654,7 @@ export function BulkIdPrintModal({ school, portalUrl, bulkIdData, onClose }) {
   for (let i = 0; i < items.length; i += 9) pages.push(items.slice(i, i + 9));
 
   return (
-    <div className="a4-print-overlay fixed inset-0 bg-[#16382B]/85 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+    <div className="a4-print-overlay fixed inset-0 bg-[#0F172A]/85 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
       <style dangerouslySetInnerHTML={{ __html: `@media print { @page { size: A4 portrait; margin: 6mm; } }` }} />
       <div className="max-w-4xl w-full flex justify-between mb-4 no-print">
         <button onClick={onClose} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
@@ -666,8 +666,8 @@ export function BulkIdPrintModal({ school, portalUrl, bulkIdData, onClose }) {
             const isStaff = type === 'staff';
             const bcVal = isStaff ? (item.phone || String(item.id)) : (item.unique_id || String(item.id));
             return (
-              <div key={item.id} className="w-[204px] h-[323px] bg-[#16382B] overflow-hidden relative flex flex-col text-[#F6EFE2] rounded-xl border border-dashed border-slate-500">
-                <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#881D3D] relative flex flex-col items-center">
+              <div key={item.id} className="w-[204px] h-[323px] bg-[#0F172A] overflow-hidden relative flex flex-col text-[#F4F7FB] rounded-xl border border-dashed border-slate-500">
+                <div className="w-full bg-[#F4F7FB] text-[#0F172A] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#2563EB] relative flex flex-col items-center">
                   <img src={`https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(portalUrl)}`} className="w-5 h-5 rounded bg-white p-0.5 absolute top-1.5 right-1.5" alt="QR" />
                   {school.logo_url ? <img src={normalizeImageUrl(school.logo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} className="w-6 h-6 rounded-full bg-white object-contain p-0.5 mb-0.5" alt="" /> : <School size={14} />}
                   <h2 className="font-black text-[8px] uppercase leading-tight px-1">{school.school_name || 'i MS SCHOOL'}</h2>
@@ -675,39 +675,39 @@ export function BulkIdPrintModal({ school, portalUrl, bulkIdData, onClose }) {
                 </div>
                 <div className="flex justify-center mt-2">
                   {isStaff ? (
-                    <div className="w-12 h-12 rounded-full bg-[#F6EFE2] text-[#16382B] border-2 border-[#881D3D] flex items-center justify-center font-black text-base">
+                    <div className="w-12 h-12 rounded-full bg-[#F4F7FB] text-[#0F172A] border-2 border-[#2563EB] flex items-center justify-center font-black text-base">
                       {(item.name || 'ST').split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
                     </div>
                   ) : (
-                    <div className="p-[2px] bg-[#881D3D] rounded-full"><img src={getPhotoSrc(item.photo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(item.photo_url)} className="w-12 h-12 rounded-full object-cover bg-[#0E241B]" alt="" /></div>
+                    <div className="p-[2px] bg-[#2563EB] rounded-full"><img src={getPhotoSrc(item.photo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(item.photo_url)} className="w-12 h-12 rounded-full object-cover bg-[#1E293B]" alt="" /></div>
                   )}
                 </div>
                 <div className="text-center mt-1 px-2">
-                  <h3 className="font-serif font-bold text-[10.5px] text-[#FFFDF8]">{item.name}</h3>
-                  <span className="inline-block mt-0.5 bg-[#881D3D] text-white font-bold text-[7px] px-2.5 py-0.5 rounded-full">
+                  <h3 className="font-sans tracking-tight font-bold text-[10.5px] text-[#FFFFFF]">{item.name}</h3>
+                  <span className="inline-block mt-0.5 bg-[#2563EB] text-white font-bold text-[7px] px-2.5 py-0.5 rounded-full">
                     {isStaff ? item.role : `${item.student_class} · Roll #${item.roll_no}`}
                   </span>
                 </div>
-                <div className="bg-[#0E241B]/80 mx-2.5 rounded-lg px-2 py-1.5 text-[6.8px] space-y-1 mt-1.5 border border-[#F6EFE2]/15">
+                <div className="bg-[#1E293B]/80 mx-2.5 rounded-lg px-2 py-1.5 text-[6.8px] space-y-1 mt-1.5 border border-[#F4F7FB]/15">
                   {isStaff ? (
                     <>
-                      <div className="flex justify-between"><span>Staff ID:</span><strong className="text-[#F2A4BC]">STF-{String(item.id).slice(0, 6)}</strong></div>
+                      <div className="flex justify-between"><span>Staff ID:</span><strong className="text-[#93C5FD]">STF-{String(item.id).slice(0, 6)}</strong></div>
                       <div className="flex justify-between"><span>Mobile:</span><strong>{item.phone || 'N/A'}</strong></div>
                       <div className="flex justify-between"><span>Status:</span><strong className="text-emerald-300">ACTIVE</strong></div>
                     </>
                   ) : (
                     <>
-                      <div className="flex justify-between"><span>Student ID:</span><strong className="text-[#F2A4BC]">{item.unique_id}</strong></div>
+                      <div className="flex justify-between"><span>Student ID:</span><strong className="text-[#93C5FD]">{item.unique_id}</strong></div>
                       <div className="flex justify-between"><span>DOB:</span><strong>{item.dob || 'N/A'}</strong></div>
-                      <div className="flex justify-between"><span>Blood:</span><strong className="text-[#D4567E]">{item.blood_group || 'N/A'}</strong></div>
+                      <div className="flex justify-between"><span>Blood:</span><strong className="text-[#60A5FA]">{item.blood_group || 'N/A'}</strong></div>
                       <div className="flex justify-between"><span>Phone:</span><strong>{item.phone || 'N/A'}</strong></div>
                     </>
                   )}
                 </div>
-                <div className="flex justify-center items-center mt-auto mb-1.5 bg-[#FFFDF8] px-2 py-0.5 mx-4 rounded h-5">
+                <div className="flex justify-center items-center mt-auto mb-1.5 bg-[#FFFFFF] px-2 py-0.5 mx-4 rounded h-5">
                   <img src={`https://bwipjs-api.metafloor.com/?bcid=code128&text=${encodeURIComponent(bcVal)}&scale=2&height=8&includetext=false`} alt="bc" className="h-full w-full object-contain" />
                 </div>
-                <div className="w-full h-1.5 bg-[#881D3D]" />
+                <div className="w-full h-1.5 bg-[#2563EB]" />
               </div>
             );
           })}

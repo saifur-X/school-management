@@ -258,8 +258,8 @@ fun AttendanceScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("Smart ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
-                    Text("Attendance", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+                    Text("Smart ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
+                    Text("Attendance", fontSize = 23.sp, fontWeight = FontWeight.Bold,  fontFamily = FontFamily.SansSerif, color = palette.hotPink)
                 }
 
                 Row(
@@ -390,7 +390,7 @@ fun AttendanceScreen(
                                     border = BorderStroke(1.dp, if (sel) palette.forestBg else palette.border),
                                     modifier = Modifier.clip(CircleShape).clickable { selectedClass = cls }
                                 ) {
-                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                                 }
                             }
                         }
@@ -430,7 +430,7 @@ fun AttendanceScreen(
                             ) {
                                 Icon(Icons.Rounded.DoneAll, null, tint = palette.hotPink, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("All Present", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF6EFE2))
+                                Text("All Present", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
                             }
                         } else {
                             // Month Picker via DatePicker (uses YYYY-MM)
@@ -690,7 +690,7 @@ fun AttendanceScreen(
                             Text("Days: $totalDays · Present: $pres · Absent: $abs", fontSize = 11.sp, color = palette.textSecondary)
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("$pct%", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                            Text("$pct%", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                             if (totalDays > 0) {
                                 Row(
                                     modifier = Modifier
@@ -759,7 +759,7 @@ private fun MiniAttStat(label: String, value: String, color: Color, modifier: Mo
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = palette.textMuted)
-            Text(value, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Serif, color = color)
+            Text(value, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.SansSerif, color = color)
         }
     }
 }

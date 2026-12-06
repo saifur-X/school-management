@@ -113,9 +113,9 @@ fun BiometricLockScreen(
                         text = school.schoolName.ifBlank { "i MS" },
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
-                        fontStyle = FontStyle.Italic,
-                        fontFamily = FontFamily.Serif,
-                        color = Color(0xFFFFFDF8),
+                        
+                        fontFamily = FontFamily.SansSerif,
+                        color = Color(0xFFFFFFFF),
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -135,7 +135,7 @@ fun BiometricLockScreen(
                             text = "App Security Active",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xCCF6EFE2)
+                            color = Color(0xFFCBD5E1)
                         )
                     }
                 }
@@ -181,7 +181,7 @@ fun BiometricLockScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Fingerprint,
                                 contentDescription = "Fingerprint Unlock",
-                                tint = Color(0xFFFFFDF8),
+                                tint = Color(0xFFFFFFFF),
                                 modifier = Modifier.size(44.dp)
                             )
                         }
@@ -193,7 +193,7 @@ fun BiometricLockScreen(
                         text = "i MS is Locked",
                         fontSize = 21.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
+                        fontFamily = FontFamily.SansSerif,
                         color = palette.textPrimary
                     )
                     Spacer(modifier = Modifier.height(6.dp))

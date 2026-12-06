@@ -58,6 +58,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.TrendingUp
+import kotlin.math.roundToInt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -265,27 +268,37 @@ fun AdminDashboardScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isMoreSubSection) activeSection.title else state.school.schoolName.ifBlank { "i MS" },
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontStyle = if (isMoreSubSection) FontStyle.Normal else FontStyle.Italic,
-                                fontFamily = FontFamily.Serif,
+                                text = if (isMoreSubSection) activeSection.title else state.school.schoolName.ifBlank { "i MS ERP" },
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = FontFamily.SansSerif,
                                 color = palette.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = if (isTeacher) {
-                                    "${state.session?.teacher?.name.orEmpty()} · ${state.session?.teacher?.role.orEmpty()}"
-                                } else {
-                                    "Administrator · i MS Native"
-                                },
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.emeraldText)
+                                )
+                                Text(
+                                    text = if (isTeacher) {
+                                        "${state.session?.teacher?.name.orEmpty()} · ${state.session?.teacher?.role.orEmpty()}"
+                                    } else {
+                                        "Admin ERP · Live Sync"
+                                    },
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -331,6 +344,7 @@ fun AdminDashboardScreen(
                     state = state,
                     isTeacher = isTeacher,
                     onSetTheme = onSetTheme,
+                    onNavigate = { sec -> activeSection = sec },
                     onOpenNoticeDialog = { showNoticeDialog = true },
                     onPrintNotice = { notice ->
                         onToast("Preparing notice PDF...", false)
@@ -475,22 +489,74 @@ fun AdminDashboardScreen(
     }
 }
 
+private data class QuickActionChip(
+    val label: String,
+    val icon: ImageVector,
+    val iconBg: Color,
+    val iconTint: Color,
+    val onClick: () -> Unit
+)
+
 @Composable
 private fun DashboardHomeContent(
     state: AppUiState,
     isTeacher: Boolean,
     onSetTheme: (ThemePreference) -> Unit,
+    onNavigate: (AppSection) -> Unit,
     onOpenNoticeDialog: () -> Unit,
     onPrintNotice: (NoticeRecord) -> Unit,
     onRequestDeleteNotice: (NoticeRecord) -> Unit
 ) {
     val palette = LocalImsPalette.current
+    val pool = state.totalCollectedRevenue + state.totalPendingDue
+    val collectionPct = if (pool > 0L) {
+        ((state.totalCollectedRevenue.toDouble() / pool.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+    } else 100
+
+    val quickActions = buildList {
+        if (state.can("attendance")) {
+            add(QuickActionChip("Scan Attend", Icons.Rounded.QrCodeScanner, palette.pinkTintBg, palette.hotPink) {
+                onNavigate(AppSection.ATTENDANCE)
+            })
+        }
+        if (state.can("erp")) {
+            add(QuickActionChip("Collect Fee", Icons.Rounded.AccountBalanceWallet, palette.emeraldTintBg, palette.emeraldText) {
+                onNavigate(AppSection.ERP)
+            })
+        }
+        if (state.can("students")) {
+            add(QuickActionChip("Students", Icons.Rounded.People, palette.chipBg, palette.textPrimary) {
+                onNavigate(AppSection.STUDENTS)
+            })
+        }
+        if (state.can("mark_entry")) {
+            add(QuickActionChip("Mark Entry", Icons.Rounded.Grade, palette.amberTintBg, palette.amberText) {
+                onNavigate(AppSection.MARK_ENTRY)
+            })
+        }
+        if (state.can("mark_entry") || state.can("idcard")) {
+            add(QuickActionChip("Admit Card", Icons.Rounded.AssignmentInd, palette.pinkTintBg, palette.hotPink) {
+                onNavigate(AppSection.ADMIT_CARDS)
+            })
+        }
+        if (state.can("erp")) {
+            add(QuickActionChip("Accounts", Icons.Rounded.AccountBalance, palette.emeraldTintBg, palette.emeraldText) {
+                onNavigate(AppSection.ACCOUNTS_PAYROLL)
+            })
+        }
+        if (state.can("notices")) {
+            add(QuickActionChip("New Notice", Icons.Rounded.Notifications, palette.amberTintBg, palette.amberText) {
+                onOpenNoticeDialog()
+            })
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 1. Live Telemetry Utility Bar
         item {
             StaggeredEntrance(index = 0) {
                 Row(
@@ -504,86 +570,297 @@ private fun DashboardHomeContent(
             }
         }
 
+        // 2. Executive ERP Command Hero Banner (Midnight Navy Structural Anchor)
         item {
             StaggeredEntrance(index = 1) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = palette.forestBg,
+                    border = BorderStroke(1.dp, palette.forestBorder),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text("Dashboard ", fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
-                        Text("Overview", fontSize = 24.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
-                    }
-                    if (state.can("notices")) {
-                        OutlinedButton(
-                            onClick = onOpenNoticeDialog,
-                            shape = CircleShape,
-                            border = BorderStroke(1.3.dp, palette.textPrimary),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            modifier = Modifier.height(36.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Notifications, null, tint = palette.hotPink, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Notice", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(palette.hotPink)
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = if (isTeacher) "STAFF ERP" else "EXECUTIVE ERP",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.9.sp,
+                                        color = Color.White
+                                    )
+                                }
+                                Text(
+                                    text = "LIVE OVERVIEW",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    color = Color(0xFF94A3B8)
+                                )
+                            }
+                            if (state.can("erp")) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color(0x2610B981))
+                                        .border(1.dp, Color(0x5534D399), CircleShape)
+                                        .padding(horizontal = 9.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.TrendingUp, null, tint = Color(0xFF34D399), modifier = Modifier.size(12.dp))
+                                    Text(
+                                        text = "$collectionPct% Collected",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF6EE7B7)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (state.can("erp")) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Total Fee Revenue",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFFCBD5E1)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Bottom
+                                ) {
+                                    AnimatedCounterText(
+                                        targetValue = state.totalCollectedRevenue,
+                                        prefix = "₹",
+                                        color = Color.White,
+                                        fontSize = 28.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFamily = FontFamily.SansSerif
+                                    )
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "PENDING DUES",
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.8.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                        AnimatedCounterText(
+                                            targetValue = state.totalPendingDue,
+                                            prefix = "₹",
+                                            color = Color(0xFFFCA5A5),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.SansSerif
+                                        )
+                                    }
+                                }
+                                // Sleek ERP Linear Collection Progress Track
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x33FFFFFF))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth((collectionPct / 100f).coerceIn(0.04f, 1f))
+                                            .fillMaxHeight()
+                                            .clip(CircleShape)
+                                            .background(palette.hotPink)
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = state.school.schoolName.ifBlank { "i MS Enterprise ERP" },
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Academic operations & campus insights synced live",
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFF94A3B8)
+                                )
+                            }
+                        }
+
+                        // Compact 3-Slot Telemetry Strip
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BannerQuickStatPill(
+                                label = "Active Students",
+                                value = state.activeStudents.size.toString(),
+                                highlight = false,
+                                modifier = Modifier.weight(1f)
+                            )
+                            BannerQuickStatPill(
+                                label = "Classes",
+                                value = state.activeClasses.size.toString(),
+                                highlight = false,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (state.can("erp")) {
+                                BannerQuickStatPill(
+                                    label = "UPI Queue",
+                                    value = state.pendingUpiCount.toString(),
+                                    highlight = state.pendingUpiCount > 0,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                BannerQuickStatPill(
+                                    label = "Notices",
+                                    value = state.notices.size.toString(),
+                                    highlight = false,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
+        // 3. Enterprise Quick Actions Command Strip
+        if (quickActions.isNotEmpty()) {
+            item {
+                StaggeredEntrance(index = 2) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "QUICK ACTIONS",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 1.2.sp,
+                            color = palette.textSecondary,
+                            modifier = Modifier.padding(start = 2.dp)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            quickActions.forEach { act ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = palette.card,
+                                    border = BorderStroke(1.dp, palette.border),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { act.onClick() }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(act.iconBg),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(act.icon, null, tint = act.iconTint, modifier = Modifier.size(16.dp))
+                                        }
+                                        Text(
+                                            text = act.label,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.textPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Structured 2x2 Enterprise Metric Grid
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StaggeredEntrance(index = 2, modifier = Modifier.weight(1f)) {
-                        KpiStatCard("STUDENTS", Icons.Rounded.People, palette.chipBg, palette.textPrimary) {
-                            AnimatedCounterText(targetValue = state.activeStudents.size.toLong(), color = palette.textPrimary, fontSize = 22.sp)
+                    StaggeredEntrance(index = 3, modifier = Modifier.weight(1f)) {
+                        KpiStatCard("STUDENTS", "ACTIVE", Icons.Rounded.People, palette.pinkTintBg, palette.hotPink) {
+                            AnimatedCounterText(targetValue = state.activeStudents.size.toLong(), color = palette.textPrimary, fontSize = 23.sp, fontFamily = FontFamily.SansSerif)
                         }
                     }
-                    StaggeredEntrance(index = 3, modifier = Modifier.weight(1f)) {
-                        KpiStatCard(if (isTeacher) "ROLE" else "STAFF", Icons.Rounded.Work, palette.pinkTintBg, palette.hotPink) {
+                    StaggeredEntrance(index = 4, modifier = Modifier.weight(1f)) {
+                        KpiStatCard(if (isTeacher) "ROLE" else "STAFF", if (isTeacher) "VERIFIED" else "TEAM", Icons.Rounded.Work, palette.chipBg, palette.textPrimary) {
                             if (isTeacher) {
                                 Text(
                                     text = state.session?.teacher?.role.orEmpty().ifBlank { "Teacher" },
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontFamily = FontFamily.Serif,
+                                    fontFamily = FontFamily.SansSerif,
                                     color = palette.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             } else {
-                                AnimatedCounterText(targetValue = state.staffList.size.toLong(), color = palette.textPrimary, fontSize = 22.sp)
+                                AnimatedCounterText(targetValue = state.staffList.size.toLong(), color = palette.textPrimary, fontSize = 23.sp, fontFamily = FontFamily.SansSerif)
                             }
                         }
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (state.can("erp")) {
-                        StaggeredEntrance(index = 4, modifier = Modifier.weight(1f)) {
-                            KpiStatCard("COLLECTED", Icons.Rounded.AccountBalanceWallet, palette.forestBg, Color(0xFFF6EFE2)) {
-                                AnimatedCounterText(targetValue = state.totalCollectedRevenue, prefix = "₹", color = palette.emeraldText, fontSize = 18.sp)
+                        StaggeredEntrance(index = 5, modifier = Modifier.weight(1f)) {
+                            KpiStatCard("DEFAULTERS", "DUE", Icons.Rounded.AccountBalanceWallet, palette.roseTintBg, palette.roseText) {
+                                AnimatedCounterText(targetValue = state.pendingDuesList.size.toLong(), color = palette.roseText, fontSize = 23.sp, fontFamily = FontFamily.SansSerif)
                             }
                         }
                     }
-                    StaggeredEntrance(index = 5, modifier = Modifier.weight(1f)) {
-                        KpiStatCard("NOTICES", Icons.Rounded.Notifications, palette.chipBg, palette.hotPink) {
-                            AnimatedCounterText(targetValue = state.notices.size.toLong(), color = palette.textPrimary, fontSize = 22.sp)
+                    StaggeredEntrance(index = 6, modifier = Modifier.weight(1f)) {
+                        KpiStatCard("NOTICES", "BOARD", Icons.Rounded.Notifications, palette.amberTintBg, palette.amberText) {
+                            AnimatedCounterText(targetValue = state.notices.size.toLong(), color = palette.textPrimary, fontSize = 23.sp, fontFamily = FontFamily.SansSerif)
                         }
                     }
                 }
             }
         }
 
+        // 5. Enterprise Analytics Charts
         item {
-            StaggeredEntrance(index = 6) {
+            StaggeredEntrance(index = 7) {
                 ClassStrengthChartCard(data = state.classStrengthData)
             }
         }
 
         if (state.can("erp")) {
             item {
-                StaggeredEntrance(index = 7) {
+                StaggeredEntrance(index = 8) {
                     FeeCollectionProgressCard(
                         totalCollected = state.totalCollectedRevenue,
                         totalPending = state.totalPendingDue
@@ -592,33 +869,48 @@ private fun DashboardHomeContent(
             }
         }
 
+        // 6. Official Notice Board
         item {
             StaggeredEntrance(index = 8) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = palette.card,
                     border = BorderStroke(1.dp, palette.border),
-                    shadowElevation = 2.dp
+                    shadowElevation = 1.dp
                 ) {
-                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Rounded.Notifications, null, tint = palette.hotPink, modifier = Modifier.size(18.dp))
-                                Text("School Notice Board", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.pinkTintBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Notifications, null, tint = palette.hotPink, modifier = Modifier.size(17.dp))
+                                }
+                                Text("Official Notice Board", fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                             }
                             if (state.can("notices")) {
-                                Text(
-                                    "+ Create",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.hotPink,
-                                    modifier = Modifier.clip(CircleShape).clickable { onOpenNoticeDialog() }.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = palette.pinkTintBg,
+                                    modifier = Modifier.clip(CircleShape).clickable { onOpenNoticeDialog() }
+                                ) {
+                                    Text(
+                                        "+ Create",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.pinkTintText,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -648,6 +940,7 @@ private fun DashboardHomeContent(
 @Composable
 private fun KpiStatCard(
     label: String,
+    badge: String,
     icon: ImageVector,
     iconBg: Color,
     iconTint: Color,
@@ -656,26 +949,40 @@ private fun KpiStatCard(
     val palette = LocalImsPalette.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = palette.card,
         border = BorderStroke(1.dp, palette.border),
-        shadowElevation = 2.dp
+        shadowElevation = 1.dp
     ) {
-        Row(
-            modifier = Modifier.padding(13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Box(
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(iconBg),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(icon, null, tint = iconTint, modifier = Modifier.size(19.dp))
+                Box(
+                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, null, tint = iconTint, modifier = Modifier.size(18.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.cardAlt)
+                        .border(1.dp, palette.border, CircleShape)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(badge, fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp, color = palette.textMuted)
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, color = palette.textSecondary, maxLines = 1)
-                Spacer(modifier = Modifier.height(2.dp))
+            Column {
                 valueContent()
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = palette.textSecondary, maxLines = 1)
             }
         }
     }
@@ -753,7 +1060,11 @@ private fun NativeSlidingBottomBar(
         tabs.indexOfFirst { it.section == activeSection }.coerceAtLeast(0)
     }
 
-    Surface(color = palette.navBarBg, shadowElevation = 12.dp) {
+    Surface(
+        color = palette.navBarBg,
+        border = BorderStroke(1.dp, palette.border),
+        shadowElevation = 8.dp
+    ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1002,7 +1313,7 @@ private fun MoreNavigationDrawerSheet(
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.sp,
-                                    color = Color(0xB8F6EFE2)
+                                    color = Color(0xFF94A3B8)
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -1010,9 +1321,9 @@ private fun MoreNavigationDrawerSheet(
                                 text = state.school.schoolName.ifBlank { "i MS" },
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontStyle = FontStyle.Italic,
-                                fontFamily = FontFamily.Serif,
-                                color = Color(0xFFFFFDF8),
+                                
+                                fontFamily = FontFamily.SansSerif,
+                                color = Color.White,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 lineHeight = 19.sp
@@ -1024,7 +1335,7 @@ private fun MoreNavigationDrawerSheet(
                                     state.session?.adminEmail.orEmpty().ifBlank { "Administrator" }
                                 },
                                 fontSize = 11.sp,
-                                color = Color(0xBFF6EFE2),
+                                color = Color(0xFFCBD5E1),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(top = 2.dp)
@@ -1221,10 +1532,10 @@ private fun BannerQuickStatPill(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (highlight) palette.hotPink.copy(alpha = 0.22f) else Color(0x1AF6EFE2))
+            .background(if (highlight) palette.hotPink.copy(alpha = 0.22f) else Color(0x1AE2E8F0))
             .border(
                 1.dp,
-                if (highlight) palette.hotPink.copy(alpha = 0.6f) else Color(0x26F6EFE2),
+                if (highlight) palette.hotPink.copy(alpha = 0.6f) else Color(0x26E2E8F0),
                 RoundedCornerShape(12.dp)
             )
             .padding(horizontal = 10.dp, vertical = 7.dp)
@@ -1233,14 +1544,14 @@ private fun BannerQuickStatPill(
             text = value,
             fontSize = 15.sp,
             fontWeight = FontWeight.ExtraBold,
-            fontFamily = FontFamily.Serif,
-            color = if (highlight) Color(0xFFF2A4BC) else Color(0xFFFFFDF8)
+            fontFamily = FontFamily.SansSerif,
+            color = if (highlight) Color(0xFF93C5FD) else Color.White
         )
         Text(
             text = label,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color(0xB8F6EFE2),
+            color = Color(0xFF94A3B8),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1386,14 +1697,14 @@ private fun BentoMenuTile(
                         text = item.title,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selected) Color(0xFFFFFDF8) else palette.textPrimary,
+                        color = if (selected) Color.White else palette.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = item.subtitle,
                         fontSize = 10.5.sp,
-                        color = if (selected) Color(0xCCF6EFE2) else palette.textMuted,
+                        color = if (selected) Color(0xFFCBD5E1) else palette.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1474,7 +1785,7 @@ private fun BentoMenuTile(
                         text = item.title,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selected) Color(0xFFFFFDF8) else palette.textPrimary,
+                        color = if (selected) Color.White else palette.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1482,7 +1793,7 @@ private fun BentoMenuTile(
                     Text(
                         text = item.subtitle,
                         fontSize = 10.5.sp,
-                        color = if (selected) Color(0xCCF6EFE2) else palette.textMuted,
+                        color = if (selected) Color(0xFFCBD5E1) else palette.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1507,7 +1818,7 @@ private fun PublishNoticeDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.card,
-        title = { Text("Publish Official Notice", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary) },
+        title = { Text("Publish Official Notice", fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Notice Title *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1519,7 +1830,7 @@ private fun PublishNoticeDialog(
                             color = if (active) palette.forestBg else palette.chipBg,
                             modifier = Modifier.clip(CircleShape).clickable { target = cls }
                         ) {
-                            Text(cls, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                            Text(cls, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF8FAFC) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                         }
                     }
                 }

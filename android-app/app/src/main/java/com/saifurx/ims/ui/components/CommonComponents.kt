@@ -119,7 +119,7 @@ fun AnimatedCounterText(
     color: Color,
     fontSize: TextUnit = 24.sp,
     fontWeight: FontWeight = FontWeight.ExtraBold,
-    fontFamily: FontFamily = FontFamily.Serif,
+    fontFamily: FontFamily = FontFamily.SansSerif,
     modifier: Modifier = Modifier
 ) {
     var started by remember { mutableStateOf(false) }
@@ -203,15 +203,15 @@ fun SlidingThemeToggle(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.LightMode,
-                        contentDescription = "White theme",
-                        tint = if (!isDark) palette.hotPink else palette.textSecondary,
+                        contentDescription = "Light theme",
+                        tint = if (!isDark) Color(0xFF60A5FA) else palette.textSecondary,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
-                        text = "White",
+                        text = "Light",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (!isDark) Color(0xFFF6EFE2) else palette.textSecondary
+                        color = if (!isDark) Color(0xFFF8FAFC) else palette.textSecondary
                     )
                 }
             }
@@ -349,14 +349,14 @@ private fun DefaultSchoolIconBox(size: Dp, cornerRadius: Dp) {
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(Color(0xFF16382B))
-            .border(1.dp, Color(0x77C83E6B), RoundedCornerShape(cornerRadius)),
+            .background(Color(0xFF0F172A))
+            .border(1.dp, Color(0x773B82F6), RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Rounded.School,
             contentDescription = "i MS",
-            tint = Color(0xFFF6EFE2),
+            tint = Color(0xFFF8FAFC),
             modifier = Modifier.size(size * 0.54f)
         )
     }
@@ -507,8 +507,8 @@ fun ToastBanner(
     ) {
         Surface(
             shape = CircleShape,
-            color = if (isError) Color(0xFFE11D48) else Color(0xFF16382B),
-            border = BorderStroke(1.dp, if (isError) Color(0x55FFFFFF) else Color(0x99C83E6B)),
+            color = if (isError) Color(0xFFE11D48) else Color(0xFF0F172A),
+            border = BorderStroke(1.dp, if (isError) Color(0x55FFFFFF) else Color(0x993B82F6)),
             shadowElevation = 8.dp
         ) {
             Row(
@@ -519,12 +519,12 @@ fun ToastBanner(
                 Icon(
                     imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
                     contentDescription = null,
-                    tint = if (isError) Color.White else Color(0xFFC83E6B),
+                    tint = if (isError) Color.White else Color(0xFF60A5FA),
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = message.orEmpty(),
-                    color = Color(0xFFF6EFE2),
+                    color = Color(0xFFF8FAFC),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )

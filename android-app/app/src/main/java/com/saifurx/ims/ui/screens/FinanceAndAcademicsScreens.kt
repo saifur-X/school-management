@@ -109,8 +109,8 @@ fun AccountsPayrollScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("Accounts & ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
-                    Text("Payroll", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+                    Text("Accounts & ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
+                    Text("Payroll", fontSize = 23.sp, fontWeight = FontWeight.Bold,  fontFamily = FontFamily.SansSerif, color = palette.hotPink)
                 }
                 Row(
                     modifier = Modifier.clip(CircleShape).background(palette.chipBg).border(1.dp, palette.border, CircleShape).padding(3.dp),
@@ -125,7 +125,7 @@ fun AccountsPayrollScreen(
                                 .clickable { subTab = id }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
                         ) {
-                            Text(lbl, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF6EFE2) else palette.textSecondary)
+                            Text(lbl, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF1F5F9) else palette.textSecondary)
                         }
                     }
                 }
@@ -170,7 +170,7 @@ fun AccountsPayrollScreen(
                     ) {
                         Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("P&L PDF", color = Color(0xFFF6EFE2), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("P&L PDF", color = Color(0xFFF1F5F9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -281,7 +281,7 @@ fun AccountsPayrollScreen(
                                         Formatters.formatInr((existing?.netSalary ?: stf.salary).roundToLong()),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontFamily = FontFamily.Serif,
+                                        fontFamily = FontFamily.SansSerif,
                                         color = palette.emeraldText
                                     )
                                     Box(
@@ -347,7 +347,7 @@ fun AccountsPayrollScreen(
         AlertDialog(
             onDismissRequest = { showAddExpense = false },
             containerColor = palette.card,
-            title = { Text("Record School Expense", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary) },
+            title = { Text("Record School Expense", fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Expense Title *") }, singleLine = true)
@@ -359,7 +359,7 @@ fun AccountsPayrollScreen(
                                 color = if (sel) palette.forestBg else palette.chipBg,
                                 modifier = Modifier.clip(CircleShape).clickable { category = cat }
                             ) {
-                                Text(cat, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                Text(cat, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                             }
                         }
                     }
@@ -393,7 +393,7 @@ fun AccountsPayrollScreen(
         AlertDialog(
             onDismissRequest = { payTarget = null },
             containerColor = palette.card,
-            title = { Text("Salary Pay: ${stf.name}", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary) },
+            title = { Text("Salary Pay: ${stf.name}", fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Month: $payrollMonth · Base: ${Formatters.formatInr(stf.salary.roundToLong())} · Att: ${pres}P/${abs}A", fontSize = 11.5.sp, color = palette.textSecondary)
@@ -429,7 +429,7 @@ private fun CashKpi(label: String, value: String, color: Color, modifier: Modifi
         Column(modifier = Modifier.padding(11.dp)) {
             Text(label, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = palette.textMuted)
             Spacer(modifier = Modifier.height(3.dp))
-            Text(value, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.Serif, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.SansSerif, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -472,8 +472,8 @@ fun HomeworkTimetableScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("Classroom ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
-                    Text("Tools", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+                    Text("Classroom ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
+                    Text("Tools", fontSize = 23.sp, fontWeight = FontWeight.Bold,  fontFamily = FontFamily.SansSerif, color = palette.hotPink)
                 }
                 Row(
                     modifier = Modifier.clip(CircleShape).background(palette.chipBg).border(1.dp, palette.border, CircleShape).padding(3.dp),
@@ -488,7 +488,7 @@ fun HomeworkTimetableScreen(
                                 .clickable { subTab = id }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
                         ) {
-                            Text(lbl, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF6EFE2) else palette.textSecondary)
+                            Text(lbl, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF1F5F9) else palette.textSecondary)
                         }
                     }
                 }
@@ -566,7 +566,7 @@ fun HomeworkTimetableScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(Icons.Rounded.Link, null, tint = palette.hotPink, modifier = Modifier.size(13.dp))
-                                    Text("Open Notes / Video Link", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF6EFE2))
+                                    Text("Open Notes / Video Link", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
                                 }
                             }
                         }
@@ -586,7 +586,7 @@ fun HomeworkTimetableScreen(
                                 border = BorderStroke(1.dp, if (sel) palette.forestBg else palette.border),
                                 modifier = Modifier.clip(CircleShape).clickable { selectedDay = day }
                             ) {
-                                Text(day.take(3), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                Text(day.take(3), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                             }
                         }
                     }
@@ -616,7 +616,7 @@ fun HomeworkTimetableScreen(
                         ) {
                             Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Print PDF", color = Color(0xFFF6EFE2), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Print PDF", color = Color(0xFFF1F5F9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -647,7 +647,7 @@ fun HomeworkTimetableScreen(
                                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(palette.forestBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("P${slot.periodNo}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF6EFE2))
+                                Text("P${slot.periodNo}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F5F9))
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(slot.subject, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
@@ -676,7 +676,7 @@ fun HomeworkTimetableScreen(
         AlertDialog(
             onDismissRequest = { showHwDialog = false },
             containerColor = palette.card,
-            title = { Text("Post Homework ($selectedClass)", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary) },
+            title = { Text("Post Homework ($selectedClass)", fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = subject, onValueChange = { subject = it }, label = { Text("Subject (e.g. Math / English)") }, singleLine = true)
@@ -706,7 +706,7 @@ fun HomeworkTimetableScreen(
         AlertDialog(
             onDismissRequest = { showTtDialog = false },
             containerColor = palette.card,
-            title = { Text("Add Period ($selectedClass · $selectedDay)", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary) },
+            title = { Text("Add Period ($selectedClass · $selectedDay)", fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = periodNoStr, onValueChange = { periodNoStr = it }, label = { Text("Period Number (1-8)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)

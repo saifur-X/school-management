@@ -158,15 +158,15 @@ fun StudentsScreen(
                         text = "Students ",
                         fontSize = 23.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
+                        fontFamily = FontFamily.SansSerif,
                         color = palette.textPrimary
                     )
                     Text(
                         text = "Directory",
                         fontSize = 23.sp,
                         fontWeight = FontWeight.Bold,
-                        fontStyle = FontStyle.Italic,
-                        fontFamily = FontFamily.Serif,
+                        
+                        fontFamily = FontFamily.SansSerif,
                         color = palette.hotPink
                     )
                 }
@@ -311,7 +311,7 @@ fun StudentsScreen(
                     ) {
                         Icon(Icons.Rounded.ArrowUpward, null, tint = palette.hotPink, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Promote $selectedClass", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF6EFE2))
+                        Text("Promote $selectedClass", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
                     }
                 }
             }
@@ -339,7 +339,7 @@ fun StudentsScreen(
                             text = cls,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (selected) Color(0xFFF6EFE2) else palette.textSecondary,
+                            color = if (selected) Color(0xFFF1F5F9) else palette.textSecondary,
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
                         )
                     }
@@ -419,7 +419,7 @@ fun StudentsScreen(
                 Text(
                     "Generate Official Certificate",
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Serif,
+                    fontFamily = FontFamily.SansSerif,
                     color = palette.textPrimary
                 )
             },
@@ -438,7 +438,7 @@ fun StudentsScreen(
                                     lbl,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary,
+                                    color = if (sel) Color(0xFFF1F5F9) else palette.textSecondary,
                                     modifier = Modifier.padding(vertical = 9.dp, horizontal = 10.dp)
                                 )
                             }
@@ -611,7 +611,7 @@ private fun StudentDetailCard(
                         icon = Icons.Rounded.Edit,
                         label = "Edit",
                         bg = palette.forestBg,
-                        fg = Color(0xFFF6EFE2),
+                        fg = Color(0xFFF1F5F9),
                         onClick = onEdit
                     )
                     SmallActionChip(
@@ -633,7 +633,7 @@ private fun StudentDetailCard(
                         icon = Icons.Rounded.Print,
                         label = "Print TC PDF",
                         bg = palette.forestBg,
-                        fg = Color(0xFFF6EFE2),
+                        fg = Color(0xFFF1F5F9),
                         onClick = onPrintTc
                     )
                 }
@@ -713,7 +713,7 @@ private fun StudentAdmissionDialog(
             Text(
                 text = if (isEditing) "Update Student Profile" else "New Student Admission",
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
+                fontFamily = FontFamily.SansSerif,
                 color = palette.textPrimary
             )
         },
@@ -905,7 +905,7 @@ private fun StudentStatusDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.card,
-        title = { Text("Update Status / Issue TC", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary) },
+        title = { Text("Update Status / Issue TC", fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("${student.name} (${student.studentClass} · Roll #${student.rollNo})", fontSize = 12.sp, color = palette.textSecondary)

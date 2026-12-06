@@ -14,16 +14,16 @@ export default function LiveClock() {
 
   if (!now) {
     return (
-      <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#16382B]/15 bg-[#EFE6D5]/70 text-xs font-mono text-[#486357]">
-        <Calendar size={14} className="text-[#16382B]" />
+      <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-[#0F172A]/15 bg-[#EDF2F7]/70 text-xs font-mono text-[#475569]">
+        <Calendar size={14} className="text-[#0F172A]" />
         <span>Loading time...</span>
       </div>
     );
   }
 
   return (
-    <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full border-[1.5px] border-[#16382B]/20 bg-[#FFFDF8] text-xs font-mono font-semibold text-[#16382B] shadow-sm shrink-0">
-      <Calendar size={14} className="text-[#16382B] shrink-0" />
+    <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full border-[1.5px] border-[#0F172A]/20 bg-[#FFFFFF] text-xs font-mono font-semibold text-[#0F172A] shadow-sm shrink-0">
+      <Calendar size={14} className="text-[#0F172A] shrink-0" />
       <span>
         {now.toLocaleDateString('en-IN', {
           weekday: 'short',
@@ -32,9 +32,9 @@ export default function LiveClock() {
           year: 'numeric',
         })}
       </span>
-      <span className="text-[#16382B]/25">|</span>
-      <Clock size={14} className="text-[#881D3D] shrink-0" />
-      <span className="text-[#16382B] font-extrabold tracking-wider tabular-nums">
+      <span className="text-[#0F172A]/25">|</span>
+      <Clock size={14} className="text-[#2563EB] shrink-0" />
+      <span className="text-[#0F172A] font-extrabold tracking-wider tabular-nums">
         {now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
       </span>
     </div>

@@ -106,7 +106,7 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Native Android App (v2.7.0 — Royal Burgundy Heritage Editorial Theme (App + Web) & Bento Hub)"
+          name: "i MS Native Android App (v2.8.0 — Enterprise ERP Redesign (Midnight Navy + Cool Slate + Royal Cobalt))"
           body: |
             100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal**.
             - Built-in Android Fingerprint / Biometric App Lock on launch (with Screen Lock PIN/Pattern fallback & ON/OFF toggle)

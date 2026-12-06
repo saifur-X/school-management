@@ -103,8 +103,8 @@ fun StaffScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text("Staff & ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
-                    Text("Teachers", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+                    Text("Staff & ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
+                    Text("Teachers", fontSize = 23.sp, fontWeight = FontWeight.Bold,  fontFamily = FontFamily.SansSerif, color = palette.hotPink)
                 }
                 if (isAdmin) {
                     Button(
@@ -158,7 +158,7 @@ fun StaffScreen(
                                 Formatters.formatInr(stf.salary.roundToLong()),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontFamily = FontFamily.Serif,
+                                fontFamily = FontFamily.SansSerif,
                                 color = palette.emeraldText
                             )
                         }
@@ -219,7 +219,7 @@ fun StaffScreen(
                                         },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Rounded.Edit, "Edit", tint = Color(0xFFF6EFE2), modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Rounded.Edit, "Edit", tint = Color(0xFFF1F5F9), modifier = Modifier.size(15.dp))
                                     }
                                     Box(
                                         modifier = Modifier.size(32.dp).clip(CircleShape).background(palette.roseTintBg).clickable { deleteTarget = stf },
@@ -297,7 +297,7 @@ private fun StaffEditDialog(
             Text(
                 if (initial != null) "Edit Staff Profile" else "Add New Teacher / Staff",
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
+                fontFamily = FontFamily.SansSerif,
                 color = palette.textPrimary
             )
         },
@@ -367,7 +367,7 @@ private fun StaffAccessControlDialog(
         containerColor = palette.card,
         title = {
             Column {
-                Text("Access Control: ${staff.name}", fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                Text("Access Control: ${staff.name}", fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                 Text("${perms.values.count { it }}/${Permissions.MODULES.size} modules enabled", fontSize = 11.sp, color = palette.pinkTintText, fontWeight = FontWeight.Bold)
             }
         },
@@ -387,8 +387,8 @@ private fun StaffAccessControlDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Login Account Active", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFFDF8))
-                        Text(if (isActive) "Teacher can login" else "Account paused", fontSize = 10.sp, color = Color(0xCCF6EFE2))
+                        Text("Login Account Active", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFFFFF))
+                        Text(if (isActive) "Teacher can login" else "Account paused", fontSize = 10.sp, color = Color(0xFFCBD5E1))
                     }
                     Switch(
                         checked = isActive,
@@ -496,8 +496,8 @@ fun ClassConfigScreen(
     ) {
         item {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("Academic & ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
-                Text("Fee Config", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontFamily = FontFamily.Serif, color = palette.hotPink)
+                Text("Academic & ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
+                Text("Fee Config", fontSize = 23.sp, fontWeight = FontWeight.Bold,  fontFamily = FontFamily.SansSerif, color = palette.hotPink)
             }
         }
 
@@ -512,7 +512,7 @@ fun ClassConfigScreen(
                         border = BorderStroke(1.dp, if (active) palette.forestBg else palette.border),
                         modifier = Modifier.clip(CircleShape).clickable { selectedClass = cls }
                     ) {
-                        Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                        Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                     }
                 }
             }
@@ -527,7 +527,7 @@ fun ClassConfigScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Session & Subjects ($selectedClass)", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                    Text("Session & Subjects ($selectedClass)", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                     OutlinedTextField(value = academicYear, onValueChange = { academicYear = it }, label = { Text("Academic Year") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                     Text("Session Start Month: ${Formatters.MONTHS_FULL[(startMonth - 1).coerceIn(0, 11)]}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.textSecondary)
@@ -612,7 +612,7 @@ fun ClassConfigScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Default Fee Structure (₹)", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                    Text("Default Fee Structure (₹)", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = admFee, onValueChange = { admFee = it }, label = { Text("Admission ₹") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = tuiFee, onValueChange = { tuiFee = it }, label = { Text("Monthly Tuition ₹") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))

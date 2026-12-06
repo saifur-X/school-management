@@ -198,7 +198,7 @@ fun StudentPortalScreen(
                                 text = state.school.schoolName.ifBlank { "i MS Student Portal" },
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontFamily = FontFamily.Serif,
+                                fontFamily = FontFamily.SansSerif,
                                 color = palette.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -237,15 +237,15 @@ fun StudentPortalScreen(
                                 text = student.name,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Serif,
-                                color = Color(0xFFFFFDF8),
+                                fontFamily = FontFamily.SansSerif,
+                                color = Color(0xFFFFFFFF),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${student.studentClass} · Roll #${student.rollNo}",
                                 fontSize = 12.sp,
-                                color = Color(0xCCF6EFE2)
+                                color = Color(0xFFCBD5E1)
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
@@ -335,7 +335,7 @@ fun StudentPortalScreen(
                                 text = "Month-wise Fee Status",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Serif,
+                                fontFamily = FontFamily.SansSerif,
                                 color = palette.textPrimary
                             )
                         }
@@ -398,7 +398,7 @@ fun StudentPortalScreen(
                                 text = "Official Notice Board",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Serif,
+                                fontFamily = FontFamily.SansSerif,
                                 color = palette.textPrimary
                             )
                         }
@@ -475,7 +475,7 @@ fun StudentPortalScreen(
                                 text = "Academic Results",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Serif,
+                                fontFamily = FontFamily.SansSerif,
                                 color = palette.textPrimary
                             )
                         }
@@ -551,7 +551,7 @@ fun StudentPortalScreen(
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Rounded.QrCode2, null, tint = palette.hotPink, modifier = Modifier.size(19.dp))
-                                Text("Pay School Fees via UPI QR", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                                Text("Pay School Fees via UPI QR", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                             }
                             Text("UPI ID: ${state.school.upiId}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = palette.textSecondary)
 
@@ -584,7 +584,7 @@ fun StudentPortalScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = palette.forestBg),
                                     modifier = Modifier.height(50.dp)
                                 ) {
-                                    Text("Pay via App", color = Color(0xFFF6EFE2), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("Pay via App", color = Color(0xFFF1F5F9), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -644,7 +644,7 @@ fun StudentPortalScreen(
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.Book, null, tint = palette.hotPink, modifier = Modifier.size(18.dp))
-                            Text("Homework & Study Notes", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                            Text("Homework & Study Notes", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                         }
                         if (state.studentPortal.homework.isEmpty()) {
                             FloatingEmptyState(icon = Icons.Rounded.Book, title = "No homework assigned yet.")
@@ -667,7 +667,7 @@ fun StudentPortalScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Icon(Icons.Rounded.Link, null, tint = palette.hotPink, modifier = Modifier.size(13.dp))
-                                                Text("Open Notes / Video", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF6EFE2))
+                                                Text("Open Notes / Video", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
                                             }
                                         }
                                     }
@@ -693,7 +693,7 @@ fun StudentPortalScreen(
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.Schedule, null, tint = palette.hotPink, modifier = Modifier.size(18.dp))
-                            Text("Weekly Class Timetable", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                            Text("Weekly Class Timetable", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                         }
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Formatters.WEEK_DAYS.forEach { d ->
@@ -703,7 +703,7 @@ fun StudentPortalScreen(
                                     color = if (sel) palette.forestBg else palette.chipBg,
                                     modifier = Modifier.clip(CircleShape).clickable { studentDay = d }
                                 ) {
-                                    Text(d.take(3), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF6EFE2) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                    Text(d.take(3), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                 }
                             }
                         }

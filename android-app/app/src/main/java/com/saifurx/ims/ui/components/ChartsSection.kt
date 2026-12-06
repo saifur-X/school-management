@@ -55,23 +55,23 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val LightBarColors = listOf(
-    Color(0xFF16382B),
-    Color(0xFF23523F),
-    Color(0xFF881D3D),
-    Color(0xFF2D6A52),
-    Color(0xFF16382B),
-    Color(0xFF3E7B62),
-    Color(0xFFA8284F)
+    Color(0xFF2563EB),
+    Color(0xFF0F172A),
+    Color(0xFF0284C7),
+    Color(0xFF4F46E5),
+    Color(0xFF0D9488),
+    Color(0xFF3B82F6),
+    Color(0xFF334155)
 )
 
 private val DarkBarColors = listOf(
-    Color(0xFF34D399),
-    Color(0xFF10B981),
-    Color(0xFFC83E6B),
+    Color(0xFF3B82F6),
+    Color(0xFF38BDF8),
+    Color(0xFF818CF8),
     Color(0xFF2DD4BF),
-    Color(0xFF6EE7B7),
-    Color(0xFF059669),
-    Color(0xFFE06B90)
+    Color(0xFF60A5FA),
+    Color(0xFF34D399),
+    Color(0xFF94A3B8)
 )
 
 @Composable
@@ -112,7 +112,7 @@ fun ClassStrengthChartCard(
                             text = "Class-wise Strength",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = FontFamily.SansSerif,
                             color = palette.textPrimary
                         )
                     }
@@ -271,7 +271,7 @@ fun FeeCollectionProgressCard(
                             text = "Fee Collection",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = FontFamily.SansSerif,
                             color = palette.forestText
                         )
                     }
@@ -312,7 +312,7 @@ fun FeeCollectionProgressCard(
                     val topLeft = Offset(strokePx / 2f, strokePx / 2f)
 
                     drawArc(
-                        color = Color(0x26F6EFE2),
+                        color = Color(0x26E2E8F0),
                         startAngle = 0f,
                         sweepAngle = 360f,
                         useCenter = false,
@@ -322,7 +322,7 @@ fun FeeCollectionProgressCard(
                     )
                     drawArc(
                         brush = Brush.sweepGradient(
-                            colors = listOf(Color(0xFFC83E6B), Color(0xFFF6EFE2), Color(0xFFC83E6B))
+                            colors = listOf(Color(0xFF3B82F6), Color(0xFF10B981), Color(0xFF3B82F6))
                         ),
                         startAngle = -90f,
                         sweepAngle = 360f * sweepProgress,
@@ -338,7 +338,7 @@ fun FeeCollectionProgressCard(
                         targetValue = targetPct.toLong(),
                         suffix = "%",
                         formatIndian = false,
-                        color = Color(0xFFFFFDF8),
+                        color = Color(0xFFFFFFFF),
                         fontSize = 28.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -380,7 +380,7 @@ fun FeeCollectionProgressCard(
                 AnimatedCounterText(
                     targetValue = totalCollected,
                     prefix = "₹",
-                    color = Color(0xFFFFFDF8),
+                    color = Color(0xFFFFFFFF),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.SansSerif
@@ -413,7 +413,7 @@ fun FeeCollectionProgressCard(
                 AnimatedCounterText(
                     targetValue = totalPending,
                     prefix = "₹",
-                    color = Color(0xFFF2A4BC),
+                    color = Color(0xFFFCA5A5),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.SansSerif

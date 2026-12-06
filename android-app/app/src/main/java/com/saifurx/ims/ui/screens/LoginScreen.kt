@@ -214,9 +214,9 @@ fun LoginScreen(
                                     text = state.school.schoolName.ifBlank { "i MS" },
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
-                                    fontStyle = FontStyle.Italic,
-                                    fontFamily = FontFamily.Serif,
-                                    color = Color(0xFFFFFDF8),
+                                    
+                                    fontFamily = FontFamily.SansSerif,
+                                    color = Color(0xFFFFFFFF),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -235,7 +235,7 @@ fun LoginScreen(
                                         Text(
                                             text = state.school.address,
                                             fontSize = 11.sp,
-                                            color = Color(0xCCF6EFE2),
+                                            color = Color(0xFFCBD5E1),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -244,7 +244,7 @@ fun LoginScreen(
                                     Text(
                                         text = "Native School Management App",
                                         fontSize = 11.sp,
-                                        color = Color(0xB8F6EFE2),
+                                        color = Color(0xFF94A3B8),
                                         modifier = Modifier.padding(top = 2.dp)
                                     )
                                 }
@@ -268,7 +268,7 @@ fun LoginScreen(
                             text = "Welcome",
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = FontFamily.SansSerif,
                             color = palette.textPrimary
                         )
                         Text(
@@ -592,7 +592,7 @@ private fun RolePillSwitcher(
                 .width(slotWidth)
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .background(if (palette.isDark) Color(0xFF1F5943) else palette.forestBg)
+                .background(if (palette.isDark) Color(0xFF1E3A8A) else palette.forestBg)
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -620,7 +620,7 @@ private fun RolePillSwitcher(
                             text = label,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (active) Color(0xFFFFFDF8) else palette.textSecondary
+                            color = if (active) Color(0xFFFFFFFF) else palette.textSecondary
                         )
                     }
                 }
@@ -684,7 +684,7 @@ fun ServerConfigDialog(
             Text(
                 text = "Connect Supabase Server",
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Serif,
+                fontFamily = FontFamily.SansSerif,
                 color = palette.textPrimary
             )
         },

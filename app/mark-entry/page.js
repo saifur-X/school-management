@@ -276,11 +276,11 @@ export default function MarkEntryPage() {
     return (
       <div className="min-h-screen cream-canvas flex items-center justify-center p-4">
         <div className="editorial-panel rounded-3xl max-w-md w-full p-8 text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#F8E6EC] text-[#881D3D] flex items-center justify-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center">
             <ShieldAlert size={28} />
           </div>
-          <h2 className="font-serif text-2xl font-bold text-[#16382B]">Access Restricted</h2>
-          <p className="text-xs text-[#486357] leading-relaxed">
+          <h2 className="font-sans tracking-tight text-2xl font-bold text-[#0F172A]">Access Restricted</h2>
+          <p className="text-xs text-[#475569] leading-relaxed">
             Tomar account-e Mark Entry & Transcripts access off kora ache. Admin-er sathe jogajog koro.
           </p>
           <Link href="/" className="btn-pink px-6 py-2.5 text-xs inline-flex items-center gap-2">
@@ -293,14 +293,14 @@ export default function MarkEntryPage() {
 
   if (!authorized) {
     return (
-      <div className="min-h-screen cream-canvas flex items-center justify-center text-[#16382B] font-semibold">
-        <Loader2 className="animate-spin mr-2 text-[#881D3D]" size={20} /> Verifying access...
+      <div className="min-h-screen cream-canvas flex items-center justify-center text-[#0F172A] font-semibold">
+        <Loader2 className="animate-spin mr-2 text-[#2563EB]" size={20} /> Verifying access...
       </div>
     );
   }
 
   return (
-    <div className={`marksheet-page-shell min-h-screen cream-canvas text-[#16382B] ${isMobileView ? "p-3.5" : "p-6 md:p-8"} font-sans ${viewMode === "mobile" && !screenIsMobile ? "max-w-[440px] mx-auto border-x border-[#16382B]/15 shadow-editorial-lg" : ""} ${viewMode === "desktop" && screenIsMobile ? "min-w-[1040px]" : ""}`}>
+    <div className={`marksheet-page-shell min-h-screen cream-canvas text-[#0F172A] ${isMobileView ? "p-3.5" : "p-6 md:p-8"} font-sans ${viewMode === "mobile" && !screenIsMobile ? "max-w-[440px] mx-auto border-x border-[#0F172A]/15 shadow-editorial-lg" : ""} ${viewMode === "desktop" && screenIsMobile ? "min-w-[1040px]" : ""}`}>
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
           @page { size: A4 landscape; margin: 6mm; }
@@ -310,16 +310,16 @@ export default function MarkEntryPage() {
           .marksheet-print-overlay { position: static !important; inset: auto !important; width: 100% !important; height: auto !important; min-height: 0 !important; overflow: visible !important; padding: 0 !important; margin: 0 !important; display: block !important; background: #ffffff !important; }
           .print-wrapper { width: 100% !important; height: auto !important; margin: 0 !important; padding: 0 !important; display: block !important; page-break-inside: avoid !important; break-inside: avoid !important; }
           .print-wrapper:not(:last-child) { page-break-after: always !important; break-after: page !important; }
-          .print-card { width: 100% !important; max-width: 100% !important; min-height: 185mm !important; height: auto !important; border: 3px solid #16382B !important; border-radius: 10px !important; padding: 14px 18px !important; box-sizing: border-box !important; box-shadow: none !important; margin: 0 !important; display: flex !important; flex-direction: column !important; justify-content: space-between !important; }
+          .print-card { width: 100% !important; max-width: 100% !important; min-height: 185mm !important; height: auto !important; border: 3px solid #0F172A !important; border-radius: 10px !important; padding: 14px 18px !important; box-sizing: border-box !important; box-shadow: none !important; margin: 0 !important; display: flex !important; flex-direction: column !important; justify-content: space-between !important; }
         }
       ` }} />
 
       {/* Toast */}
       {toast.show && (
         <div className={`fixed bottom-5 right-5 z-[90] px-5 py-3.5 rounded-full shadow-xl flex items-center gap-2.5 text-xs font-bold no-print ${
-          toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-[#16382B] text-[#F6EFE2] border border-[#881D3D]/50'
+          toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-[#0F172A] text-[#F4F7FB] border border-[#2563EB]/50'
         }`}>
-          {toast.type === 'error' ? <AlertCircle size={17} /> : <CheckCircle2 size={17} className="text-[#881D3D]" />}
+          {toast.type === 'error' ? <AlertCircle size={17} /> : <CheckCircle2 size={17} className="text-[#2563EB]" />}
           {toast.message}
         </div>
       )}
@@ -342,7 +342,7 @@ export default function MarkEntryPage() {
 
             return (
               <div key={st.id} className="keep-light print-wrapper bg-white mb-8 print:mb-0">
-                <div className="print-card relative overflow-hidden bg-white border-4 border-[#16382B] p-6 rounded-xl shadow-xl flex flex-col justify-between max-w-5xl w-full">
+                <div className="print-card relative overflow-hidden bg-white border-4 border-[#0F172A] p-6 rounded-xl shadow-xl flex flex-col justify-between max-w-5xl w-full">
                   {school.logo_url && (
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
                       <img
@@ -356,7 +356,7 @@ export default function MarkEntryPage() {
                     </div>
                   )}
                   <div className="relative z-10">
-                    <div className="flex flex-col items-center text-center border-b-2 border-[#16382B] pb-2.5 mb-3">
+                    <div className="flex flex-col items-center text-center border-b-2 border-[#0F172A] pb-2.5 mb-3">
                       {school.logo_url && (
                         <img
                           src={normalizeImageUrl(school.logo_url, 600)}
@@ -366,18 +366,18 @@ export default function MarkEntryPage() {
                           alt="Logo"
                         />
                       )}
-                      <h1 className="text-2xl font-serif font-extrabold uppercase tracking-wider text-[#16382B] leading-tight">
+                      <h1 className="text-2xl font-sans tracking-tight font-extrabold uppercase tracking-wider text-[#0F172A] leading-tight">
                         {school.school_name || 'SCHOOL MANAGEMENT SYSTEM'}
                       </h1>
                       <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
                         {school.address} {school.phone ? `| Contact: ${school.phone}` : ''}
                       </p>
-                      <div className="mt-1.5 inline-block bg-[#16382B] text-[#F6EFE2] font-bold px-4 py-0.5 rounded-full text-[11px] uppercase tracking-wider">
+                      <div className="mt-1.5 inline-block bg-[#0F172A] text-[#F4F7FB] font-bold px-4 py-0.5 rounded-full text-[11px] uppercase tracking-wider">
                         OFFICIAL ACADEMIC TRANSCRIPT — {examName}
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 text-[11px] mb-3 bg-[#FAF5EA] p-3 rounded-lg border border-[#16382B]/20">
+                    <div className="grid grid-cols-3 gap-2 text-[11px] mb-3 bg-[#F8FAFC] p-3 rounded-lg border border-[#0F172A]/20">
                       <p><strong>Student Name:</strong> {st.name}</p>
                       <p><strong>Roll No:</strong> #{st.roll_no}</p>
                       <p><strong>Class:</strong> {st.student_class}</p>
@@ -388,7 +388,7 @@ export default function MarkEntryPage() {
 
                     <table className="w-full text-left text-[11px] border-collapse border border-slate-900 mb-3">
                       <thead>
-                        <tr className="bg-[#EFE6D5] text-[#16382B] border-b border-slate-900">
+                        <tr className="bg-[#EDF2F7] text-[#0F172A] border-b border-slate-900">
                           <th className="p-2 border-r border-slate-900">Subject</th>
                           <th className="p-2 border-r border-slate-900 text-center">Oral (Max)</th>
                           <th className="p-2 border-r border-slate-900 text-center">Oral (Obt)</th>
@@ -415,18 +415,18 @@ export default function MarkEntryPage() {
                               <td className="p-2 border-r border-slate-900 text-center">{theoryMax}</td>
                               <td className="p-2 border-r border-slate-900 text-center font-medium">{theory}</td>
                               <td className="p-2 border-r border-slate-900 text-center font-black">{total} / {subMax}</td>
-                              <td className="p-2 text-center font-black text-[#16382B]">{calculateGrade(subPct)}</td>
+                              <td className="p-2 text-center font-black text-[#0F172A]">{calculateGrade(subPct)}</td>
                             </tr>
                           );
                         })}
                       </tbody>
                     </table>
 
-                    <div className="grid grid-cols-5 gap-2 bg-[#FAF5EA] p-3 rounded-lg border border-[#16382B]/20 text-[11px]">
+                    <div className="grid grid-cols-5 gap-2 bg-[#F8FAFC] p-3 rounded-lg border border-[#0F172A]/20 text-[11px]">
                       <p><strong>Grand Total:</strong> {summary.grandTotal} / {summary.maxTotal}</p>
                       <p><strong>Percentage:</strong> {summary.percentage.toFixed(1)}%</p>
-                      <p><strong>Final Grade:</strong> <span className="text-[#16382B] font-black">{summary.grade}</span></p>
-                      <p><strong>Class Rank:</strong> <span className="text-[#7A1634] font-black">{classRankMap[st.id] ? toOrdinal(classRankMap[st.id]) : '-'}</span></p>
+                      <p><strong>Final Grade:</strong> <span className="text-[#0F172A] font-black">{summary.grade}</span></p>
+                      <p><strong>Class Rank:</strong> <span className="text-[#1D4ED8] font-black">{classRankMap[st.id] ? toOrdinal(classRankMap[st.id]) : '-'}</span></p>
                       <p>
                         <strong>Result:</strong>{' '}
                         <span className={`font-black ${summary.passed ? 'text-emerald-700' : 'text-rose-700'}`}>
@@ -466,22 +466,22 @@ export default function MarkEntryPage() {
             </button>
           </div>
           <div className="keep-light print-wrapper bg-white max-w-6xl w-full">
-            <div className="print-card relative overflow-hidden bg-white border-4 border-[#16382B] p-6 rounded-xl shadow-xl w-full">
+            <div className="print-card relative overflow-hidden bg-white border-4 border-[#0F172A] p-6 rounded-xl shadow-xl w-full">
               {school.logo_url && (
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
                   <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="" className="w-72 h-72 object-contain opacity-[0.07]" />
                 </div>
               )}
               <div className="relative z-10">
-                <div className="text-center border-b-2 border-[#16382B] pb-3 mb-4">
-                  <h1 className="text-xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
-                  <p className="text-xs font-bold text-[#7A1634] uppercase tracking-wider mt-0.5">
+                <div className="text-center border-b-2 border-[#0F172A] pb-3 mb-4">
+                  <h1 className="text-xl font-sans tracking-tight font-extrabold uppercase text-[#0F172A]">{school.school_name || 'i MS SCHOOL'}</h1>
+                  <p className="text-xs font-bold text-[#1D4ED8] uppercase tracking-wider mt-0.5">
                     MASTER TABULATION / BROADSHEET REGISTER — {selectedClass} · {examName}
                   </p>
                 </div>
                 <table className="w-full text-[11px] border-collapse border border-slate-900">
                   <thead>
-                    <tr className="bg-[#EFE6D5] text-[#16382B]">
+                    <tr className="bg-[#EDF2F7] text-[#0F172A]">
                       <th className="p-2 border border-slate-900 text-center">Roll</th>
                       <th className="p-2 border border-slate-900 text-left">Student Name</th>
                       {subjects.map((sub, i) => (
@@ -538,17 +538,17 @@ export default function MarkEntryPage() {
               <ArrowLeft size={15} /> Dashboard
             </Link>
             <div>
-              <h1 className="text-xl sm:text-2xl font-serif font-bold text-[#16382B] flex items-center gap-2">
-                <FileSpreadsheet size={20} className="text-[#881D3D]" />
-                Mark Entry & <span className="italic text-[#881D3D]">Transcripts</span>
+              <h1 className="text-xl sm:text-2xl font-sans tracking-tight font-bold text-[#0F172A] flex items-center gap-2">
+                <FileSpreadsheet size={20} className="text-[#2563EB]" />
+                Mark Entry & <span className="italic text-[#2563EB]">Transcripts</span>
               </h1>
-              <p className="text-xs text-[#486357]">Auto-saves on field blur · Dynamic percentage & grade calculation</p>
+              <p className="text-xs text-[#475569]">Auto-saves on field blur · Dynamic percentage & grade calculation</p>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
             {saveStatus && (
-              <div className="flex items-center gap-2 text-[#16382B] font-bold bg-[#DCFCE7] border border-emerald-600/25 px-3.5 py-1.5 rounded-full text-xs">
+              <div className="flex items-center gap-2 text-[#0F172A] font-bold bg-[#DCFCE7] border border-emerald-600/25 px-3.5 py-1.5 rounded-full text-xs">
                 <CheckCircle2 size={14} className="text-emerald-700" /> {saveStatus}
               </div>
             )}
@@ -566,26 +566,26 @@ export default function MarkEntryPage() {
                 onClick={() => setSelectedClass(cls)}
                 className={`px-4 py-2 rounded-full font-bold text-xs whitespace-nowrap transition-all ${
                   selectedClass === cls
-                    ? 'bg-[#16382B] text-[#F6EFE2] shadow-forest-pop'
-                    : 'bg-[#FFFDF8] text-[#486357] border border-[#16382B]/15 hover:border-[#16382B]/40 hover:text-[#16382B]'
+                    ? 'bg-[#0F172A] text-[#F4F7FB] shadow-forest-pop'
+                    : 'bg-[#FFFFFF] text-[#475569] border border-[#0F172A]/15 hover:border-[#0F172A]/40 hover:text-[#0F172A]'
                 }`}
               >
                 {cls}
               </button>
             ))
           ) : (
-            <div className="text-xs text-[#647F73] font-semibold px-2">Kono active class pawa jayni.</div>
+            <div className="text-xs text-[#64748B] font-semibold px-2">Kono active class pawa jayni.</div>
           )}
         </div>
 
         {selectedClass && (
           <div className="editorial-panel rounded-3xl p-5 sm:p-6 space-y-5">
-            <div className="flex flex-col md:flex-row gap-3 justify-between bg-[#FAF5EA] p-4 rounded-2xl border border-[#16382B]/15">
+            <div className="flex flex-col md:flex-row gap-3 justify-between bg-[#F8FAFC] p-4 rounded-2xl border border-[#0F172A]/15">
               <div className="flex-1">
-                <label className="text-[10px] uppercase tracking-wider font-bold text-[#486357] block mb-1">
+                <label className="text-[10px] uppercase tracking-wider font-bold text-[#475569] block mb-1">
                   Examination Title
                 </label>
-                <input type="text" value={examName} onChange={(e) => setExamName(e.target.value)} className="input-editorial font-bold bg-[#FFFDF8]" />
+                <input type="text" value={examName} onChange={(e) => setExamName(e.target.value)} className="input-editorial font-bold bg-[#FFFFFF]" />
               </div>
               <div className="flex items-end gap-2.5 flex-wrap">
                 <button onClick={handleSaveAllMarks} disabled={saving} className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2">
@@ -596,40 +596,40 @@ export default function MarkEntryPage() {
                   <Printer size={15} /> Bulk Marksheets ({students.length})
                 </button>
                 <button onClick={() => setBroadsheetOpen(true)} className="btn-outline-forest px-4 py-2.5 text-xs flex items-center gap-2">
-                  <Award size={15} className="text-[#881D3D]" /> Broadsheet / Rank PDF
+                  <Award size={15} className="text-[#2563EB]" /> Broadsheet / Rank PDF
                 </button>
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-[#16382B]/15">
+            <div className="overflow-x-auto rounded-2xl border border-[#0F172A]/15">
               <table className="w-full text-left text-xs border-collapse min-w-[850px]">
-                <thead className="bg-[#EFE6D5] text-[#16382B] border-b border-[#16382B]/15">
+                <thead className="bg-[#EDF2F7] text-[#0F172A] border-b border-[#0F172A]/15">
                   <tr>
-                    <th className="p-3.5 border-r border-[#16382B]/10">Roll & Student</th>
+                    <th className="p-3.5 border-r border-[#0F172A]/10">Roll & Student</th>
                     {subjects.map((sub, idx) => (
-                      <th key={idx} className="p-3.5 text-center border-r border-[#16382B]/10">
-                        <span className="font-bold text-[#16382B]">{sub.name}</span>
-                        <div className="text-[10px] text-[#7A1634] font-bold mt-0.5">
+                      <th key={idx} className="p-3.5 text-center border-r border-[#0F172A]/10">
+                        <span className="font-bold text-[#0F172A]">{sub.name}</span>
+                        <div className="text-[10px] text-[#1D4ED8] font-bold mt-0.5">
                           O: {sub.oral} | T: {sub.theory}
                         </div>
                       </th>
                     ))}
-                    <th className="p-3.5 text-center border-r border-[#16382B]/10">Total & %</th>
+                    <th className="p-3.5 text-center border-r border-[#0F172A]/10">Total & %</th>
                     <th className="p-3.5 text-center">Transcript</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#16382B]/10 bg-[#FFFDF8]">
+                <tbody className="divide-y divide-[#0F172A]/10 bg-[#FFFFFF]">
                   {students.map((st) => {
                     const m = marks[st.id] || {};
                     const summary = computeStudentSummary(st.id);
                     return (
-                      <tr key={st.id} className="hover:bg-[#FAF5EA] transition">
-                        <td className="p-3 font-medium border-r border-[#16382B]/10 min-w-[200px]">
-                          <span className="text-[#881D3D] font-extrabold mr-1.5">#{st.roll_no}</span>
-                          <span className="text-[#16382B] font-bold">{st.name}</span>
+                      <tr key={st.id} className="hover:bg-[#F8FAFC] transition">
+                        <td className="p-3 font-medium border-r border-[#0F172A]/10 min-w-[200px]">
+                          <span className="text-[#2563EB] font-extrabold mr-1.5">#{st.roll_no}</span>
+                          <span className="text-[#0F172A] font-bold">{st.name}</span>
                         </td>
                         {subjects.map((sub, idx) => (
-                          <td key={idx} className="p-2.5 text-center border-r border-[#16382B]/10">
+                          <td key={idx} className="p-2.5 text-center border-r border-[#0F172A]/10">
                             <div className="flex gap-1.5 justify-center">
                               <input
                                 type="number"
@@ -637,7 +637,7 @@ export default function MarkEntryPage() {
                                 value={m[`${sub.name}_oral`] !== undefined ? m[`${sub.name}_oral`] : ''}
                                 onChange={(e) => handleMarkChange(st.id, sub.name, 'oral', e.target.value, Number(sub.oral) || 0)}
                                 onBlur={() => handleAutoSave(st.id)}
-                                className="w-14 bg-[#FAF5EA] border border-[#16382B]/20 text-center py-1.5 rounded-lg font-bold text-[#16382B] focus:bg-white focus:border-[#881D3D] outline-none tabular-nums"
+                                className="w-14 bg-[#F8FAFC] border border-[#0F172A]/20 text-center py-1.5 rounded-lg font-bold text-[#0F172A] focus:bg-white focus:border-[#2563EB] outline-none tabular-nums"
                               />
                               <input
                                 type="number"
@@ -645,13 +645,13 @@ export default function MarkEntryPage() {
                                 value={m[`${sub.name}_theory`] !== undefined ? m[`${sub.name}_theory`] : ''}
                                 onChange={(e) => handleMarkChange(st.id, sub.name, 'theory', e.target.value, Number(sub.theory) || 0)}
                                 onBlur={() => handleAutoSave(st.id)}
-                                className="w-14 bg-[#FAF5EA] border border-[#16382B]/20 text-center py-1.5 rounded-lg font-bold text-[#16382B] focus:bg-white focus:border-[#881D3D] outline-none tabular-nums"
+                                className="w-14 bg-[#F8FAFC] border border-[#0F172A]/20 text-center py-1.5 rounded-lg font-bold text-[#0F172A] focus:bg-white focus:border-[#2563EB] outline-none tabular-nums"
                               />
                             </div>
                           </td>
                         ))}
-                        <td className="p-3 text-center border-r border-[#16382B]/10 tabular-nums">
-                          <p className="font-extrabold text-[#16382B]">{summary.grandTotal}/{summary.maxTotal}</p>
+                        <td className="p-3 text-center border-r border-[#0F172A]/10 tabular-nums">
+                          <p className="font-extrabold text-[#0F172A]">{summary.grandTotal}/{summary.maxTotal}</p>
                           <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full mt-1 ${
                             summary.passed
                               ? 'bg-[#DCFCE7] text-emerald-800'
@@ -660,7 +660,7 @@ export default function MarkEntryPage() {
                             <Award size={10} /> {summary.percentage.toFixed(0)}% ({summary.grade})
                           </span>
                           {classRankMap[st.id] && (
-                            <span className="block mt-1 text-[10px] font-extrabold text-[#7A1634]">
+                            <span className="block mt-1 text-[10px] font-extrabold text-[#1D4ED8]">
                               Rank: {toOrdinal(classRankMap[st.id])}
                             </span>
                           )}

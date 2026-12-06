@@ -44,8 +44,8 @@ export const metadata = {
 
 export const viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#16382B' },
-    { media: '(prefers-color-scheme: dark)', color: '#0B1210' },
+    { media: '(prefers-color-scheme: light)', color: '#0F172A' },
+    { media: '(prefers-color-scheme: dark)', color: '#0B1120' },
   ],
 };
 
@@ -69,7 +69,7 @@ export default function RootLayout({ children }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className="bg-[#F6EFE2] text-[#16382B] min-h-screen font-sans antialiased selection:bg-[#881D3D]/20 selection:text-[#16382B] transition-colors duration-200">
+      <body className="bg-[#F4F7FB] text-[#0F172A] min-h-screen font-sans antialiased selection:bg-[#2563EB]/20 selection:text-[#0F172A] transition-colors duration-200">
         <PwaRegister />
         {children}
       </body>
