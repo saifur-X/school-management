@@ -49,6 +49,7 @@ data class AppUiState(
     val isConfigured: Boolean = false,
     val isUsingBuiltInConfig: Boolean = false,
     val themePref: ThemePreference = ThemePreference.SYSTEM,
+    val biometricLockEnabled: Boolean = true,
     val session: UserSession? = null,
     val school: SchoolSettings = SchoolSettings(),
     val students: List<StudentRecord> = emptyList(),
@@ -228,6 +229,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             isConfigured = store.isConfigured(),
             isUsingBuiltInConfig = store.isUsingBuiltInConfig(),
             themePref = store.getThemePreference(),
+            biometricLockEnabled = store.isBiometricLockEnabled(),
             school = store.loadSchoolCache() ?: SchoolSettings()
         )
     )
@@ -273,6 +275,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setTheme(pref: ThemePreference) {
         store.setThemePreference(pref)
         _ui.update { it.copy(themePref = pref) }
+    }
+
+    fun setBiometricLockEnabled(enabled: Boolean) {
+        store.setBiometricLockEnabled(enabled)
+        _ui.update { it.copy(biometricLockEnabled = enabled) }
+        showToast(
+            if (enabled) "Fingerprint App Lock enabled!" else "Fingerprint App Lock turned off.",
+            isError = false
+        )
     }
 
     fun clearAuthError() = _ui.update { it.copy(authError = null) }

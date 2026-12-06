@@ -19,6 +19,14 @@ class SessionStore(context: Context) {
         prefs.edit().putString("theme_pref", pref.name).apply()
     }
 
+    fun isBiometricLockEnabled(): Boolean {
+        return prefs.getBoolean("biometric_lock_enabled", true)
+    }
+
+    fun setBiometricLockEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("biometric_lock_enabled", enabled).apply()
+    }
+
     fun getSupabaseUrl(): String {
         val buildVal = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
         if (buildVal.isNotBlank()) return buildVal

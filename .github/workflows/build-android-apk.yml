@@ -106,9 +106,10 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Native Android App (v2.4.2 — Auto JWT Refresh Fix & Stability Upgrade)"
+          name: "i MS Native Android App (v2.5.0 — Fingerprint / Biometric App Lock Security)"
           body: |
             100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal**.
+            - Built-in Android Fingerprint / Biometric App Lock on launch (with Screen Lock PIN/Pattern fallback & ON/OFF toggle)
             - Auto-connected to Supabase out of the box (no manual server setup needed)
             - Multi-role Login (Admin, Teacher/Staff, Student) with 9-module real-time permission toggles
             - Rapid-Fire Continuous Camera Barcode Attendance + WhatsApp Absent Alerts + Monthly 75% Register

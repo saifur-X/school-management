@@ -11,3 +11,7 @@
 -keep class com.journeyapps.barcodescanner.** { *; }
 -keep class com.google.zxing.** { *; }
 -dontwarn com.google.zxing.**
+
+# AndroidX Biometric / Fingerprint Authentication
+-keep class androidx.biometric.** { *; }
+-dontwarn androidx.biometric.**

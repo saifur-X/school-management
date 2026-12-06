@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocationOn
@@ -53,6 +54,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -931,6 +934,7 @@ private fun IdRow(label: String, value: String, valueColor: Color) {
 @Composable
 fun SchoolProfileScreen(
     state: AppUiState,
+    onToggleBiometricLock: (Boolean) -> Unit,
     onSaveProfile: (SchoolSettings, () -> Unit) -> Unit,
     onChangePassword: (String, () -> Unit) -> Unit,
     onSystemReset: (String, String, ResetSelection, () -> Unit) -> Unit
@@ -1054,6 +1058,33 @@ fun SchoolProfileScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Admin Security & Maintenance", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(palette.cardAlt)
+                                .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Fingerprint, null, tint = palette.hotPink, modifier = Modifier.size(20.dp))
+                                Column {
+                                    Text("Fingerprint App Lock", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                    Text("Ask fingerprint when opening app", fontSize = 10.5.sp, color = palette.textMuted)
+                                }
+                            }
+                            Switch(
+                                checked = state.biometricLockEnabled,
+                                onCheckedChange = onToggleBiometricLock,
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.hotPink)
+                            )
+                        }
                         OutlinedButton(
                             onClick = { showPasswordDialog = true },
                             shape = CircleShape,

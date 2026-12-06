@@ -15,9 +15,10 @@
 
 ---
 
-## Core Modules & Features (v2.4.2)
+## Core Modules & Features (v2.5.0)
 
 ### 1. Multi-Role Portals & Access Control
+* **Biometric / Fingerprint App Lock (Android):** Automatically prompts for Fingerprint, Face, or Device PIN/Pattern when opening the app (plus 30-second background auto-relock and an in-app ON/OFF toggle).
 * **Three Dedicated Portals:** Separate sign-in flows for **Admin** (Supabase Auth), **Teachers / Staff** (mobile + password), and **Students** (Unique ID + Date of Birth).
 * **9-Module Granular Staff Permissions:** Admins can toggle individual access (`Students`, `Attendance`, `Mark Entry`, `Notices`, `ID Cards`, `ERP Billing`, `Class Config`, `Staff`, `School Profile`) ON/OFF per staff member in real time, apply 1-tap presets (`Teacher`, `Accountant`, `Attendance Only`, `All Access`), or pause accounts.
 * **Password-Protected System Reset:** Selective or full test-data wipe protected by live Admin password re-verification and `RESET` confirmation.

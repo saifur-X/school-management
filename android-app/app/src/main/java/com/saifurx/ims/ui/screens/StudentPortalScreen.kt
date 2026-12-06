@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -90,6 +91,7 @@ import kotlin.math.roundToLong
 fun StudentPortalScreen(
     state: AppUiState,
     onSetTheme: (ThemePreference) -> Unit,
+    onToggleBiometricLock: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onSubmitUpiPayment: (String, Double, String, () -> Unit) -> Unit,
     onToast: (String, Boolean) -> Unit,
@@ -139,11 +141,20 @@ fun StudentPortalScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onRefresh) {
-                        if (state.isLoading) {
-                            CircularProgressIndicator(color = palette.hotPink, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                        } else {
-                            Icon(Icons.Rounded.Refresh, "Refresh", tint = palette.textPrimary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onRefresh) {
+                            if (state.isLoading) {
+                                CircularProgressIndicator(color = palette.hotPink, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            } else {
+                                Icon(Icons.Rounded.Refresh, "Refresh", tint = palette.textPrimary)
+                            }
+                        }
+                        IconButton(onClick = { onToggleBiometricLock(!state.biometricLockEnabled) }) {
+                            Icon(
+                                Icons.Rounded.Fingerprint,
+                                contentDescription = "Toggle Fingerprint Lock",
+                                tint = if (state.biometricLockEnabled) palette.hotPink else palette.textMuted
+                            )
                         }
                     }
                     Row(

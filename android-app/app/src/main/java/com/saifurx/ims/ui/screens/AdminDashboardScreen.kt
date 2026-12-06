@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Menu
@@ -66,6 +67,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -140,6 +143,7 @@ fun AdminDashboardScreen(
     state: AppUiState,
     vm: AppViewModel,
     onSetTheme: (ThemePreference) -> Unit,
+    onToggleBiometricLock: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onPublishNotice: (String, String, String, () -> Unit) -> Unit,
     onDeleteNotice: (String) -> Unit,
@@ -406,6 +410,7 @@ fun AdminDashboardScreen(
 
                 AppSection.PROFILE -> SchoolProfileScreen(
                     state = state,
+                    onToggleBiometricLock = onToggleBiometricLock,
                     onSaveProfile = onSaveSchoolProfile,
                     onChangePassword = onChangeAdminPassword,
                     onSystemReset = onSystemReset
@@ -452,6 +457,7 @@ fun AdminDashboardScreen(
                 activeSection = activeSection,
                 isTeacher = isTeacher,
                 onSetTheme = onSetTheme,
+                onToggleBiometricLock = onToggleBiometricLock,
                 onNavigate = { sec ->
                     activeSection = sec
                     showMoreSheet = false
@@ -470,6 +476,7 @@ private fun DashboardHomeContent(
     state: AppUiState,
     isTeacher: Boolean,
     onSetTheme: (ThemePreference) -> Unit,
+    onToggleBiometricLock: (Boolean) -> Unit,
     onOpenNoticeDialog: () -> Unit,
     onPrintNotice: (NoticeRecord) -> Unit,
     onRequestDeleteNotice: (NoticeRecord) -> Unit
@@ -888,6 +895,34 @@ private fun MoreNavigationDrawerSheet(
         ) {
             Text("App Theme", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
             SlidingThemeToggle(isDark = palette.isDark, onSelect = onSetTheme)
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.cardAlt)
+                .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.Fingerprint, null, tint = palette.hotPink, modifier = Modifier.size(20.dp))
+                Column {
+                    Text("Fingerprint App Lock", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    Text("Require authentication on open", fontSize = 10.5.sp, color = palette.textMuted)
+                }
+            }
+            Switch(
+                checked = state.biometricLockEnabled,
+                onCheckedChange = onToggleBiometricLock,
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.hotPink)
+            )
         }
 
         Button(
