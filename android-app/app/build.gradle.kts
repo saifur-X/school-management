@@ -24,8 +24,8 @@ android {
         applicationId = "com.saifurx.ims"
         minSdk = 24
         targetSdk = 34
-        versionCode = 29
-        versionName = "2.5.1"
+        versionCode = 30
+        versionName = "2.6.0"
 
         buildConfigField(
             "String",

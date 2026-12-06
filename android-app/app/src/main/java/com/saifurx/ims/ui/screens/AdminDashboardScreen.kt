@@ -54,6 +54,10 @@ import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Work
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -816,6 +820,16 @@ private fun NativeSlidingBottomBar(
     }
 }
 
+private data class BentoMenuItem(
+    val section: AppSection,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val iconBg: Color,
+    val iconTint: Color,
+    val badge: String
+)
+
 @Composable
 private fun MoreNavigationDrawerSheet(
     state: AppUiState,
@@ -827,116 +841,654 @@ private fun MoreNavigationDrawerSheet(
     onLogout: () -> Unit
 ) {
     val palette = LocalImsPalette.current
+
+    val academicItems = buildList {
+        if (state.can("mark_entry")) {
+            add(
+                BentoMenuItem(
+                    section = AppSection.MARK_ENTRY,
+                    title = "Mark Entry",
+                    subtitle = "Grades & Rank PDF",
+                    icon = Icons.Rounded.Grade,
+                    iconBg = palette.pinkTintBg,
+                    iconTint = palette.hotPink,
+                    badge = "PDF"
+                )
+            )
+        }
+        if (state.can("mark_entry") || state.can("idcard")) {
+            add(
+                BentoMenuItem(
+                    section = AppSection.ADMIT_CARDS,
+                    title = "Admit Cards",
+                    subtitle = "Single & Bulk A4",
+                    icon = Icons.Rounded.AssignmentInd,
+                    iconBg = palette.emeraldTintBg,
+                    iconTint = palette.emeraldText,
+                    badge = "A4"
+                )
+            )
+        }
+        if (state.can("idcard")) {
+            add(
+                BentoMenuItem(
+                    section = AppSection.ID_CARDS,
+                    title = "PVC ID Cards",
+                    subtitle = "CR80 & 9/A4 Sheet",
+                    icon = Icons.Rounded.Badge,
+                    iconBg = palette.amberTintBg,
+                    iconTint = palette.amberText,
+                    badge = "CR80"
+                )
+            )
+        }
+        if (state.can("attendance") || state.can("mark_entry")) {
+            add(
+                BentoMenuItem(
+                    section = AppSection.HOMEWORK_TIMETABLE,
+                    title = "Classroom",
+                    subtitle = "Notes & Timetable",
+                    icon = Icons.Rounded.Book,
+                    iconBg = palette.chipBg,
+                    iconTint = palette.textPrimary,
+                    badge = if (state.homeworkList.isNotEmpty()) "${state.homeworkList.size} HW" else "LIVE"
+                )
+            )
+        }
+    }
+
+    val adminItems = buildList {
+        if (state.can("erp")) {
+            add(
+                BentoMenuItem(
+                    section = AppSection.ACCOUNTS_PAYROLL,
+                    title = "Accounts",
+                    subtitle = "Cashbook & Payroll",
+                    icon = Icons.Rounded.AccountBalance,
+                    iconBg = palette.emeraldTintBg,
+                    iconTint = palette.emeraldText,
+                    badge = "P&L"
+                )
+            )
+        }
+        if (state.can("staff")) {
+            add(
+                BentoMenuItem(
+                    section = AppSection.STAFF,
+                    title = "Staff & Roles",
+                    subtitle = "Access Control",
+                    icon = Icons.Rounded.Work,
+                    iconBg = palette.pinkTintBg,
+                    iconTint = palette.hotPink,
+                    badge = if (state.staffList.isNotEmpty()) "${state.staffList.size}" else "ROLES"
+                )
+            )
+        }
+        if (state.can("class_mgmt")) {
+            add(
+                BentoMenuItem(
+                    section = AppSection.CLASS_CONFIG,
+                    title = "Class & Fees",
+                    subtitle = "Subjects & Config",
+                    icon = Icons.Rounded.Settings,
+                    iconBg = palette.amberTintBg,
+                    iconTint = palette.amberText,
+                    badge = if (state.activeClasses.isNotEmpty()) "${state.activeClasses.size} Cls" else "SETUP"
+                )
+            )
+        }
+        if (state.can("profile")) {
+            add(
+                BentoMenuItem(
+                    section = AppSection.PROFILE,
+                    title = "School Profile",
+                    subtitle = "Branding & Reset",
+                    icon = Icons.Rounded.Business,
+                    iconBg = palette.chipBg,
+                    iconTint = palette.textPrimary,
+                    badge = "SETUP"
+                )
+            )
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 46.dp, cornerRadius = 14.dp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(state.school.schoolName.ifBlank { "i MS" }, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = palette.textPrimary)
-                Text(
-                    if (isTeacher) "${state.session?.teacher?.name} (${state.session?.teacher?.role})"
-                    else state.session?.adminEmail.orEmpty().ifBlank { "Administrator" },
-                    fontSize = 12.sp,
-                    color = palette.textSecondary
-                )
-            }
-        }
-
-        HorizontalDivider(color = palette.border)
-
-        val menuItems = buildList {
-            if (state.can("mark_entry")) add(Triple(AppSection.MARK_ENTRY, "Mark Entry & Transcripts PDF", Icons.Rounded.Grade))
-            if (state.can("mark_entry") || state.can("idcard")) add(Triple(AppSection.ADMIT_CARDS, "Exam Admit Cards (Single & Bulk PDF)", Icons.Rounded.AssignmentInd))
-            if (state.can("idcard")) add(Triple(AppSection.ID_CARDS, "PVC ID Cards (Students, Staff & Bulk A4)", Icons.Rounded.Badge))
-            if (state.can("attendance") || state.can("mark_entry")) add(Triple(AppSection.HOMEWORK_TIMETABLE, "Homework, Notes & Timetable", Icons.Rounded.Book))
-            if (state.can("erp")) add(Triple(AppSection.ACCOUNTS_PAYROLL, "Accounts Cashbook & Staff Payroll", Icons.Rounded.AccountBalance))
-            if (state.can("staff")) add(Triple(AppSection.STAFF, "Staff, Teachers & Access Control", Icons.Rounded.Work))
-            if (state.can("class_mgmt")) add(Triple(AppSection.CLASS_CONFIG, "Class, Subjects & Fee Config", Icons.Rounded.Settings))
-            if (state.can("profile")) add(Triple(AppSection.PROFILE, "School Profile & System Reset", Icons.Rounded.Business))
-        }
-
-        menuItems.forEach { (sec, label, icon) ->
-            val selected = activeSection == sec
+        // 1. Forest Green Institutional Command Banner (30% Secondary Accent)
+        StaggeredEntrance(index = 0) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) palette.forestBg else palette.cardAlt,
-                border = BorderStroke(1.dp, if (selected) palette.hotPink else palette.border),
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onNavigate(sec) }
+                shape = RoundedCornerShape(22.dp),
+                color = palette.forestBg,
+                border = BorderStroke(1.dp, palette.hotPink.copy(alpha = 0.45f)),
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(icon, null, tint = if (selected) palette.hotPink else palette.textPrimary, modifier = Modifier.size(20.dp))
-                    Text(
-                        text = label,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (selected) Color(0xFFFFFDF8) else palette.textPrimary,
-                        modifier = Modifier.weight(1f)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 15.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 48.dp, cornerRadius = 15.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(palette.hotPink)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (isTeacher) "STAFF" else "ADMIN",
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.8.sp,
+                                        color = Color.White
+                                    )
+                                }
+                                Text(
+                                    text = "COMMAND HUB",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                    color = Color(0xB8F6EFE2)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = state.school.schoolName.ifBlank { "i MS" },
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontStyle = FontStyle.Italic,
+                                fontFamily = FontFamily.Serif,
+                                color = Color(0xFFFFFDF8),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 19.sp
+                            )
+                            Text(
+                                text = if (isTeacher) {
+                                    "${state.session?.teacher?.name.orEmpty()} · ${state.session?.teacher?.role.orEmpty()}"
+                                } else {
+                                    state.session?.adminEmail.orEmpty().ifBlank { "Administrator" }
+                                },
+                                fontSize = 11.sp,
+                                color = Color(0xBFF6EFE2),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    }
+
+                    // Compact Live Quick-Stats Strip inside Hero Banner
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BannerQuickStatPill(
+                            label = "Students",
+                            value = state.activeStudents.size.toString(),
+                            highlight = false,
+                            modifier = Modifier.weight(1f)
+                        )
+                        BannerQuickStatPill(
+                            label = "Classes",
+                            value = state.activeClasses.size.toString(),
+                            highlight = false,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (state.can("erp")) {
+                            BannerQuickStatPill(
+                                label = "UPI Queue",
+                                value = state.pendingUpiCount.toString(),
+                                highlight = state.pendingUpiCount > 0,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            BannerQuickStatPill(
+                                label = "Notices",
+                                value = state.notices.size.toString(),
+                                highlight = false,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .background(palette.hotPink)
                     )
                 }
             }
         }
 
-        HorizontalDivider(color = palette.border)
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("App Theme", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-            SlidingThemeToggle(isDark = palette.isDark, onSelect = onSetTheme)
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(palette.cardAlt)
-                .border(1.dp, palette.border, RoundedCornerShape(16.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Rounded.Fingerprint, null, tint = palette.hotPink, modifier = Modifier.size(20.dp))
-                Column {
-                    Text("Fingerprint App Lock", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                    Text("Require authentication on open", fontSize = 10.5.sp, color = palette.textMuted)
-                }
-            }
-            Switch(
-                checked = state.biometricLockEnabled,
-                onCheckedChange = onToggleBiometricLock,
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.hotPink)
+        // 2. Academics & Exams Bento Grid
+        if (academicItems.isNotEmpty()) {
+            MenuSectionLabel(title = "ACADEMICS & EXAMS")
+            BentoMenuGrid(
+                items = academicItems,
+                activeSection = activeSection,
+                startStaggerIndex = 1,
+                onNavigate = onNavigate
             )
         }
 
-        Button(
-            onClick = onLogout,
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = palette.roseTintBg, contentColor = palette.roseText),
-            modifier = Modifier.fillMaxWidth().height(48.dp)
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.Logout, null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Logout Securely", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        // 3. Finance & Administration Bento Grid
+        if (adminItems.isNotEmpty()) {
+            MenuSectionLabel(title = "FINANCE & ADMINISTRATION")
+            BentoMenuGrid(
+                items = adminItems,
+                activeSection = activeSection,
+                startStaggerIndex = 1 + academicItems.size,
+                onNavigate = onNavigate
+            )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        // 4. Unified Preferences & Security Control Deck
+        MenuSectionLabel(title = "PREFERENCES & SECURITY")
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = palette.cardAlt,
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(palette.chipBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Palette, null, tint = palette.textPrimary, modifier = Modifier.size(18.dp))
+                        }
+                        Column {
+                            Text("App Theme", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            Text("Switch light or dark look", fontSize = 10.5.sp, color = palette.textMuted)
+                        }
+                    }
+                    SlidingThemeToggle(isDark = palette.isDark, onSelect = onSetTheme)
+                }
+
+                HorizontalDivider(color = palette.border, modifier = Modifier.padding(horizontal = 14.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (state.biometricLockEnabled) palette.pinkTintBg else palette.chipBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Fingerprint,
+                                null,
+                                tint = if (state.biometricLockEnabled) palette.hotPink else palette.textMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column {
+                            Text("Fingerprint App Lock", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            Text(
+                                text = if (state.biometricLockEnabled) "Active on every launch" else "Currently turned off",
+                                fontSize = 10.5.sp,
+                                color = if (state.biometricLockEnabled) palette.pinkTintText else palette.textMuted
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = state.biometricLockEnabled,
+                        onCheckedChange = onToggleBiometricLock,
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.hotPink)
+                    )
+                }
+            }
+        }
+
+        // 5. Crisp Logout Action Button
+        Surface(
+            shape = CircleShape,
+            color = palette.roseTintBg,
+            border = BorderStroke(1.dp, palette.roseText.copy(alpha = 0.32f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .clip(CircleShape)
+                .clickable { onLogout() }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = palette.roseText, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Logout Securely", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.roseText)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun BannerQuickStatPill(
+    label: String,
+    value: String,
+    highlight: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalImsPalette.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (highlight) palette.hotPink.copy(alpha = 0.22f) else Color(0x1AF6EFE2))
+            .border(
+                1.dp,
+                if (highlight) palette.hotPink.copy(alpha = 0.6f) else Color(0x26F6EFE2),
+                RoundedCornerShape(12.dp)
+            )
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = value,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.ExtraBold,
+            fontFamily = FontFamily.Serif,
+            color = if (highlight) Color(0xFFFF8DC7) else Color(0xFFFFFDF8)
+        )
+        Text(
+            text = label,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xB8F6EFE2),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun MenuSectionLabel(title: String) {
+    val palette = LocalImsPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(palette.hotPink)
+        )
+        Text(
+            text = title,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.2.sp,
+            color = palette.textSecondary
+        )
+        HorizontalDivider(
+            color = palette.border,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun BentoMenuGrid(
+    items: List<BentoMenuItem>,
+    activeSection: AppSection,
+    startStaggerIndex: Int,
+    onNavigate: (AppSection) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val rows = items.chunked(2)
+        rows.forEachIndexed { rowIdx, pair ->
+            if (pair.size == 2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEachIndexed { colIdx, item ->
+                        StaggeredEntrance(
+                            index = (startStaggerIndex + rowIdx * 2 + colIdx).coerceAtMost(8),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            BentoMenuTile(
+                                item = item,
+                                selected = activeSection == item.section,
+                                isWide = false,
+                                onClick = { onNavigate(item.section) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                val single = pair.first()
+                StaggeredEntrance(
+                    index = (startStaggerIndex + rowIdx * 2).coerceAtMost(8),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    BentoMenuTile(
+                        item = single,
+                        selected = activeSection == single.section,
+                        isWide = true,
+                        onClick = { onNavigate(single.section) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BentoMenuTile(
+    item: BentoMenuItem,
+    selected: Boolean,
+    isWide: Boolean,
+    onClick: () -> Unit
+) {
+    val palette = LocalImsPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "bentoScale"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) palette.forestBg else palette.cardAlt,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) palette.hotPink else palette.border
+        ),
+        shadowElevation = if (selected) 4.dp else 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        if (isWide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) palette.hotPink.copy(alpha = 0.22f) else item.iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = null,
+                        tint = if (selected) palette.hotPink else item.iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) Color(0xFFFFFDF8) else palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = item.subtitle,
+                        fontSize = 10.5.sp,
+                        color = if (selected) Color(0xCCF6EFE2) else palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (selected) palette.hotPink else palette.card)
+                        .border(
+                            1.dp,
+                            if (selected) palette.hotPink else palette.border,
+                            CircleShape
+                        )
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = if (selected) "OPEN" else item.badge,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (selected) Color.White else palette.textSecondary
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = if (selected) palette.hotPink else palette.textMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(13.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) palette.hotPink.copy(alpha = 0.22f) else item.iconBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = null,
+                            tint = if (selected) palette.hotPink else item.iconTint,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) palette.hotPink else palette.card)
+                            .border(
+                                1.dp,
+                                if (selected) palette.hotPink else palette.border,
+                                CircleShape
+                            )
+                            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                    ) {
+                        Text(
+                            text = if (selected) "ACTIVE" else item.badge,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (selected) Color.White else palette.textSecondary
+                        )
+                    }
+                }
+
+                Column {
+                    Text(
+                        text = item.title,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) Color(0xFFFFFDF8) else palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = item.subtitle,
+                        fontSize = 10.5.sp,
+                        color = if (selected) Color(0xCCF6EFE2) else palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }
 

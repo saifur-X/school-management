@@ -106,7 +106,7 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Native Android App (v2.5.1 — Fingerprint / Biometric App Lock Security)"
+          name: "i MS Native Android App (v2.6.0 — Editorial Bento Command Hub Menu & Biometric Lock)"
           body: |
             100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal**.
             - Built-in Android Fingerprint / Biometric App Lock on launch (with Screen Lock PIN/Pattern fallback & ON/OFF toggle)
