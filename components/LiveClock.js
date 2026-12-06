@@ -33,7 +33,7 @@ export default function LiveClock() {
         })}
       </span>
       <span className="text-[#16382B]/25">|</span>
-      <Clock size={14} className="text-[#FF3EA5] shrink-0" />
+      <Clock size={14} className="text-[#881D3D] shrink-0" />
       <span className="text-[#16382B] font-extrabold tracking-wider tabular-nums">
         {now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
       </span>

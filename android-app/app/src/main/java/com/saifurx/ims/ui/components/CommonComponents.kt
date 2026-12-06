@@ -350,7 +350,7 @@ private fun DefaultSchoolIconBox(size: Dp, cornerRadius: Dp) {
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
             .background(Color(0xFF16382B))
-            .border(1.dp, Color(0x55FF3EA5), RoundedCornerShape(cornerRadius)),
+            .border(1.dp, Color(0x77C83E6B), RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -508,7 +508,7 @@ fun ToastBanner(
         Surface(
             shape = CircleShape,
             color = if (isError) Color(0xFFE11D48) else Color(0xFF16382B),
-            border = BorderStroke(1.dp, if (isError) Color(0x55FFFFFF) else Color(0x88FF3EA5)),
+            border = BorderStroke(1.dp, if (isError) Color(0x55FFFFFF) else Color(0x99C83E6B)),
             shadowElevation = 8.dp
         ) {
             Row(
@@ -519,7 +519,7 @@ fun ToastBanner(
                 Icon(
                     imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
                     contentDescription = null,
-                    tint = if (isError) Color.White else Color(0xFFFF3EA5),
+                    tint = if (isError) Color.White else Color(0xFFC83E6B),
                     modifier = Modifier.size(18.dp)
                 )
                 Text(

@@ -538,15 +538,15 @@ fun IdCardScreen(
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text((state.school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF16382B), textAlign = TextAlign.Center)
                                 }
-                                Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFFFF3EA5)))
+                                Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFF9E2248)))
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Box(modifier = Modifier.clip(CircleShape).background(Color(0xFFFF3EA5)).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                                Box(modifier = Modifier.clip(CircleShape).background(Color(0xFF9E2248)).padding(horizontal = 10.dp, vertical = 3.dp)) {
                                     Text("STAFF IDENTITY", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 val initials = selectedStaff.name.trim().split(" ").take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
                                 Box(
-                                    modifier = Modifier.size(56.dp).clip(CircleShape).background(Color(0xFFF6EFE2)).border(2.dp, Color(0xFFFF3EA5), CircleShape),
+                                    modifier = Modifier.size(56.dp).clip(CircleShape).background(Color(0xFFF6EFE2)).border(2.dp, Color(0xFF9E2248), CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(initials.ifBlank { "ST" }, fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color(0xFF16382B))
@@ -562,7 +562,7 @@ fun IdCardScreen(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF16382B)).padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    IdRow("Staff ID:", "STF-${selectedStaff.id.take(6)}", Color(0xFFFF8DC7))
+                                    IdRow("Staff ID:", "STF-${selectedStaff.id.take(6)}", Color(0xFFF2A4BC))
                                     IdRow("Mobile:", selectedStaff.phone.ifBlank { "N/A" }, Color(0xFFF6EFE2))
                                     IdRow("Status:", "ACTIVE", Color(0xFF6EE7B7))
                                 }
@@ -578,7 +578,7 @@ fun IdCardScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFFFF3EA5)))
+                                Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFF9E2248)))
                             }
                         }
 
@@ -775,13 +775,13 @@ fun IdCardScreen(
                                     }
                                 }
                             }
-                            Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFFFF3EA5)))
+                            Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFF9E2248)))
 
                             Spacer(modifier = Modifier.height(12.dp))
                             PersonAvatar(
                                 photoUrl = selectedStudent.photoUrl,
                                 size = 60.dp,
-                                borderColor = Color(0xFFFF3EA5),
+                                borderColor = Color(0xFF9E2248),
                                 isCircle = true
                             )
                             Spacer(modifier = Modifier.height(8.dp))
@@ -799,7 +799,7 @@ fun IdCardScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(Color(0xFFFF3EA5))
+                                    .background(Color(0xFF9E2248))
                                     .padding(horizontal = 11.dp, vertical = 3.dp)
                             ) {
                                 Text(
@@ -821,9 +821,9 @@ fun IdCardScreen(
                                     .padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                IdRow("Student ID:", selectedStudent.uniqueId.ifBlank { "N/A" }, Color(0xFFFF8DC7))
+                                IdRow("Student ID:", selectedStudent.uniqueId.ifBlank { "N/A" }, Color(0xFFF2A4BC))
                                 IdRow("DOB:", selectedStudent.dob.ifBlank { "N/A" }, Color(0xFFF6EFE2))
-                                IdRow("Blood Group:", selectedStudent.bloodGroup.ifBlank { "N/A" }, Color(0xFFFF63B6))
+                                IdRow("Blood Group:", selectedStudent.bloodGroup.ifBlank { "N/A" }, Color(0xFFE67A9E))
                                 IdRow("Emergency:", selectedStudent.phone.ifBlank { "N/A" }, Color(0xFFF6EFE2))
                             }
 
@@ -856,7 +856,7 @@ fun IdCardScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(10.dp))
-                            Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFFFF3EA5)))
+                            Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFF9E2248)))
                         }
                     }
 

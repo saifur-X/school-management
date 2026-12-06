@@ -89,7 +89,7 @@ class ContinuousScanActivity : ComponentActivity() {
         }
         counterView = TextView(this).apply {
             text = "Marked Present: 0"
-            setTextColor(0xFFFF8DC7.toInt())
+            setTextColor(0xFFF2A4BC.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -102,7 +102,7 @@ class ContinuousScanActivity : ComponentActivity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             background = GradientDrawable().apply {
-                setColor(0xFFFF3EA5.toInt())
+                setColor(0xFF9E2248.toInt())
                 cornerRadius = dp(20).toFloat()
             }
             setPadding(dp(18), dp(6), dp(18), dp(6))
@@ -131,7 +131,7 @@ class ContinuousScanActivity : ComponentActivity() {
             background = GradientDrawable().apply {
                 setColor(0xE616382B.toInt())
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), 0xFFFF3EA5.toInt())
+                setStroke(dp(1), 0xFF9E2248.toInt())
             }
         }
         val bannerLp = FrameLayout.LayoutParams(

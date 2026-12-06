@@ -30,11 +30,11 @@
   }
   /* Crisp Cream Inputs */
   .input-editorial {
-    @apply w-full bg-[#FAF5EA] border border-[#16382B]/20 rounded-xl px-4 py-2.5 text-sm text-[#16382B] placeholder:text-[#647F73] outline-none transition-all duration-200 focus:bg-[#FFFDF8] focus:border-[#FF3EA5] focus:ring-2 focus:ring-[#FF3EA5]/20;
+    @apply w-full bg-[#FAF5EA] border border-[#16382B]/20 rounded-xl px-4 py-2.5 text-sm text-[#16382B] placeholder:text-[#647F73] outline-none transition-all duration-200 focus:bg-[#FFFDF8] focus:border-[#881D3D] focus:ring-2 focus:ring-[#881D3D]/20;
   }
   /* 10% Hot Pink Primary Pill Button */
   .btn-pink {
-    @apply bg-[#FF3EA5] hover:bg-[#E6268D] text-white font-bold rounded-full transition-all duration-200 shadow-pink-pop active:scale-[0.96] disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply bg-[#881D3D] hover:bg-[#6B132E] text-white font-bold rounded-full transition-all duration-200 shadow-pink-pop active:scale-[0.96] disabled:opacity-50 disabled:cursor-not-allowed;
   }
   /* 30% Forest Green Solid Pill Button */
   .btn-forest {
@@ -70,19 +70,19 @@
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 62, 165, 0.65);
+  background: rgba(136, 29, 61, 0.65);
 }
 
 .cream-canvas {
   background-color: #F6EFE2;
   background-image:
-    radial-gradient(at 100% 0%, rgba(255, 62, 165, 0.08) 0px, transparent 42%),
+    radial-gradient(at 100% 0%, rgba(136, 29, 61, 0.08) 0px, transparent 42%),
     radial-gradient(at 0% 100%, rgba(22, 56, 43, 0.06) 0px, transparent 45%);
 }
 
 .pink-underline {
   text-decoration-line: underline;
-  text-decoration-color: #FF3EA5;
+  text-decoration-color: #881D3D;
   text-decoration-thickness: 3px;
   text-underline-offset: 5px;
 }
@@ -172,8 +172,8 @@
   box-shadow: 0 16px 32px -10px rgba(16, 185, 129, 0.24), 0 6px 14px -6px rgba(22, 56, 43, 0.1) !important;
 }
 .stat-glow-pink:hover {
-  border-color: rgba(255, 62, 165, 0.42) !important;
-  box-shadow: 0 16px 32px -10px rgba(255, 62, 165, 0.26), 0 6px 14px -6px rgba(255, 62, 165, 0.1) !important;
+  border-color: rgba(136, 29, 61, 0.42) !important;
+  box-shadow: 0 16px 32px -10px rgba(136, 29, 61, 0.26), 0 6px 14px -6px rgba(136, 29, 61, 0.1) !important;
 }
 
 html.dark .stat-glow-emerald:hover {
@@ -181,8 +181,8 @@ html.dark .stat-glow-emerald:hover {
   box-shadow: 0 18px 36px -10px rgba(16, 185, 129, 0.32), 0 0 18px -6px rgba(52, 211, 153, 0.22) !important;
 }
 html.dark .stat-glow-pink:hover {
-  border-color: rgba(255, 62, 165, 0.5) !important;
-  box-shadow: 0 18px 36px -10px rgba(255, 62, 165, 0.34), 0 0 18px -6px rgba(255, 99, 182, 0.22) !important;
+  border-color: rgba(136, 29, 61, 0.5) !important;
+  box-shadow: 0 18px 36px -10px rgba(136, 29, 61, 0.34), 0 0 18px -6px rgba(255, 99, 182, 0.22) !important;
 }
 
 /* 4. Periodic Shimmer Sweep on "+ New Admission" Pink CTA */
@@ -286,7 +286,7 @@ html.dark .stat-glow-pink:hover {
 /* Dark Mode Sliding Pill Adjustments */
 html.dark .bottom-nav-pill {
   background-color: #1C3D30 !important;
-  border: 1px solid rgba(255, 62, 165, 0.45) !important;
+  border: 1px solid rgba(136, 29, 61, 0.45) !important;
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.55) !important;
 }
 
@@ -327,7 +327,7 @@ html.dark body {
 html.dark .cream-canvas {
   background-color: #0B1210 !important;
   background-image:
-    radial-gradient(at 100% 0%, rgba(255, 62, 165, 0.12) 0px, transparent 42%),
+    radial-gradient(at 100% 0%, rgba(136, 29, 61, 0.12) 0px, transparent 42%),
     radial-gradient(at 0% 100%, rgba(31, 90, 67, 0.22) 0px, transparent 48%) !important;
 }
 
@@ -347,12 +347,12 @@ html.dark .editorial-card:not(.keep-light) {
 }
 
 html.dark .editorial-card-hover:hover {
-  border-color: rgba(255, 62, 165, 0.35) !important;
+  border-color: rgba(136, 29, 61, 0.35) !important;
 }
 
 html.dark .forest-panel {
   background-color: #0F2B21 !important;
-  border-color: rgba(255, 62, 165, 0.26) !important;
+  border-color: rgba(136, 29, 61, 0.26) !important;
 }
 
 /* Inputs & Selects */
@@ -366,7 +366,7 @@ html.dark .input-editorial::placeholder {
 }
 html.dark .input-editorial:focus {
   background-color: #1E312A !important;
-  border-color: #FF3EA5 !important;
+  border-color: #881D3D !important;
 }
 html.dark select option {
   background-color: #131E1A;
@@ -390,7 +390,7 @@ html.dark .btn-outline-forest {
 }
 html.dark .btn-outline-forest:hover {
   background-color: #223730 !important;
-  border-color: #FF3EA5 !important;
+  border-color: #881D3D !important;
 }
 
 html.dark .btn-soft {
@@ -414,7 +414,7 @@ html.dark aside button.bg-\[\#F6EFE2\],
 html.dark nav button.bg-\[\#F6EFE2\] {
   background-color: #1C3D30 !important;
   color: #FFFFFF !important;
-  border: 1px solid rgba(255, 62, 165, 0.45) !important;
+  border: 1px solid rgba(136, 29, 61, 0.45) !important;
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.55) !important;
 }
 
@@ -479,9 +479,9 @@ html.dark .text-\[\#647F73\]:not(.keep-light):not(.keep-light *) {
   color: #829E92 !important;
 }
 
-html.dark .text-\[\#C81B78\]:not(.keep-light):not(.keep-light *),
-html.dark .text-\[\#B8166D\]:not(.keep-light):not(.keep-light *) {
-  color: #FF7AC2 !important;
+html.dark .text-\[\#7A1634\]:not(.keep-light):not(.keep-light *),
+html.dark .text-\[\#6E132F\]:not(.keep-light):not(.keep-light *) {
+  color: #E6769B !important;
 }
 
 /* Preserve dark forest ink on cream icon badges (Logo fallback, ERP $ icon) */
@@ -513,8 +513,8 @@ html.dark .divide-\[\#16382B\]\/10:not(.keep-light):not(.keep-light *) > :not([h
 }
 
 /* Tinted Semantic Badges & Status Cards in Dark Mode */
-html.dark .bg-\[\#FFE4F2\]:not(.keep-light):not(.keep-light *) {
-  background-color: rgba(255, 62, 165, 0.16) !important;
+html.dark .bg-\[\#F8E6EC\]:not(.keep-light):not(.keep-light *) {
+  background-color: rgba(136, 29, 61, 0.16) !important;
 }
 
 html.dark .bg-emerald-50:not(.keep-light):not(.keep-light *),
@@ -647,4 +647,20 @@ html.dark input.focus\:bg-white:focus {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
+}
+
+/* Royal Burgundy Dark Mode Polish */
+.dark .btn-pink {
+  background-color: #B42B56 !important;
+  color: #ffffff !important;
+}
+.dark .btn-pink:hover {
+  background-color: #C83E6B !important;
+}
+.dark .text-\[\#881D3D\],
+.dark .text-\[\#7A1634\] {
+  color: #F2A4BC !important;
+}
+.dark .bg-\[\#F8E6EC\] {
+  background-color: rgba(200, 62, 107, 0.2) !important;
 }

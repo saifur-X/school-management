@@ -1234,7 +1234,7 @@ private fun BannerQuickStatPill(
             fontSize = 15.sp,
             fontWeight = FontWeight.ExtraBold,
             fontFamily = FontFamily.Serif,
-            color = if (highlight) Color(0xFFFF8DC7) else Color(0xFFFFFDF8)
+            color = if (highlight) Color(0xFFF2A4BC) else Color(0xFFFFFDF8)
         )
         Text(
             text = label,

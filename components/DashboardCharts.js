@@ -16,12 +16,12 @@ import AnimatedCounter from './AnimatedCounter';
 
 // Editorial Forest Green + Hot Pink Accent Palette (Light & Dark variants)
 const LIGHT_BAR_COLORS = [
-  '#16382B', '#23523F', '#FF3EA5', '#2D6A52',
-  '#16382B', '#3E7B62', '#FF63B6', '#1F4A39',
+  '#16382B', '#23523F', '#881D3D', '#2D6A52',
+  '#16382B', '#3E7B62', '#D4567E', '#1F4A39',
 ];
 const DARK_BAR_COLORS = [
-  '#34D399', '#10B981', '#FF3EA5', '#2DD4BF',
-  '#6EE7B7', '#059669', '#FF63B6', '#34D399',
+  '#34D399', '#10B981', '#881D3D', '#2DD4BF',
+  '#6EE7B7', '#059669', '#D4567E', '#34D399',
 ];
 
 export default function DashboardCharts({
@@ -45,12 +45,12 @@ export default function DashboardCharts({
         <div className="flex items-center justify-between mb-5 gap-3">
           <div>
             <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2">
-              <BarChart3 size={18} className="text-[#FF3EA5]" />
+              <BarChart3 size={18} className="text-[#881D3D]" />
               Class-wise Student Strength
             </h3>
             <p className="text-xs text-[#486357] mt-0.5">Active student distribution across classes</p>
           </div>
-          <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#FFE4F2] text-[#C81B78] border border-[#FF3EA5]/30 shrink-0">
+          <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#F8E6EC] text-[#7A1634] border border-[#881D3D]/30 shrink-0">
             <AnimatedCounter value={classData.length} duration={800} /> Active Classes
           </span>
         </div>
@@ -76,7 +76,7 @@ export default function DashboardCharts({
                   cursor={{ fill: isDark ? 'rgba(246, 239, 226, 0.06)' : 'rgba(22, 56, 43, 0.05)' }}
                   contentStyle={{
                     backgroundColor: '#16382B',
-                    border: '1px solid rgba(255, 62, 165, 0.45)',
+                    border: '1px solid rgba(136, 29, 61, 0.45)',
                     borderRadius: '14px',
                     fontSize: '12px',
                     color: '#FFFDF8',
@@ -103,7 +103,7 @@ export default function DashboardCharts({
           </div>
         ) : (
           <div className="h-52 flex flex-col items-center justify-center gap-3 text-center px-4 text-xs text-[#647F73] border border-dashed border-[#16382B]/20 rounded-2xl bg-[#FAF5EA] empty-breathe-box">
-            <div className="w-12 h-12 rounded-2xl bg-[#EFE6D5] text-[#FF3EA5] flex items-center justify-center shadow-sm empty-float-icon">
+            <div className="w-12 h-12 rounded-2xl bg-[#EFE6D5] text-[#881D3D] flex items-center justify-center shadow-sm empty-float-icon">
               <BarChart3 size={22} />
             </div>
             <div>
@@ -121,15 +121,15 @@ export default function DashboardCharts({
           style={{ '--stagger': 7 }}
         >
           {/* Subtle decorative sparkle */}
-          <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-[#FF3EA5]/20 blur-2xl pointer-events-none" />
+          <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-[#881D3D]/20 blur-2xl pointer-events-none" />
 
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-lg font-serif font-bold text-[#F6EFE2] flex items-center gap-2">
-                <TrendingUp size={18} className="text-[#FF3EA5]" />
+                <TrendingUp size={18} className="text-[#881D3D]" />
                 Fee Collection
               </h3>
-              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FF3EA5] text-white">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#881D3D] text-white">
                 Live
               </span>
             </div>
@@ -160,7 +160,7 @@ export default function DashboardCharts({
                 />
                 <defs>
                   <linearGradient id="pinkFeeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#FF3EA5" />
+                    <stop offset="0%" stopColor="#881D3D" />
                     <stop offset="100%" stopColor="#F6EFE2" />
                   </linearGradient>
                 </defs>
@@ -177,7 +177,7 @@ export default function DashboardCharts({
           <div className="space-y-2.5 pt-4 border-t border-[#F6EFE2]/15 text-xs relative z-10">
             <div className="flex justify-between items-center">
               <span className="flex items-center gap-2 text-[#F6EFE2]/80">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#FF3EA5]"></span>
+                <span className="w-2.5 h-2.5 rounded-full bg-[#881D3D]"></span>
                 Collected Revenue
               </span>
               <span className="font-bold text-[#FFFDF8] tabular-nums">
@@ -189,7 +189,7 @@ export default function DashboardCharts({
                 <span className="w-2.5 h-2.5 rounded-full bg-[#F6EFE2]/50"></span>
                 Pending Arrears
               </span>
-              <span className="font-bold text-[#FF8DC7] tabular-nums">
+              <span className="font-bold text-[#F2A4BC] tabular-nums">
                 <AnimatedCounter value={totalPending} prefix="₹" duration={800} />
               </span>
             </div>

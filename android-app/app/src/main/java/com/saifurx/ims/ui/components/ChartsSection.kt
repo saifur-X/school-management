@@ -57,21 +57,21 @@ import kotlin.math.roundToInt
 private val LightBarColors = listOf(
     Color(0xFF16382B),
     Color(0xFF23523F),
-    Color(0xFFFF3EA5),
+    Color(0xFF881D3D),
     Color(0xFF2D6A52),
     Color(0xFF16382B),
     Color(0xFF3E7B62),
-    Color(0xFFFF63B6)
+    Color(0xFFA8284F)
 )
 
 private val DarkBarColors = listOf(
     Color(0xFF34D399),
     Color(0xFF10B981),
-    Color(0xFFFF3EA5),
+    Color(0xFFC83E6B),
     Color(0xFF2DD4BF),
     Color(0xFF6EE7B7),
     Color(0xFF059669),
-    Color(0xFFFF63B6)
+    Color(0xFFE06B90)
 )
 
 @Composable
@@ -322,7 +322,7 @@ fun FeeCollectionProgressCard(
                     )
                     drawArc(
                         brush = Brush.sweepGradient(
-                            colors = listOf(Color(0xFFFF3EA5), Color(0xFFF6EFE2), Color(0xFFFF3EA5))
+                            colors = listOf(Color(0xFFC83E6B), Color(0xFFF6EFE2), Color(0xFFC83E6B))
                         ),
                         startAngle = -90f,
                         sweepAngle = 360f * sweepProgress,
@@ -413,7 +413,7 @@ fun FeeCollectionProgressCard(
                 AnimatedCounterText(
                     targetValue = totalPending,
                     prefix = "₹",
-                    color = Color(0xFFFF8DC7),
+                    color = Color(0xFFF2A4BC),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.SansSerif

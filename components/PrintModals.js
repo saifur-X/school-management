@@ -204,7 +204,7 @@ export default function PrintModals({
               </div>
               <div>
                 <label className="text-xs text-[#16382B] font-bold block mb-1">Paid Amount (₹)</label>
-                <input type="number" value={editingTx.paid_amount || 0} onChange={(e) => setEditingTx({ ...editingTx, paid_amount: e.target.value })} className="input-editorial font-bold border-[#FF3EA5]/50" />
+                <input type="number" value={editingTx.paid_amount || 0} onChange={(e) => setEditingTx({ ...editingTx, paid_amount: e.target.value })} className="input-editorial font-bold border-[#881D3D]/50" />
               </div>
               <div className="flex gap-3 pt-2">
                 <button onClick={() => setEditingTx(null)} className="btn-outline-forest flex-1 py-2.5 text-xs">
@@ -228,7 +228,7 @@ export default function PrintModals({
               <X size={16} />
             </button>
             <h3 className="text-xl font-serif font-bold text-[#16382B] flex items-center gap-2 mb-1">
-              <FileOutput size={18} className="text-[#FF3EA5]" />
+              <FileOutput size={18} className="text-[#881D3D]" />
               Update Status / Issue TC
             </h3>
             <p className="text-xs text-[#486357] mb-5">
@@ -244,7 +244,7 @@ export default function PrintModals({
                     onClick={() => setStatusAction('Transferred')}
                     className={`py-2.5 rounded-full text-xs font-bold border transition ${
                       statusAction === 'Transferred'
-                        ? 'bg-[#FF3EA5] text-white border-[#FF3EA5] shadow-pink-pop'
+                        ? 'bg-[#881D3D] text-white border-[#881D3D] shadow-pink-pop'
                         : 'bg-[#FAF5EA] text-[#486357] border-[#16382B]/15'
                     }`}
                   >
@@ -428,7 +428,7 @@ export default function PrintModals({
 
           <div className="keep-light pvc-card-print w-[204px] h-[323px] bg-[#16382B] overflow-hidden relative flex flex-col text-[#F6EFE2] rounded-2xl border-2 border-[#F6EFE2]/30 shadow-2xl">
             {/* Header: Centered Logo ABOVE Full School Name (no truncation) + compact top-right QR */}
-            <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#FF3EA5] relative flex flex-col items-center">
+            <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#881D3D] relative flex flex-col items-center">
               <img
                 src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(portalUrl)}`}
                 className="w-5 h-5 rounded bg-white p-0.5 absolute top-1.5 right-1.5 border border-[#16382B]/15"
@@ -470,7 +470,7 @@ export default function PrintModals({
             </div>
 
             <div className="flex justify-center mt-2">
-              <div className="p-[2px] bg-[#FF3EA5] rounded-full shadow-md">
+              <div className="p-[2px] bg-[#881D3D] rounded-full shadow-md">
                 <img
                   src={getPhotoSrc(selectedIdStudent.photo_url, 500)}
                   referrerPolicy="no-referrer"
@@ -483,7 +483,7 @@ export default function PrintModals({
 
             <div className="text-center w-full mt-1 px-2">
               <h3 className="font-serif font-bold text-[11px] leading-tight text-[#FFFDF8] break-words">{selectedIdStudent.name}</h3>
-              <span className="inline-block mt-1 bg-[#FF3EA5] text-white font-bold text-[7.5px] px-2.5 py-0.5 rounded-full">
+              <span className="inline-block mt-1 bg-[#881D3D] text-white font-bold text-[7.5px] px-2.5 py-0.5 rounded-full">
                 {selectedIdStudent.student_class} · Roll #{selectedIdStudent.roll_no}
               </span>
             </div>
@@ -491,7 +491,7 @@ export default function PrintModals({
             <div className="bg-[#0E241B]/80 mx-2.5 rounded-xl px-2 py-1.5 text-[7px] space-y-1 mt-1.5 border border-[#F6EFE2]/15">
               <div className="flex justify-between">
                 <span className="text-[#F6EFE2]/65">Student ID:</span>
-                <span className="font-black text-[#FF8DC7]">{selectedIdStudent.unique_id}</span>
+                <span className="font-black text-[#F2A4BC]">{selectedIdStudent.unique_id}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#F6EFE2]/65">DOB:</span>
@@ -499,7 +499,7 @@ export default function PrintModals({
               </div>
               <div className="flex justify-between">
                 <span className="text-[#F6EFE2]/65">Blood Group:</span>
-                <span className="font-black text-[#FF63B6]">{selectedIdStudent.blood_group || 'N/A'}</span>
+                <span className="font-black text-[#D4567E]">{selectedIdStudent.blood_group || 'N/A'}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#F6EFE2]/65">Emergency:</span>
@@ -516,7 +516,7 @@ export default function PrintModals({
                 />
               </div>
             )}
-            <div className="w-full h-1.5 bg-[#FF3EA5] shrink-0"></div>
+            <div className="w-full h-1.5 bg-[#881D3D] shrink-0"></div>
           </div>
         </div>
       )}
@@ -529,7 +529,7 @@ export default function PrintModals({
               <X size={16} />
             </button>
             <h3 className="text-xl font-serif font-bold text-[#16382B] flex items-center gap-2 mb-1">
-              <ShieldCheck size={20} className="text-[#FF3EA5]" />
+              <ShieldCheck size={20} className="text-[#881D3D]" />
               Change Admin Password
             </h3>
             <p className="text-xs text-[#486357] mb-5">Update your administrator login password securely.</p>
@@ -597,7 +597,7 @@ export default function PrintModals({
                         )}
 
                         {/* Cream Top Header */}
-                        <div className="relative z-10 bg-[#F6EFE2] border-b-2 border-[#FF3EA5] px-5 py-3 flex items-center gap-3">
+                        <div className="relative z-10 bg-[#F6EFE2] border-b-2 border-[#881D3D] px-5 py-3 flex items-center gap-3">
                           {school.logo_url ? (
                             <img
                               src={normalizeImageUrl(school.logo_url, 500)}
@@ -639,7 +639,7 @@ export default function PrintModals({
                               </p>
                               <p>
                                 <span className="text-slate-500">Roll No:</span>{' '}
-                                <strong className="text-[#C81B78]">#{st.roll_no}</strong>
+                                <strong className="text-[#7A1634]">#{st.roll_no}</strong>
                               </p>
                               <p>
                                 <span className="text-slate-500">Unique ID:</span>{' '}
@@ -698,7 +698,7 @@ export default function PrintModals({
 
                           {/* Instructions */}
                           <div className="text-[9px] text-slate-600 leading-snug border-t border-[#16382B]/10 pt-2">
-                            <span className="font-extrabold text-[#C81B78] uppercase mr-1">Instructions:</span>
+                            <span className="font-extrabold text-[#7A1634] uppercase mr-1">Instructions:</span>
                             Bring this Admit Card to every examination session. Report 15 minutes before scheduled time. Electronic gadgets are prohibited.
                           </div>
 

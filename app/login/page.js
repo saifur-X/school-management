@@ -229,7 +229,7 @@ export default function Login() {
                   : 'text-[#486357] hover:text-[#16382B]'
               }`}
             >
-              <Icon size={13} className={active ? 'text-[#FF3EA5]' : ''} />
+              <Icon size={13} className={active ? 'text-[#881D3D]' : ''} />
               {role.label}
             </button>
           );
@@ -388,7 +388,7 @@ export default function Login() {
         /* ==================== MOBILE IDEAL COMPACT CARD ==================== */
         <div className="w-full max-w-[400px] editorial-panel rounded-3xl overflow-hidden shadow-editorial-lg animate-fade-in">
           {/* Sleek Compact Forest Green School Header (No giant text bloat!) */}
-          <div className="bg-[#16382B] text-[#F6EFE2] px-5 py-4 flex items-center gap-3.5 border-b-2 border-[#FF3EA5]">
+          <div className="bg-[#16382B] text-[#F6EFE2] px-5 py-4 flex items-center gap-3.5 border-b-2 border-[#881D3D]">
             {schoolBrand.logo_url ? (
               <img src={normalizeImageUrl(schoolBrand.logo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(schoolBrand.logo_url, false)} alt="School Logo" className="w-11 h-11 rounded-2xl bg-[#FFFDF8] p-1 object-contain shrink-0" />
             ) : (
@@ -406,7 +406,7 @@ export default function Login() {
               )}
               {schoolBrand.address && (
                 <p className="text-[11px] text-[#F6EFE2]/75 truncate mt-0.5 flex items-center gap-1">
-                  <MapPin size={10} className="text-[#FF3EA5] shrink-0" />
+                  <MapPin size={10} className="text-[#881D3D] shrink-0" />
                   <span className="truncate">{schoolBrand.address}</span>
                 </p>
               )}
@@ -424,7 +424,7 @@ export default function Login() {
           <div className="min-w-[660px] grid grid-cols-12 editorial-panel rounded-[1.75rem] overflow-hidden shadow-editorial-lg animate-fade-in">
             {/* Left Clean School Identity Panel (Only real school data — zero fake promo bloat) */}
             <div className="col-span-5 bg-[#16382B] text-[#F6EFE2] p-8 flex flex-col justify-between relative overflow-hidden">
-              <div className="absolute -bottom-14 -right-14 w-44 h-44 rounded-full bg-[#FF3EA5]/20 blur-3xl pointer-events-none" />
+              <div className="absolute -bottom-14 -right-14 w-44 h-44 rounded-full bg-[#881D3D]/20 blur-3xl pointer-events-none" />
 
               <div className="relative z-10 space-y-5">
                 {schoolBrand.logo_url ? (
@@ -450,7 +450,7 @@ export default function Login() {
                   {(schoolBrand.board || schoolBrand.estd_year) && (
                     <div className="flex flex-wrap gap-1.5 mt-3">
                       {schoolBrand.board && (
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#FF3EA5] text-white">
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#881D3D] text-white">
                           {schoolBrand.board}
                         </span>
                       )}
@@ -467,13 +467,13 @@ export default function Login() {
               <div className="relative z-10 pt-6 border-t border-[#F6EFE2]/15 space-y-2 text-xs text-[#F6EFE2]/80">
                 {schoolBrand.address && (
                   <p className="flex items-start gap-2">
-                    <MapPin size={13} className="text-[#FF3EA5] shrink-0 mt-0.5" />
+                    <MapPin size={13} className="text-[#881D3D] shrink-0 mt-0.5" />
                     <span>{schoolBrand.address}</span>
                   </p>
                 )}
                 {schoolBrand.phone && (
                   <p className="flex items-center gap-2 font-mono">
-                    <PhoneCall size={13} className="text-[#FF3EA5] shrink-0" />
+                    <PhoneCall size={13} className="text-[#881D3D] shrink-0" />
                     <span>{schoolBrand.phone}</span>
                   </p>
                 )}

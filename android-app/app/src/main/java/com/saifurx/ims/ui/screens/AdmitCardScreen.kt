@@ -323,7 +323,7 @@ fun AdmitCardScreen(
                                     )
                                 }
                             }
-                            Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFFFF3EA5)))
+                            Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFF881D3D)))
 
                             // Candidate Details + Real Photo
                             Row(
@@ -335,7 +335,7 @@ fun AdmitCardScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(selectedStudent.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF16382B))
-                                    Text("${selectedStudent.studentClass} · Roll #${selectedStudent.rollNo} · ID: ${selectedStudent.uniqueId.ifBlank { "N/A" }}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFC81B78))
+                                    Text("${selectedStudent.studentClass} · Roll #${selectedStudent.rollNo} · ID: ${selectedStudent.uniqueId.ifBlank { "N/A" }}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF7A1634))
                                     Text("Father: ${selectedStudent.fatherName.ifBlank { "N/A" }}", fontSize = 10.5.sp, color = Color(0xFF334155))
                                     Text("DOB: ${selectedStudent.dob.ifBlank { "N/A" }}", fontSize = 10.5.sp, color = Color(0xFF334155))
                                     Text("Start: $startDate · $timing", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF16382B))

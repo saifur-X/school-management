@@ -133,7 +133,7 @@ export function AccountsPayrollPanel({ school, totalFeeIncome, staffList, showTo
           <div className="keep-light bg-white text-slate-900 max-w-3xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#16382B]">
             <div className="text-center border-b-2 border-[#16382B] pb-4 mb-5">
               <h1 className="text-xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
-              <p className="text-xs font-bold text-[#C81B78] uppercase mt-1">Financial Cashbook — Income vs Expense P&amp;L Report</p>
+              <p className="text-xs font-bold text-[#7A1634] uppercase mt-1">Financial Cashbook — Income vs Expense P&amp;L Report</p>
             </div>
             <div className="grid grid-cols-3 gap-3 mb-6 text-xs">
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200"><p className="text-slate-500">Fee Income</p><p className="text-lg font-extrabold text-emerald-800">₹{totalFeeIncome.toLocaleString('en-IN')}</p></div>
@@ -187,7 +187,7 @@ export function AccountsPayrollPanel({ school, totalFeeIncome, staffList, showTo
       )}
 
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-        <h3 className="font-serif text-3xl font-bold text-[#16382B]">Accounts &amp; <span className="italic text-[#FF3EA5]">Payroll</span></h3>
+        <h3 className="font-serif text-3xl font-bold text-[#16382B]">Accounts &amp; <span className="italic text-[#881D3D]">Payroll</span></h3>
         <div className="bg-[#EFE6D5] p-1 rounded-full border border-[#16382B]/15 flex gap-1">
           <button onClick={() => setSubTab('cashbook')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'cashbook' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Expense Cashbook</button>
           <button onClick={() => setSubTab('payroll')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'payroll' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Staff Payroll</button>
@@ -333,7 +333,7 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
           <div className="keep-light bg-white text-slate-900 max-w-5xl w-full rounded-2xl print:rounded-none p-8 border-2 border-[#16382B]">
             <div className="text-center border-b-2 border-[#16382B] pb-3 mb-5">
               <h1 className="text-xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
-              <p className="text-xs font-bold text-[#C81B78] uppercase mt-1">WEEKLY CLASS TIMETABLE — {selectedClass}</p>
+              <p className="text-xs font-bold text-[#7A1634] uppercase mt-1">WEEKLY CLASS TIMETABLE — {selectedClass}</p>
             </div>
             <table className="w-full text-xs border-collapse border border-slate-800">
               <thead>
@@ -350,7 +350,7 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
                       const slot = clsTt.find((s) => s.day_of_week === day && Number(s.period_no) === Number(p));
                       return (
                         <td key={p} className="p-2 border border-slate-800 text-center">
-                          {slot ? (<><p className="font-bold text-[#16382B]">{slot.subject}</p><p className="text-[10px] text-[#C81B78]">{slot.time_slot}</p><p className="text-[10px] text-slate-500">{slot.teacher_name}</p></>) : '-'}
+                          {slot ? (<><p className="font-bold text-[#16382B]">{slot.subject}</p><p className="text-[10px] text-[#7A1634]">{slot.time_slot}</p><p className="text-[10px] text-slate-500">{slot.teacher_name}</p></>) : '-'}
                         </td>
                       );
                     })}
@@ -363,7 +363,7 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
       )}
 
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-        <h3 className="font-serif text-3xl font-bold text-[#16382B]">Classroom <span className="italic text-[#FF3EA5]">Tools</span></h3>
+        <h3 className="font-serif text-3xl font-bold text-[#16382B]">Classroom <span className="italic text-[#881D3D]">Tools</span></h3>
         <div className="bg-[#EFE6D5] p-1 rounded-full border border-[#16382B]/15 flex gap-1">
           <button onClick={() => setSubTab('homework')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'homework' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Homework &amp; Notes</button>
           <button onClick={() => setSubTab('timetable')} className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${subTab === 'timetable' ? 'bg-[#16382B] text-[#F6EFE2]' : 'text-[#486357]'}`}>Weekly Timetable</button>
@@ -372,7 +372,7 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
 
       <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
         {classList.map((cls) => (
-          <button key={cls} onClick={() => setSelectedClass(cls)} className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap ${selectedClass === cls ? 'bg-[#FF3EA5] text-white' : 'bg-[#FFFDF8] text-[#486357] border border-[#16382B]/15'}`}>{cls}</button>
+          <button key={cls} onClick={() => setSelectedClass(cls)} className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap ${selectedClass === cls ? 'bg-[#881D3D] text-white' : 'bg-[#FFFDF8] text-[#486357] border border-[#16382B]/15'}`}>{cls}</button>
         ))}
       </div>
 
@@ -389,7 +389,7 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {clsHw.map((hw) => (
               <div key={hw.id} className="editorial-card rounded-2xl p-4 space-y-2">
-                <div className="flex justify-between items-center"><span className="text-[10px] font-bold bg-[#FFE4F2] text-[#C81B78] px-2.5 py-0.5 rounded-full">{hw.subject || 'General'}</span><button onClick={async () => { await supabase.from('homework').delete().eq('id', hw.id); loadAll(); }} className="text-rose-600 p-1"><Trash2 size={14} /></button></div>
+                <div className="flex justify-between items-center"><span className="text-[10px] font-bold bg-[#F8E6EC] text-[#7A1634] px-2.5 py-0.5 rounded-full">{hw.subject || 'General'}</span><button onClick={async () => { await supabase.from('homework').delete().eq('id', hw.id); loadAll(); }} className="text-rose-600 p-1"><Trash2 size={14} /></button></div>
                 <h4 className="font-bold text-[#16382B] text-sm">{hw.title}</h4>
                 <p className="text-xs text-[#486357]">{hw.description}</p>
                 <div className="flex justify-between items-center pt-2 text-[11px]">
@@ -491,7 +491,7 @@ export function StudentV24Panels({ school, student, totalDue, showToast }) {
     <div className="space-y-6">
       {school.upi_id && (
         <div className="editorial-panel rounded-3xl p-6 space-y-4">
-          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><QrCode size={18} className="text-[#FF3EA5]" /> Pay School Fees via UPI QR</h3>
+          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><QrCode size={18} className="text-[#881D3D]" /> Pay School Fees via UPI QR</h3>
           <div className="flex flex-col md:flex-row gap-6 items-center">
             <div className="bg-white p-3 rounded-2xl border border-[#16382B]/15 shrink-0 text-center">
               <img src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiUri)}`} alt="UPI QR" className="w-40 h-40 object-contain" />
@@ -523,10 +523,10 @@ export function StudentV24Panels({ school, student, totalDue, showToast }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="editorial-panel rounded-3xl p-6 space-y-3">
-          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><BookOpen size={18} className="text-[#FF3EA5]" /> Homework &amp; Study Notes</h3>
+          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><BookOpen size={18} className="text-[#881D3D]" /> Homework &amp; Study Notes</h3>
           {hwRows.length === 0 ? <p className="text-xs text-[#647F73]">No homework assigned for {student.student_class}.</p> : hwRows.map((hw) => (
             <div key={hw.id} className="bg-[#FAF5EA] border border-[#16382B]/15 p-4 rounded-2xl space-y-1.5">
-              <div className="flex justify-between text-[10px]"><span className="font-bold text-[#C81B78] uppercase">{hw.subject}</span><span className="text-[#647F73]">Due: {hw.due_date || 'N/A'}</span></div>
+              <div className="flex justify-between text-[10px]"><span className="font-bold text-[#7A1634] uppercase">{hw.subject}</span><span className="text-[#647F73]">Due: {hw.due_date || 'N/A'}</span></div>
               <p className="font-bold text-sm text-[#16382B]">{hw.title}</p>
               <p className="text-xs text-[#486357]">{hw.description}</p>
               {hw.attachment_url && <a href={hw.attachment_url} target="_blank" rel="noopener noreferrer" className="btn-forest px-3 py-1 text-[10px] inline-flex items-center gap-1 mt-1"><LinkIcon size={11} /> Open Notes / Video</a>}
@@ -535,7 +535,7 @@ export function StudentV24Panels({ school, student, totalDue, showToast }) {
         </div>
 
         <div className="editorial-panel rounded-3xl p-6 space-y-3">
-          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><Clock size={18} className="text-[#FF3EA5]" /> Weekly Class Timetable</h3>
+          <h3 className="text-lg font-serif font-bold text-[#16382B] flex items-center gap-2"><Clock size={18} className="text-[#881D3D]" /> Weekly Class Timetable</h3>
           {ttRows.length === 0 ? <p className="text-xs text-[#647F73]">No class timetable published yet.</p> : (
             <div className="space-y-2">
               {WEEK_DAYS.map((day) => {
@@ -547,7 +547,7 @@ export function StudentV24Panels({ school, student, totalDue, showToast }) {
                     <div className="flex flex-wrap gap-1.5">
                       {slots.map((s) => (
                         <span key={s.id} className="bg-white border border-[#16382B]/15 px-2.5 py-1 rounded-xl text-[11px]">
-                          <strong>P{s.period_no}:</strong> {s.subject} <span className="text-[#C81B78]">({s.time_slot})</span>
+                          <strong>P{s.period_no}:</strong> {s.subject} <span className="text-[#7A1634]">({s.time_slot})</span>
                         </span>
                       ))}
                     </div>
@@ -667,7 +667,7 @@ export function BulkIdPrintModal({ school, portalUrl, bulkIdData, onClose }) {
             const bcVal = isStaff ? (item.phone || String(item.id)) : (item.unique_id || String(item.id));
             return (
               <div key={item.id} className="w-[204px] h-[323px] bg-[#16382B] overflow-hidden relative flex flex-col text-[#F6EFE2] rounded-xl border border-dashed border-slate-500">
-                <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#FF3EA5] relative flex flex-col items-center">
+                <div className="w-full bg-[#F6EFE2] text-[#16382B] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#881D3D] relative flex flex-col items-center">
                   <img src={`https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(portalUrl)}`} className="w-5 h-5 rounded bg-white p-0.5 absolute top-1.5 right-1.5" alt="QR" />
                   {school.logo_url ? <img src={normalizeImageUrl(school.logo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} className="w-6 h-6 rounded-full bg-white object-contain p-0.5 mb-0.5" alt="" /> : <School size={14} />}
                   <h2 className="font-black text-[8px] uppercase leading-tight px-1">{school.school_name || 'i MS SCHOOL'}</h2>
@@ -675,31 +675,31 @@ export function BulkIdPrintModal({ school, portalUrl, bulkIdData, onClose }) {
                 </div>
                 <div className="flex justify-center mt-2">
                   {isStaff ? (
-                    <div className="w-12 h-12 rounded-full bg-[#F6EFE2] text-[#16382B] border-2 border-[#FF3EA5] flex items-center justify-center font-black text-base">
+                    <div className="w-12 h-12 rounded-full bg-[#F6EFE2] text-[#16382B] border-2 border-[#881D3D] flex items-center justify-center font-black text-base">
                       {(item.name || 'ST').split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
                     </div>
                   ) : (
-                    <div className="p-[2px] bg-[#FF3EA5] rounded-full"><img src={getPhotoSrc(item.photo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(item.photo_url)} className="w-12 h-12 rounded-full object-cover bg-[#0E241B]" alt="" /></div>
+                    <div className="p-[2px] bg-[#881D3D] rounded-full"><img src={getPhotoSrc(item.photo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(item.photo_url)} className="w-12 h-12 rounded-full object-cover bg-[#0E241B]" alt="" /></div>
                   )}
                 </div>
                 <div className="text-center mt-1 px-2">
                   <h3 className="font-serif font-bold text-[10.5px] text-[#FFFDF8]">{item.name}</h3>
-                  <span className="inline-block mt-0.5 bg-[#FF3EA5] text-white font-bold text-[7px] px-2.5 py-0.5 rounded-full">
+                  <span className="inline-block mt-0.5 bg-[#881D3D] text-white font-bold text-[7px] px-2.5 py-0.5 rounded-full">
                     {isStaff ? item.role : `${item.student_class} · Roll #${item.roll_no}`}
                   </span>
                 </div>
                 <div className="bg-[#0E241B]/80 mx-2.5 rounded-lg px-2 py-1.5 text-[6.8px] space-y-1 mt-1.5 border border-[#F6EFE2]/15">
                   {isStaff ? (
                     <>
-                      <div className="flex justify-between"><span>Staff ID:</span><strong className="text-[#FF8DC7]">STF-{String(item.id).slice(0, 6)}</strong></div>
+                      <div className="flex justify-between"><span>Staff ID:</span><strong className="text-[#F2A4BC]">STF-{String(item.id).slice(0, 6)}</strong></div>
                       <div className="flex justify-between"><span>Mobile:</span><strong>{item.phone || 'N/A'}</strong></div>
                       <div className="flex justify-between"><span>Status:</span><strong className="text-emerald-300">ACTIVE</strong></div>
                     </>
                   ) : (
                     <>
-                      <div className="flex justify-between"><span>Student ID:</span><strong className="text-[#FF8DC7]">{item.unique_id}</strong></div>
+                      <div className="flex justify-between"><span>Student ID:</span><strong className="text-[#F2A4BC]">{item.unique_id}</strong></div>
                       <div className="flex justify-between"><span>DOB:</span><strong>{item.dob || 'N/A'}</strong></div>
-                      <div className="flex justify-between"><span>Blood:</span><strong className="text-[#FF63B6]">{item.blood_group || 'N/A'}</strong></div>
+                      <div className="flex justify-between"><span>Blood:</span><strong className="text-[#D4567E]">{item.blood_group || 'N/A'}</strong></div>
                       <div className="flex justify-between"><span>Phone:</span><strong>{item.phone || 'N/A'}</strong></div>
                     </>
                   )}
@@ -707,7 +707,7 @@ export function BulkIdPrintModal({ school, portalUrl, bulkIdData, onClose }) {
                 <div className="flex justify-center items-center mt-auto mb-1.5 bg-[#FFFDF8] px-2 py-0.5 mx-4 rounded h-5">
                   <img src={`https://bwipjs-api.metafloor.com/?bcid=code128&text=${encodeURIComponent(bcVal)}&scale=2&height=8&includetext=false`} alt="bc" className="h-full w-full object-contain" />
                 </div>
-                <div className="w-full h-1.5 bg-[#FF3EA5]" />
+                <div className="w-full h-1.5 bg-[#881D3D]" />
               </div>
             );
           })}

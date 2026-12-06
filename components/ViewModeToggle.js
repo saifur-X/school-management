@@ -61,7 +61,7 @@ export default function ViewModeToggle({ viewMode, setViewMode, dark = false, co
       <span
         aria-hidden="true"
         className={`sliding-pill-indicator absolute top-1 bottom-1 left-1 rounded-full pointer-events-none ${
-          dark ? 'bg-[#FF3EA5] shadow-pink-pop' : 'bg-[#16382B] shadow-sm'
+          dark ? 'bg-[#881D3D] shadow-pink-pop' : 'bg-[#16382B] shadow-sm'
         }`}
         style={{
           width: 'calc((100% - 8px) / 3)',
@@ -91,7 +91,7 @@ export default function ViewModeToggle({ viewMode, setViewMode, dark = false, co
                   : 'text-[#486357] hover:text-[#16382B]'
             }`}
           >
-            <Icon size={compact ? 11 : 12} className={active && !dark ? 'text-[#FF3EA5]' : ''} />
+            <Icon size={compact ? 11 : 12} className={active && !dark ? 'text-[#881D3D]' : ''} />
             <span>{opt.label}</span>
           </button>
         );

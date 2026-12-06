@@ -5,7 +5,7 @@
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack_Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?style=flat-square&logo=supabase&logoColor=white)
-![Android APK](https://img.shields.io/badge/Android_APK-Auto_Built-FF3EA5?style=flat-square&logo=android&logoColor=white)
+![Android APK](https://img.shields.io/badge/Android_APK-Auto_Built-881D3D?style=flat-square&logo=android&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-16382B?style=flat-square)
 
 **i MS** is a complete, real-time cloud **School Management System (ERP)** built for both **Web (Next.js App Router)** and **100% Native Android (Kotlin + Jetpack Compose)** backed by a single **Supabase (PostgreSQL)** database. Every admission, barcode attendance scan, fee payment, marksheet, admit card, certificate, homework post, and timetable update syncs instantly across Web and Android.
@@ -15,7 +15,7 @@
 
 ---
 
-## Core Modules & Features (v2.5.1)
+## Core Modules & Features (v2.7.0)
 
 ### 1. Multi-Role Portals & Access Control
 * **Biometric / Fingerprint App Lock (Android):** Automatically prompts for Fingerprint, Face, or Device PIN/Pattern when opening the app (plus 30-second background auto-relock and an in-app ON/OFF toggle).
@@ -44,7 +44,7 @@
 * **Official Notice Board:** Class-targeted notices with one-click **Letterhead PDF** generation across Admin, Teacher, and Student Portals.
 
 ### 5. Editorial Design & Dual-Platform UX
-* **Butter Cream + Forest Green + Hot Pink Palette:** Clean editorial Light mode and rich Emerald Dark mode with spring-animated `White / Dark` pill toggles, animated metric counters, and print-safe light PDFs.
+* **Butter Cream + Forest Green + Royal Burgundy Palette:** Clean editorial Light mode and rich Emerald Dark mode with spring-animated `White / Dark` pill toggles, animated metric counters, and print-safe light PDFs.
 * **100% Native Android Performance:** Zero WebView — pure Jetpack Compose UI, OkHttp REST sync, Coil image loading, ZXing camera barcode scanning, and native Android `PdfDocument` + `PrintManager` PDF export.
 
 ---

@@ -387,7 +387,7 @@ export default function SystemResetModal({
 
               {progressText && (
                 <div className="bg-[#FAF5EA] border border-[#16382B]/15 text-[#16382B] px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
-                  <Loader2 size={14} className="animate-spin text-[#FF3EA5] shrink-0" />
+                  <Loader2 size={14} className="animate-spin text-[#881D3D] shrink-0" />
                   <span>{progressText}</span>
                 </div>
               )}

@@ -99,7 +99,7 @@ export default function ThemeToggle({ compact = false }) {
         aria-hidden="true"
         className={`sliding-pill-indicator absolute top-1 bottom-1 left-1 rounded-full pointer-events-none ${
           isDark
-            ? 'bg-[#FF3EA5] shadow-pink-pop'
+            ? 'bg-[#881D3D] shadow-pink-pop'
             : 'bg-[#16382B] shadow-sm'
         }`}
         style={{
@@ -121,7 +121,7 @@ export default function ThemeToggle({ compact = false }) {
             : 'text-[#486357] hover:text-[#16382B]'
         }`}
       >
-        <Sun size={compact ? 11 : 12} className={!isDark ? 'text-[#FF3EA5]' : ''} />
+        <Sun size={compact ? 11 : 12} className={!isDark ? 'text-[#881D3D]' : ''} />
         <span>White</span>
       </button>
       <button

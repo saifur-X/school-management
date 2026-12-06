@@ -276,7 +276,7 @@ export default function MarkEntryPage() {
     return (
       <div className="min-h-screen cream-canvas flex items-center justify-center p-4">
         <div className="editorial-panel rounded-3xl max-w-md w-full p-8 text-center space-y-4">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#FFE4F2] text-[#FF3EA5] flex items-center justify-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#F8E6EC] text-[#881D3D] flex items-center justify-center">
             <ShieldAlert size={28} />
           </div>
           <h2 className="font-serif text-2xl font-bold text-[#16382B]">Access Restricted</h2>
@@ -294,7 +294,7 @@ export default function MarkEntryPage() {
   if (!authorized) {
     return (
       <div className="min-h-screen cream-canvas flex items-center justify-center text-[#16382B] font-semibold">
-        <Loader2 className="animate-spin mr-2 text-[#FF3EA5]" size={20} /> Verifying access...
+        <Loader2 className="animate-spin mr-2 text-[#881D3D]" size={20} /> Verifying access...
       </div>
     );
   }
@@ -317,9 +317,9 @@ export default function MarkEntryPage() {
       {/* Toast */}
       {toast.show && (
         <div className={`fixed bottom-5 right-5 z-[90] px-5 py-3.5 rounded-full shadow-xl flex items-center gap-2.5 text-xs font-bold no-print ${
-          toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-[#16382B] text-[#F6EFE2] border border-[#FF3EA5]/50'
+          toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-[#16382B] text-[#F6EFE2] border border-[#881D3D]/50'
         }`}>
-          {toast.type === 'error' ? <AlertCircle size={17} /> : <CheckCircle2 size={17} className="text-[#FF3EA5]" />}
+          {toast.type === 'error' ? <AlertCircle size={17} /> : <CheckCircle2 size={17} className="text-[#881D3D]" />}
           {toast.message}
         </div>
       )}
@@ -426,7 +426,7 @@ export default function MarkEntryPage() {
                       <p><strong>Grand Total:</strong> {summary.grandTotal} / {summary.maxTotal}</p>
                       <p><strong>Percentage:</strong> {summary.percentage.toFixed(1)}%</p>
                       <p><strong>Final Grade:</strong> <span className="text-[#16382B] font-black">{summary.grade}</span></p>
-                      <p><strong>Class Rank:</strong> <span className="text-[#C81B78] font-black">{classRankMap[st.id] ? toOrdinal(classRankMap[st.id]) : '-'}</span></p>
+                      <p><strong>Class Rank:</strong> <span className="text-[#7A1634] font-black">{classRankMap[st.id] ? toOrdinal(classRankMap[st.id]) : '-'}</span></p>
                       <p>
                         <strong>Result:</strong>{' '}
                         <span className={`font-black ${summary.passed ? 'text-emerald-700' : 'text-rose-700'}`}>
@@ -475,7 +475,7 @@ export default function MarkEntryPage() {
               <div className="relative z-10">
                 <div className="text-center border-b-2 border-[#16382B] pb-3 mb-4">
                   <h1 className="text-xl font-serif font-extrabold uppercase text-[#16382B]">{school.school_name || 'i MS SCHOOL'}</h1>
-                  <p className="text-xs font-bold text-[#C81B78] uppercase tracking-wider mt-0.5">
+                  <p className="text-xs font-bold text-[#7A1634] uppercase tracking-wider mt-0.5">
                     MASTER TABULATION / BROADSHEET REGISTER — {selectedClass} · {examName}
                   </p>
                 </div>
@@ -539,8 +539,8 @@ export default function MarkEntryPage() {
             </Link>
             <div>
               <h1 className="text-xl sm:text-2xl font-serif font-bold text-[#16382B] flex items-center gap-2">
-                <FileSpreadsheet size={20} className="text-[#FF3EA5]" />
-                Mark Entry & <span className="italic text-[#FF3EA5]">Transcripts</span>
+                <FileSpreadsheet size={20} className="text-[#881D3D]" />
+                Mark Entry & <span className="italic text-[#881D3D]">Transcripts</span>
               </h1>
               <p className="text-xs text-[#486357]">Auto-saves on field blur · Dynamic percentage & grade calculation</p>
             </div>
@@ -596,7 +596,7 @@ export default function MarkEntryPage() {
                   <Printer size={15} /> Bulk Marksheets ({students.length})
                 </button>
                 <button onClick={() => setBroadsheetOpen(true)} className="btn-outline-forest px-4 py-2.5 text-xs flex items-center gap-2">
-                  <Award size={15} className="text-[#FF3EA5]" /> Broadsheet / Rank PDF
+                  <Award size={15} className="text-[#881D3D]" /> Broadsheet / Rank PDF
                 </button>
               </div>
             </div>
@@ -609,7 +609,7 @@ export default function MarkEntryPage() {
                     {subjects.map((sub, idx) => (
                       <th key={idx} className="p-3.5 text-center border-r border-[#16382B]/10">
                         <span className="font-bold text-[#16382B]">{sub.name}</span>
-                        <div className="text-[10px] text-[#C81B78] font-bold mt-0.5">
+                        <div className="text-[10px] text-[#7A1634] font-bold mt-0.5">
                           O: {sub.oral} | T: {sub.theory}
                         </div>
                       </th>
@@ -625,7 +625,7 @@ export default function MarkEntryPage() {
                     return (
                       <tr key={st.id} className="hover:bg-[#FAF5EA] transition">
                         <td className="p-3 font-medium border-r border-[#16382B]/10 min-w-[200px]">
-                          <span className="text-[#FF3EA5] font-extrabold mr-1.5">#{st.roll_no}</span>
+                          <span className="text-[#881D3D] font-extrabold mr-1.5">#{st.roll_no}</span>
                           <span className="text-[#16382B] font-bold">{st.name}</span>
                         </td>
                         {subjects.map((sub, idx) => (
@@ -637,7 +637,7 @@ export default function MarkEntryPage() {
                                 value={m[`${sub.name}_oral`] !== undefined ? m[`${sub.name}_oral`] : ''}
                                 onChange={(e) => handleMarkChange(st.id, sub.name, 'oral', e.target.value, Number(sub.oral) || 0)}
                                 onBlur={() => handleAutoSave(st.id)}
-                                className="w-14 bg-[#FAF5EA] border border-[#16382B]/20 text-center py-1.5 rounded-lg font-bold text-[#16382B] focus:bg-white focus:border-[#FF3EA5] outline-none tabular-nums"
+                                className="w-14 bg-[#FAF5EA] border border-[#16382B]/20 text-center py-1.5 rounded-lg font-bold text-[#16382B] focus:bg-white focus:border-[#881D3D] outline-none tabular-nums"
                               />
                               <input
                                 type="number"
@@ -645,7 +645,7 @@ export default function MarkEntryPage() {
                                 value={m[`${sub.name}_theory`] !== undefined ? m[`${sub.name}_theory`] : ''}
                                 onChange={(e) => handleMarkChange(st.id, sub.name, 'theory', e.target.value, Number(sub.theory) || 0)}
                                 onBlur={() => handleAutoSave(st.id)}
-                                className="w-14 bg-[#FAF5EA] border border-[#16382B]/20 text-center py-1.5 rounded-lg font-bold text-[#16382B] focus:bg-white focus:border-[#FF3EA5] outline-none tabular-nums"
+                                className="w-14 bg-[#FAF5EA] border border-[#16382B]/20 text-center py-1.5 rounded-lg font-bold text-[#16382B] focus:bg-white focus:border-[#881D3D] outline-none tabular-nums"
                               />
                             </div>
                           </td>
@@ -660,7 +660,7 @@ export default function MarkEntryPage() {
                             <Award size={10} /> {summary.percentage.toFixed(0)}% ({summary.grade})
                           </span>
                           {classRankMap[st.id] && (
-                            <span className="block mt-1 text-[10px] font-extrabold text-[#C81B78]">
+                            <span className="block mt-1 text-[10px] font-extrabold text-[#7A1634]">
                               Rank: {toOrdinal(classRankMap[st.id])}
                             </span>
                           )}

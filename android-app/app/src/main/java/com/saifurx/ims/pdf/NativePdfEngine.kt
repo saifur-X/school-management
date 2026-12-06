@@ -59,7 +59,7 @@ object NativePdfEngine {
     private const val COLOR_FOREST = 0xFF16382B.toInt()
     private const val COLOR_CREAM = 0xFFF6EFE2.toInt()
     private const val COLOR_CREAM_SOFT = 0xFFFAF5EA.toInt()
-    private const val COLOR_PINK = 0xFFFF3EA5.toInt()
+    private const val COLOR_PINK = 0xFF881D3D.toInt()
     private const val COLOR_SLATE = 0xFF1E293B.toInt()
     private const val COLOR_MUTED = 0xFF475569.toInt()
     private const val COLOR_LINE = 0xFFCBD5E1.toInt()
@@ -761,7 +761,7 @@ object NativePdfEngine {
 
         val lblP = paint(0xA6F6EFE2.toInt(), 5.8f)
         val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }
-        val pinkValP = paint(0xFFFF8DC7.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        val pinkValP = paint(0xFFF2A4BC.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
 
         c.drawText("Student ID:", 19f, 158.5f, lblP)
         c.drawText(student.uniqueId.ifBlank { "N/A" }, 134f, 158.5f, pinkValP)
@@ -1174,7 +1174,7 @@ object NativePdfEngine {
         c.drawRoundRect(RectF(12f, 146f, 141f, 200f), 8f, 8f, fill)
         val lblP = paint(0xA6F6EFE2.toInt(), 5.8f)
         val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }
-        val pinkValP = paint(0xFFFF8DC7.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        val pinkValP = paint(0xFFF2A4BC.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
 
         c.drawText("Student ID:", 19f, 158.5f, lblP); c.drawText(student.uniqueId.ifBlank { "N/A" }, 134f, 158.5f, pinkValP)
         c.drawText("DOB:", 19f, 170.5f, lblP); c.drawText(student.dob.ifBlank { "N/A" }, 134f, 170.5f, valP)
