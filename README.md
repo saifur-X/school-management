@@ -15,7 +15,7 @@
 
 ---
 
-## Core Modules & Features (v2.5.0)
+## Core Modules & Features (v2.5.1)
 
 ### 1. Multi-Role Portals & Access Control
 * **Biometric / Fingerprint App Lock (Android):** Automatically prompts for Fingerprint, Face, or Device PIN/Pattern when opening the app (plus 30-second background auto-relock and an in-app ON/OFF toggle).

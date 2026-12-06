@@ -476,7 +476,6 @@ private fun DashboardHomeContent(
     state: AppUiState,
     isTeacher: Boolean,
     onSetTheme: (ThemePreference) -> Unit,
-    onToggleBiometricLock: (Boolean) -> Unit,
     onOpenNoticeDialog: () -> Unit,
     onPrintNotice: (NoticeRecord) -> Unit,
     onRequestDeleteNotice: (NoticeRecord) -> Unit
@@ -823,6 +822,7 @@ private fun MoreNavigationDrawerSheet(
     activeSection: AppSection,
     isTeacher: Boolean,
     onSetTheme: (ThemePreference) -> Unit,
+    onToggleBiometricLock: (Boolean) -> Unit,
     onNavigate: (AppSection) -> Unit,
     onLogout: () -> Unit
 ) {
