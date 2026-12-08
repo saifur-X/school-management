@@ -90,7 +90,7 @@ export default function ThemeToggle({ compact = false }) {
 
   return (
     <div
-      className="theme-toggle-track relative inline-grid grid-cols-2 p-1 rounded-full border border-[#1E1B4B]/15 bg-[#F3F4F6] shrink-0 select-none"
+      className="theme-toggle-track relative inline-grid grid-cols-2 p-1 rounded-full border border-[#4C1D95]/15 bg-[#F3E8FF] shrink-0 select-none"
       role="group"
       aria-label="Theme switcher"
     >
@@ -99,8 +99,8 @@ export default function ThemeToggle({ compact = false }) {
         aria-hidden="true"
         className={`sliding-pill-indicator absolute top-1 bottom-1 left-1 rounded-full pointer-events-none ${
           isDark
-            ? 'bg-[#4F46E5] shadow-pink-pop'
-            : 'bg-[#1E1B4B] shadow-sm'
+            ? 'bg-[#7C3AED] shadow-pink-pop'
+            : 'bg-[#4C1D95] shadow-sm'
         }`}
         style={{
           width: 'calc(50% - 4px)',
@@ -117,11 +117,11 @@ export default function ThemeToggle({ compact = false }) {
           compact ? 'px-2.5 py-1 text-[10px]' : 'px-3 py-1.5 text-[11px]'
         } ${
           !isDark
-            ? 'text-[#F7F8FA]'
-            : 'text-[#4B5563] hover:text-[#1E1B4B]'
+            ? 'text-[#FAF8FF]'
+            : 'text-[#5B4B75] hover:text-[#4C1D95]'
         }`}
       >
-        <Sun size={compact ? 11 : 12} className={!isDark ? 'text-[#4F46E5]' : ''} />
+        <Sun size={compact ? 11 : 12} className={!isDark ? 'text-[#7C3AED]' : ''} />
         <span>White</span>
       </button>
       <button
@@ -134,7 +134,7 @@ export default function ThemeToggle({ compact = false }) {
         } ${
           isDark
             ? 'text-white'
-            : 'text-[#4B5563] hover:text-[#1E1B4B]'
+            : 'text-[#5B4B75] hover:text-[#4C1D95]'
         }`}
       >
         <Moon size={compact ? 11 : 12} />

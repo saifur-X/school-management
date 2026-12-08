@@ -55,18 +55,18 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val LightBarColors = listOf(
-    Color(0xFF4F46E5),
-    Color(0xFF6366F1),
+    Color(0xFF7C3AED),
+    Color(0xFF9333EA),
     Color(0xFF0D9488),
     Color(0xFF7C3AED),
     Color(0xFF0284C7),
-    Color(0xFF4338CA),
+    Color(0xFF6D28D9),
     Color(0xFF059669)
 )
 
 private val DarkBarColors = listOf(
-    Color(0xFF6366F1),
-    Color(0xFF818CF8),
+    Color(0xFF9333EA),
+    Color(0xFFA855F7),
     Color(0xFF2DD4BF),
     Color(0xFFA78BFA),
     Color(0xFF38BDF8),
@@ -268,7 +268,7 @@ fun FeeCollectionProgressCard(
         label = "donutSweep"
     )
 
-    val ringTrackColor = if (palette.isDark) Color(0xFF232633) else Color(0xFFEEF2FF)
+    val ringTrackColor = if (palette.isDark) Color(0xFF2B1E47) else Color(0xFFF3E8FF)
 
     // Clean Stripe/Zoho Light/Dark Card (no duplicate dark hero slab!)
     Surface(
@@ -360,7 +360,7 @@ fun FeeCollectionProgressCard(
                         )
                         drawArc(
                             brush = Brush.sweepGradient(
-                                colors = listOf(Color(0xFF4F46E5), Color(0xFF10B981), Color(0xFF4F46E5))
+                                colors = listOf(Color(0xFF7C3AED), Color(0xFFA855F7), Color(0xFFF59E0B), Color(0xFF7C3AED))
                             ),
                             startAngle = -90f,
                             sweepAngle = 360f * sweepProgress,

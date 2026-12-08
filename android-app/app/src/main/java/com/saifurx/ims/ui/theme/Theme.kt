@@ -45,58 +45,58 @@ data class ImsPalette(
 
 val LightImsPalette = ImsPalette(
     isDark = false,
-    canvas = Color(0xFFF7F8FA),
+    canvas = Color(0xFFFAF8FF),
     card = Color(0xFFFFFFFF),
-    cardAlt = Color(0xFFF9FAFB),
-    chipBg = Color(0xFFF3F4F6),
-    border = Color(0xFFE5E7EB),
-    textPrimary = Color(0xFF111827),
-    textSecondary = Color(0xFF4B5563),
-    textMuted = Color(0xFF6B7280),
-    forestBg = Color(0xFF1E1B4B),
-    forestBorder = Color(0xFF312E81),
-    forestText = Color(0xFFF9FAFB),
-    hotPink = Color(0xFF4F46E5),
-    pinkTintBg = Color(0xFFEEF2FF),
-    pinkTintText = Color(0xFF4338CA),
+    cardAlt = Color(0xFFF5F3FF),
+    chipBg = Color(0xFFF3E8FF),
+    border = Color(0xFFE9D5FF),
+    textPrimary = Color(0xFF1E1035),
+    textSecondary = Color(0xFF5B4B75),
+    textMuted = Color(0xFF7E6E99),
+    forestBg = Color(0xFF4C1D95),
+    forestBorder = Color(0xFF6D28D9),
+    forestText = Color(0xFFFAF8FF),
+    hotPink = Color(0xFF7C3AED),
+    pinkTintBg = Color(0xFFF3E8FF),
+    pinkTintText = Color(0xFF6D28D9),
     emeraldTintBg = Color(0xFFECFDF5),
     emeraldText = Color(0xFF059669),
     amberTintBg = Color(0xFFFFFBEB),
     amberText = Color(0xFFD97706),
-    roseTintBg = Color(0xFFFEF2F2),
-    roseText = Color(0xFFDC2626),
+    roseTintBg = Color(0xFFFFF1F2),
+    roseText = Color(0xFFE11D48),
     navBarBg = Color(0xFFFFFFFF),
-    navPillBg = Color(0xFFEEF2FF),
-    navActiveText = Color(0xFF4338CA),
-    navInactiveText = Color(0xFF6B7280)
+    navPillBg = Color(0xFFF3E8FF),
+    navActiveText = Color(0xFF6D28D9),
+    navInactiveText = Color(0xFF7E6E99)
 )
 
 val DarkImsPalette = ImsPalette(
     isDark = true,
-    canvas = Color(0xFF09090B),
-    card = Color(0xFF13151C),
-    cardAlt = Color(0xFF1B1E28),
-    chipBg = Color(0xFF1F2330),
-    border = Color(0xFF272A36),
-    textPrimary = Color(0xFFF9FAFB),
-    textSecondary = Color(0xFF9CA3AF),
-    textMuted = Color(0xFF71717A),
-    forestBg = Color(0xFF1E1B4B),
-    forestBorder = Color(0x666366F1),
-    forestText = Color(0xFFF9FAFB),
-    hotPink = Color(0xFF6366F1),
-    pinkTintBg = Color(0x266366F1),
-    pinkTintText = Color(0xFFA5B4FC),
-    emeraldTintBg = Color(0x2210B981),
+    canvas = Color(0xFF0F0A1A),
+    card = Color(0xFF1A122B),
+    cardAlt = Color(0xFF24193B),
+    chipBg = Color(0xFF2B1E47),
+    border = Color(0xFF372759),
+    textPrimary = Color(0xFFFAF8FF),
+    textSecondary = Color(0xFFC4B5FD),
+    textMuted = Color(0xFF8B7AA8),
+    forestBg = Color(0xFF2E1065),
+    forestBorder = Color(0x66A855F7),
+    forestText = Color(0xFFFAF8FF),
+    hotPink = Color(0xFF9333EA),
+    pinkTintBg = Color(0x2EA855F7),
+    pinkTintText = Color(0xFFD8B4FE),
+    emeraldTintBg = Color(0x2410B981),
     emeraldText = Color(0xFF34D399),
-    amberTintBg = Color(0x22F59E0B),
+    amberTintBg = Color(0x26F59E0B),
     amberText = Color(0xFFFBBF24),
-    roseTintBg = Color(0x22EF4444),
-    roseText = Color(0xFFF87171),
-    navBarBg = Color(0xFF13151C),
-    navPillBg = Color(0x296366F1),
+    roseTintBg = Color(0x24F43F5E),
+    roseText = Color(0xFFFB7185),
+    navBarBg = Color(0xFF1A122B),
+    navPillBg = Color(0x33A855F7),
     navActiveText = Color(0xFFFFFFFF),
-    navInactiveText = Color(0xFF9CA3AF)
+    navInactiveText = Color(0xFFA78BFA)
 )
 
 val LocalImsPalette = staticCompositionLocalOf { LightImsPalette }
@@ -118,7 +118,7 @@ fun ImsTheme(
         darkColorScheme(
             primary = palette.hotPink,
             onPrimary = Color.White,
-            secondary = Color(0xFF34D399),
+            secondary = Color(0xFFFBBF24),
             background = palette.canvas,
             onBackground = palette.textPrimary,
             surface = palette.card,
@@ -131,7 +131,7 @@ fun ImsTheme(
         lightColorScheme(
             primary = palette.hotPink,
             onPrimary = Color.White,
-            secondary = palette.emeraldText,
+            secondary = Color(0xFFF59E0B),
             background = palette.canvas,
             onBackground = palette.textPrimary,
             surface = palette.card,
@@ -147,7 +147,7 @@ fun ImsTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                window.statusBarColor = palette.card.toArgb()
+                window.statusBarColor = palette.canvas.toArgb()
                 window.navigationBarColor = palette.navBarBg.toArgb()
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !useDark

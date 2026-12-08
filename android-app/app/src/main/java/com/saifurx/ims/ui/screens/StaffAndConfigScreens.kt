@@ -219,7 +219,7 @@ fun StaffScreen(
                                         },
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Rounded.Edit, "Edit", tint = Color(0xFFF7F8FA), modifier = Modifier.size(15.dp))
+                                        Icon(Icons.Rounded.Edit, "Edit", tint = Color(0xFFFAF8FF), modifier = Modifier.size(15.dp))
                                     }
                                     Box(
                                         modifier = Modifier.size(32.dp).clip(CircleShape).background(palette.roseTintBg).clickable { deleteTarget = stf },
@@ -512,7 +512,7 @@ fun ClassConfigScreen(
                         border = BorderStroke(1.dp, if (active) palette.forestBg else palette.border),
                         modifier = Modifier.clip(CircleShape).clickable { selectedClass = cls }
                     ) {
-                        Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF7F8FA) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                        Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFFAF8FF) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                     }
                 }
             }

@@ -390,7 +390,7 @@ fun AttendanceScreen(
                                     border = BorderStroke(1.dp, if (sel) palette.forestBg else palette.border),
                                     modifier = Modifier.clip(CircleShape).clickable { selectedClass = cls }
                                 ) {
-                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF7F8FA) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFFAF8FF) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                                 }
                             }
                         }
@@ -430,7 +430,7 @@ fun AttendanceScreen(
                             ) {
                                 Icon(Icons.Rounded.DoneAll, null, tint = palette.hotPink, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
-                                Text("All Present", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF7F8FA))
+                                Text("All Present", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFAF8FF))
                             }
                         } else {
                             // Month Picker via DatePicker (uses YYYY-MM)

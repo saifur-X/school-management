@@ -585,9 +585,9 @@ private fun DashboardHomeContent(
 
     val heroGradient = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF17153B),
-            Color(0xFF2E236C),
-            Color(0xFF4338CA)
+            Color(0xFF4C1D95),
+            Color(0xFF6D28D9),
+            Color(0xFF9333EA)
         )
     )
 
@@ -633,7 +633,7 @@ private fun DashboardHomeContent(
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = Color.Transparent,
-                    border = BorderStroke(1.dp, Color(0x38A5B4FC)),
+                    border = BorderStroke(1.dp, Color(0x55E9D5FF)),
                     shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -664,7 +664,7 @@ private fun DashboardHomeContent(
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = 0.9.sp,
-                                        color = Color(0xFFE0E7FF)
+                                        color = Color(0xFFFDE68A)
                                     )
                                 }
                             }
@@ -695,7 +695,7 @@ private fun DashboardHomeContent(
                                     text = "Total Fee Revenue",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFC7D2FE)
+                                    color = Color(0xFFE9D5FF)
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -716,7 +716,7 @@ private fun DashboardHomeContent(
                                             fontSize = 8.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.8.sp,
-                                            color = Color(0xFFC7D2FE)
+                                            color = Color(0xFFE9D5FF)
                                         )
                                         AnimatedCounterText(
                                             targetValue = state.totalPendingDue,
@@ -743,7 +743,7 @@ private fun DashboardHomeContent(
                                             .clip(CircleShape)
                                             .background(
                                                 Brush.horizontalGradient(
-                                                    listOf(Color(0xFF818CF8), Color(0xFF34D399))
+                                                    listOf(Color(0xFFFBBF24), Color(0xFF34D399))
                                                 )
                                             )
                                     )
@@ -762,7 +762,7 @@ private fun DashboardHomeContent(
                                 Text(
                                     text = "Attendance, marks & notices synced in real time",
                                     fontSize = 11.5.sp,
-                                    color = Color(0xFFC7D2FE)
+                                    color = Color(0xFFE9D5FF)
                                 )
                             }
                         }
@@ -1390,7 +1390,7 @@ private fun MoreNavigationDrawerSheet(
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.sp,
-                                    color = Color(0xFFC7D2FE)
+                                    color = Color(0xFFE9D5FF)
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -1412,7 +1412,7 @@ private fun MoreNavigationDrawerSheet(
                                     state.session?.adminEmail.orEmpty().ifBlank { "Administrator" }
                                 },
                                 fontSize = 11.sp,
-                                color = Color(0xFFE0E7FF),
+                                color = Color(0xFFFDE68A),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(top = 2.dp)
@@ -1622,13 +1622,13 @@ private fun BannerQuickStatPill(
             fontSize = 15.sp,
             fontWeight = FontWeight.ExtraBold,
             fontFamily = FontFamily.SansSerif,
-            color = if (highlight) Color(0xFFA5B4FC) else Color.White
+            color = if (highlight) Color(0xFFD8B4FE) else Color.White
         )
         Text(
             text = label,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color(0xFFC7D2FE),
+            color = Color(0xFFE9D5FF),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1781,7 +1781,7 @@ private fun BentoMenuTile(
                     Text(
                         text = item.subtitle,
                         fontSize = 10.5.sp,
-                        color = if (selected) Color(0xFFE0E7FF) else palette.textMuted,
+                        color = if (selected) Color(0xFFFDE68A) else palette.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1870,7 +1870,7 @@ private fun BentoMenuTile(
                     Text(
                         text = item.subtitle,
                         fontSize = 10.5.sp,
-                        color = if (selected) Color(0xFFE0E7FF) else palette.textMuted,
+                        color = if (selected) Color(0xFFFDE68A) else palette.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

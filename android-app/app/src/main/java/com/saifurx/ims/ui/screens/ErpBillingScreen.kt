@@ -463,7 +463,7 @@ fun ErpBillingScreen(
                                         selectedStudentId = null
                                     }
                                 ) {
-                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF7F8FA) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFFAF8FF) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                                 }
                             }
                         }
@@ -613,7 +613,7 @@ fun ErpBillingScreen(
                                             receivingStr = due.roundToLong().toString()
                                         }
                                     ) {
-                                        Text(head, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF7F8FA) else palette.textSecondary, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                                        Text(head, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFFAF8FF) else palette.textSecondary, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
                                     }
                                 }
                             }
@@ -806,7 +806,7 @@ fun ErpBillingScreen(
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Rounded.Print, "Print Receipt", tint = Color(0xFFF7F8FA), modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.Print, "Print Receipt", tint = Color(0xFFFAF8FF), modifier = Modifier.size(16.dp))
                                         }
                                         Box(
                                             modifier = Modifier

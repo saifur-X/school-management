@@ -157,7 +157,7 @@ fun MarkEntryScreen(
                         border = BorderStroke(1.dp, if (sel) palette.forestBg else palette.border),
                         modifier = Modifier.clip(CircleShape).clickable { selectedClass = cls }
                     ) {
-                        Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF7F8FA) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                        Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFFAF8FF) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                     }
                 }
             }
@@ -217,7 +217,7 @@ fun MarkEntryScreen(
                         ) {
                             Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Bulk PDF (${classStudents.size})", color = Color(0xFFF7F8FA), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Bulk PDF (${classStudents.size})", color = Color(0xFFFAF8FF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     OutlinedButton(
@@ -479,7 +479,7 @@ fun IdCardScreen(
                                 .clickable { cardType = id }
                                 .padding(horizontal = 11.dp, vertical = 5.dp)
                         ) {
-                            Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF7F8FA) else palette.textSecondary)
+                            Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFFAF8FF) else palette.textSecondary)
                         }
                     }
                 }
@@ -524,46 +524,46 @@ fun IdCardScreen(
                         val stfBcBmp = remember(stfBcVal) { BarcodeHelper.generateCode128Bitmap(stfBcVal, 480, 90) }
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = Color(0xFF17153B),
-                            border = BorderStroke(2.dp, Color(0xFF1E1B4B)),
+                            color = Color(0xFF3B0764),
+                            border = BorderStroke(2.dp, Color(0xFF4C1D95)),
                             shadowElevation = 8.dp,
                             modifier = Modifier.width(244.dp)
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Column(
-                                    modifier = Modifier.fillMaxWidth().background(Color(0xFFF7F8FA)).padding(10.dp),
+                                    modifier = Modifier.fillMaxWidth().background(Color(0xFFFAF8FF)).padding(10.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 30.dp, cornerRadius = 15.dp)
                                     Spacer(modifier = Modifier.height(4.dp))
-                                    Text((state.school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF1E1B4B), textAlign = TextAlign.Center)
+                                    Text((state.school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFF4C1D95), textAlign = TextAlign.Center)
                                 }
-                                Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFF4F46E5)))
+                                Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFF7C3AED)))
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Box(modifier = Modifier.clip(CircleShape).background(Color(0xFF4F46E5)).padding(horizontal = 10.dp, vertical = 3.dp)) {
+                                Box(modifier = Modifier.clip(CircleShape).background(Color(0xFF7C3AED)).padding(horizontal = 10.dp, vertical = 3.dp)) {
                                     Text("STAFF IDENTITY", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 val initials = selectedStaff.name.trim().split(" ").take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
                                 Box(
-                                    modifier = Modifier.size(56.dp).clip(CircleShape).background(Color(0xFFF7F8FA)).border(2.dp, Color(0xFF4F46E5), CircleShape),
+                                    modifier = Modifier.size(56.dp).clip(CircleShape).background(Color(0xFFFAF8FF)).border(2.dp, Color(0xFF7C3AED), CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(initials.ifBlank { "ST" }, fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color(0xFF1E1B4B))
+                                    Text(initials.ifBlank { "ST" }, fontSize = 20.sp, fontWeight = FontWeight.Black, color = Color(0xFF4C1D95))
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(selectedStaff.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = Color(0xFFFFFFFF), textAlign = TextAlign.Center)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Box(modifier = Modifier.clip(CircleShape).background(Color(0xFF312E81)).padding(horizontal = 11.dp, vertical = 3.dp)) {
-                                    Text(selectedStaff.role.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF7F8FA))
+                                Box(modifier = Modifier.clip(CircleShape).background(Color(0xFF5B21B6)).padding(horizontal = 11.dp, vertical = 3.dp)) {
+                                    Text(selectedStaff.role.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFAF8FF))
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Column(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1E1B4B)).padding(10.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF4C1D95)).padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    IdRow("Staff ID:", "STF-${selectedStaff.id.take(6)}", Color(0xFFA5B4FC))
-                                    IdRow("Mobile:", selectedStaff.phone.ifBlank { "N/A" }, Color(0xFFF7F8FA))
+                                    IdRow("Staff ID:", "STF-${selectedStaff.id.take(6)}", Color(0xFFD8B4FE))
+                                    IdRow("Mobile:", selectedStaff.phone.ifBlank { "N/A" }, Color(0xFFFAF8FF))
                                     IdRow("Status:", "ACTIVE", Color(0xFF6EE7B7))
                                 }
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -578,7 +578,7 @@ fun IdCardScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFF4F46E5)))
+                                Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFF7C3AED)))
                             }
                         }
 
@@ -627,7 +627,7 @@ fun IdCardScreen(
                         ) {
                             Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Bulk Print All Staff (9 Cards / A4)", color = Color(0xFFF7F8FA), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            Text("Bulk Print All Staff (9 Cards / A4)", color = Color(0xFFFAF8FF), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                         }
                     }
                 }
@@ -654,7 +654,7 @@ fun IdCardScreen(
                                     selectedStudentId = null
                                 }
                             ) {
-                                Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF7F8FA) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFFAF8FF) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                             }
                         }
                     }
@@ -699,8 +699,8 @@ fun IdCardScreen(
                     // Live Exact CR80 Preview Card (Matches Chrome PVC ID Card + School Contact & Email)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFF1E1B4B),
-                        border = BorderStroke(2.dp, Color(0xFF1E1B4B)),
+                        color = Color(0xFF4C1D95),
+                        border = BorderStroke(2.dp, Color(0xFF4C1D95)),
                         shadowElevation = 8.dp,
                         modifier = Modifier.width(244.dp)
                     ) {
@@ -709,7 +709,7 @@ fun IdCardScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFFF7F8FA))
+                                    .background(Color(0xFFFAF8FF))
                                     .padding(horizontal = 10.dp, vertical = 9.dp)
                             ) {
                                 if (qrBitmap != null) {
@@ -719,7 +719,7 @@ fun IdCardScreen(
                                             .size(26.dp)
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(Color.White)
-                                            .border(0.7.dp, Color(0x261E1B4B), RoundedCornerShape(4.dp))
+                                            .border(0.7.dp, Color(0x264C1D95), RoundedCornerShape(4.dp))
                                             .padding(2.dp)
                                     ) {
                                         Image(
@@ -741,7 +741,7 @@ fun IdCardScreen(
                                         text = (state.school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(),
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Black,
-                                        color = Color(0xFF1E1B4B),
+                                        color = Color(0xFF4C1D95),
                                         textAlign = TextAlign.Center,
                                         lineHeight = 12.sp
                                     )
@@ -765,7 +765,7 @@ fun IdCardScreen(
                                             text = contactInfo,
                                             fontSize = 6.4.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF1E1B4B),
+                                            color = Color(0xFF4C1D95),
                                             textAlign = TextAlign.Center,
                                             lineHeight = 8.2.sp,
                                             maxLines = 2,
@@ -775,13 +775,13 @@ fun IdCardScreen(
                                     }
                                 }
                             }
-                            Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFF4F46E5)))
+                            Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFF7C3AED)))
 
                             Spacer(modifier = Modifier.height(12.dp))
                             PersonAvatar(
                                 photoUrl = selectedStudent.photoUrl,
                                 size = 60.dp,
-                                borderColor = Color(0xFF4F46E5),
+                                borderColor = Color(0xFF7C3AED),
                                 isCircle = true
                             )
                             Spacer(modifier = Modifier.height(8.dp))
@@ -799,7 +799,7 @@ fun IdCardScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(Color(0xFF4F46E5))
+                                    .background(Color(0xFF7C3AED))
                                     .padding(horizontal = 11.dp, vertical = 3.dp)
                             ) {
                                 Text(
@@ -816,15 +816,15 @@ fun IdCardScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xCC17153B))
+                                    .background(Color(0xCC3B0764))
                                     .border(1.dp, Color(0x26E2E8F0), RoundedCornerShape(12.dp))
                                     .padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                IdRow("Student ID:", selectedStudent.uniqueId.ifBlank { "N/A" }, Color(0xFFA5B4FC))
-                                IdRow("DOB:", selectedStudent.dob.ifBlank { "N/A" }, Color(0xFFF7F8FA))
-                                IdRow("Blood Group:", selectedStudent.bloodGroup.ifBlank { "N/A" }, Color(0xFF818CF8))
-                                IdRow("Emergency:", selectedStudent.phone.ifBlank { "N/A" }, Color(0xFFF7F8FA))
+                                IdRow("Student ID:", selectedStudent.uniqueId.ifBlank { "N/A" }, Color(0xFFD8B4FE))
+                                IdRow("DOB:", selectedStudent.dob.ifBlank { "N/A" }, Color(0xFFFAF8FF))
+                                IdRow("Blood Group:", selectedStudent.bloodGroup.ifBlank { "N/A" }, Color(0xFFA855F7))
+                                IdRow("Emergency:", selectedStudent.phone.ifBlank { "N/A" }, Color(0xFFFAF8FF))
                             }
 
                             Spacer(modifier = Modifier.height(12.dp))
@@ -856,7 +856,7 @@ fun IdCardScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(10.dp))
-                            Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFF4F46E5)))
+                            Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(Color(0xFF7C3AED)))
                         }
                     }
 
@@ -911,7 +911,7 @@ fun IdCardScreen(
                     ) {
                         Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Bulk Print $selectedClass (9/A4 Sheet)", color = Color(0xFFF7F8FA), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Text("Bulk Print $selectedClass (9/A4 Sheet)", color = Color(0xFFFAF8FF), fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                     }
                 }
             }

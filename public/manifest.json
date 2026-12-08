@@ -13,8 +13,8 @@
   "orientation": "any",
   "scope": "/",
   "start_url": "/",
-  "background_color": "#F7F8FA",
-  "theme_color": "#1E1B4B",
+  "background_color": "#FAF8FF",
+  "theme_color": "#4C1D95",
   "categories": [
     "education",
     "productivity"

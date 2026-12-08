@@ -8,45 +8,45 @@
     color-scheme: light;
   }
   body {
-    background-color: #F7F8FA;
-    color: #1E1B4B;
+    background-color: #FAF8FF;
+    color: #4C1D95;
   }
 }
 
 @layer components {
   /* 60% Butter Cream Panels & Cards */
   .editorial-panel {
-    @apply bg-[#FFFFFF] border border-[#1E1B4B]/15 shadow-editorial;
+    @apply bg-[#FFFFFF] border border-[#4C1D95]/15 shadow-editorial;
   }
   .editorial-card {
-    @apply bg-[#FFFFFF] border border-[#1E1B4B]/15 shadow-editorial transition-all duration-300;
+    @apply bg-[#FFFFFF] border border-[#4C1D95]/15 shadow-editorial transition-all duration-300;
   }
   .editorial-card-hover {
-    @apply hover:-translate-y-0.5 hover:border-[#1E1B4B]/25 hover:shadow-editorial-lg;
+    @apply hover:-translate-y-0.5 hover:border-[#4C1D95]/25 hover:shadow-editorial-lg;
   }
   /* 30% Forest Green Feature Surface */
   .forest-panel {
-    @apply bg-[#1E1B4B] text-[#F7F8FA] border border-[#17153B] shadow-forest-pop;
+    @apply bg-[#4C1D95] text-[#FAF8FF] border border-[#3B0764] shadow-forest-pop;
   }
   /* Crisp Cream Inputs */
   .input-editorial {
-    @apply w-full bg-[#F9FAFB] border border-[#1E1B4B]/20 rounded-xl px-4 py-2.5 text-sm text-[#1E1B4B] placeholder:text-[#6B7280] outline-none transition-all duration-200 focus:bg-[#FFFFFF] focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/20;
+    @apply w-full bg-[#F5F3FF] border border-[#4C1D95]/20 rounded-xl px-4 py-2.5 text-sm text-[#4C1D95] placeholder:text-[#7E6E99] outline-none transition-all duration-200 focus:bg-[#FFFFFF] focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20;
   }
   /* 10% Hot Pink Primary Pill Button */
   .btn-pink {
-    @apply bg-[#4F46E5] hover:bg-[#4338CA] text-white font-bold rounded-full transition-all duration-200 shadow-pink-pop active:scale-[0.96] disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold rounded-full transition-all duration-200 shadow-pink-pop active:scale-[0.96] disabled:opacity-50 disabled:cursor-not-allowed;
   }
   /* 30% Forest Green Solid Pill Button */
   .btn-forest {
-    @apply bg-[#1E1B4B] hover:bg-[#17153B] text-[#F7F8FA] font-bold rounded-full transition-all duration-200 shadow-forest-pop active:scale-[0.96] disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply bg-[#4C1D95] hover:bg-[#3B0764] text-[#FAF8FF] font-bold rounded-full transition-all duration-200 shadow-forest-pop active:scale-[0.96] disabled:opacity-50 disabled:cursor-not-allowed;
   }
   /* Editorial Outlined Pill Button (like 'Find a store') */
   .btn-outline-forest {
-    @apply bg-[#FFFFFF] hover:bg-[#F3F4F6] border-[1.5px] border-[#1E1B4B] text-[#1E1B4B] font-bold rounded-full transition-all duration-200 active:scale-[0.96] disabled:opacity-50;
+    @apply bg-[#FFFFFF] hover:bg-[#F3E8FF] border-[1.5px] border-[#4C1D95] text-[#4C1D95] font-bold rounded-full transition-all duration-200 active:scale-[0.96] disabled:opacity-50;
   }
   /* Subtle Tonal Button */
   .btn-soft {
-    @apply bg-[#F3F4F6]/80 hover:bg-[#E5E7EB] border border-[#1E1B4B]/15 text-[#1E1B4B] font-semibold rounded-xl transition-all duration-200 active:scale-[0.96];
+    @apply bg-[#F3E8FF]/80 hover:bg-[#E9D5FF] border border-[#4C1D95]/15 text-[#4C1D95] font-semibold rounded-xl transition-all duration-200 active:scale-[0.96];
   }
 }
 
@@ -63,26 +63,26 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #F3F4F6;
+  background: #F3E8FF;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(30, 27, 75, 0.28);
+  background: rgba(76, 29, 149, 0.28);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(79, 70, 229, 0.65);
+  background: rgba(124, 58, 237, 0.65);
 }
 
 .cream-canvas {
-  background-color: #F7F8FA;
+  background-color: #FAF8FF;
   background-image:
-    radial-gradient(at 100% 0%, rgba(79, 70, 229, 0.08) 0px, transparent 42%),
-    radial-gradient(at 0% 100%, rgba(30, 27, 75, 0.06) 0px, transparent 45%);
+    radial-gradient(at 100% 0%, rgba(124, 58, 237, 0.08) 0px, transparent 42%),
+    radial-gradient(at 0% 100%, rgba(76, 29, 149, 0.06) 0px, transparent 45%);
 }
 
 .pink-underline {
   text-decoration-line: underline;
-  text-decoration-color: #4F46E5;
+  text-decoration-color: #7C3AED;
   text-decoration-thickness: 3px;
   text-underline-offset: 5px;
 }
@@ -169,11 +169,11 @@
 
 .stat-glow-emerald:hover {
   border-color: rgba(16, 185, 129, 0.4) !important;
-  box-shadow: 0 16px 32px -10px rgba(16, 185, 129, 0.24), 0 6px 14px -6px rgba(30, 27, 75, 0.1) !important;
+  box-shadow: 0 16px 32px -10px rgba(16, 185, 129, 0.24), 0 6px 14px -6px rgba(76, 29, 149, 0.1) !important;
 }
 .stat-glow-pink:hover {
-  border-color: rgba(79, 70, 229, 0.42) !important;
-  box-shadow: 0 16px 32px -10px rgba(79, 70, 229, 0.26), 0 6px 14px -6px rgba(79, 70, 229, 0.1) !important;
+  border-color: rgba(124, 58, 237, 0.42) !important;
+  box-shadow: 0 16px 32px -10px rgba(124, 58, 237, 0.26), 0 6px 14px -6px rgba(124, 58, 237, 0.1) !important;
 }
 
 html.dark .stat-glow-emerald:hover {
@@ -181,8 +181,8 @@ html.dark .stat-glow-emerald:hover {
   box-shadow: 0 18px 36px -10px rgba(16, 185, 129, 0.32), 0 0 18px -6px rgba(52, 211, 153, 0.22) !important;
 }
 html.dark .stat-glow-pink:hover {
-  border-color: rgba(79, 70, 229, 0.5) !important;
-  box-shadow: 0 18px 36px -10px rgba(79, 70, 229, 0.34), 0 0 18px -6px rgba(129, 140, 248, 0.22) !important;
+  border-color: rgba(124, 58, 237, 0.5) !important;
+  box-shadow: 0 18px 36px -10px rgba(124, 58, 237, 0.34), 0 0 18px -6px rgba(168, 85, 247, 0.22) !important;
 }
 
 /* 4. Periodic Shimmer Sweep on "+ New Admission" Pink CTA */
@@ -285,8 +285,8 @@ html.dark .stat-glow-pink:hover {
 
 /* Dark Mode Sliding Pill Adjustments */
 html.dark .bottom-nav-pill {
-  background-color: #312E81 !important;
-  border: 1px solid rgba(79, 70, 229, 0.45) !important;
+  background-color: #5B21B6 !important;
+  border: 1px solid rgba(124, 58, 237, 0.45) !important;
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.55) !important;
 }
 
@@ -320,174 +320,174 @@ html.dark {
 }
 
 html.dark body {
-  background-color: #09090B !important;
-  color: #F9FAFB !important;
+  background-color: #0F0A1A !important;
+  color: #F5F3FF !important;
 }
 
 html.dark .cream-canvas {
-  background-color: #09090B !important;
+  background-color: #0F0A1A !important;
   background-image:
-    radial-gradient(at 100% 0%, rgba(79, 70, 229, 0.12) 0px, transparent 42%),
-    radial-gradient(at 0% 100%, rgba(67, 56, 202, 0.22) 0px, transparent 48%) !important;
+    radial-gradient(at 100% 0%, rgba(124, 58, 237, 0.12) 0px, transparent 42%),
+    radial-gradient(at 0% 100%, rgba(109, 40, 217, 0.22) 0px, transparent 48%) !important;
 }
 
 html.dark ::-webkit-scrollbar-track {
-  background: #13151C;
+  background: #1A122B;
 }
 html.dark ::-webkit-scrollbar-thumb {
-  background: rgba(249, 250, 251, 0.22);
+  background: rgba(250, 248, 255, 0.22);
 }
 
 /* Primary Editorial Surfaces */
 html.dark .editorial-panel:not(.keep-light),
 html.dark .editorial-card:not(.keep-light) {
-  background-color: #13151C !important;
-  border-color: rgba(229, 231, 235, 0.12) !important;
+  background-color: #1A122B !important;
+  border-color: rgba(233, 213, 255, 0.12) !important;
   box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.65) !important;
 }
 
 html.dark .editorial-card-hover:hover {
-  border-color: rgba(79, 70, 229, 0.35) !important;
+  border-color: rgba(124, 58, 237, 0.35) !important;
 }
 
 html.dark .forest-panel {
-  background-color: #1E1B4B !important;
-  border-color: rgba(79, 70, 229, 0.26) !important;
+  background-color: #4C1D95 !important;
+  border-color: rgba(124, 58, 237, 0.26) !important;
 }
 
 /* Inputs & Selects */
 html.dark .input-editorial {
-  background-color: #17153B !important;
-  border-color: rgba(229, 231, 235, 0.18) !important;
-  color: #F9FAFB !important;
+  background-color: #3B0764 !important;
+  border-color: rgba(233, 213, 255, 0.18) !important;
+  color: #F5F3FF !important;
 }
 html.dark .input-editorial::placeholder {
-  color: #71717A !important;
+  color: #8B7AA8 !important;
 }
 html.dark .input-editorial:focus {
-  background-color: #1F2330 !important;
-  border-color: #4F46E5 !important;
+  background-color: #2B1E47 !important;
+  border-color: #7C3AED !important;
 }
 html.dark select option {
-  background-color: #13151C;
-  color: #F9FAFB;
+  background-color: #1A122B;
+  color: #F5F3FF;
 }
 
 /* Buttons */
 html.dark .btn-forest {
-  background-color: #312E81 !important;
-  color: #F7F8FA !important;
-  border: 1px solid rgba(229, 231, 235, 0.16);
+  background-color: #5B21B6 !important;
+  color: #FAF8FF !important;
+  border: 1px solid rgba(233, 213, 255, 0.16);
 }
 html.dark .btn-forest:hover {
-  background-color: #4338CA !important;
+  background-color: #6D28D9 !important;
 }
 
 html.dark .btn-outline-forest {
-  background-color: #1B1E28 !important;
-  border-color: rgba(229, 231, 235, 0.32) !important;
-  color: #F9FAFB !important;
+  background-color: #24193B !important;
+  border-color: rgba(233, 213, 255, 0.32) !important;
+  color: #F5F3FF !important;
 }
 html.dark .btn-outline-forest:hover {
-  background-color: #272A36 !important;
-  border-color: #4F46E5 !important;
+  background-color: #372759 !important;
+  border-color: #7C3AED !important;
 }
 
 html.dark .btn-soft {
-  background-color: #1F2330 !important;
-  border-color: rgba(229, 231, 235, 0.14) !important;
-  color: #F3F4F6 !important;
+  background-color: #2B1E47 !important;
+  border-color: rgba(233, 213, 255, 0.14) !important;
+  color: #F3E8FF !important;
 }
 html.dark .btn-soft:hover {
-  background-color: #272A36 !important;
+  background-color: #372759 !important;
 }
 
 /* Dark Sidebar & Bottom Navigation */
-html.dark aside.bg-\[\#1E1B4B\],
-html.dark nav.bg-\[\#1E1B4B\] {
-  background-color: #13151C !important;
-  border-color: rgba(229, 231, 235, 0.12) !important;
+html.dark aside.bg-\[\#4C1D95\],
+html.dark nav.bg-\[\#4C1D95\] {
+  background-color: #1A122B !important;
+  border-color: rgba(233, 213, 255, 0.12) !important;
 }
 
 /* Crisp, high-contrast active pill in Dark Sidebar & Mobile Bottom Nav */
-html.dark aside button.bg-\[\#F7F8FA\],
-html.dark nav button.bg-\[\#F7F8FA\] {
-  background-color: #312E81 !important;
+html.dark aside button.bg-\[\#FAF8FF\],
+html.dark nav button.bg-\[\#FAF8FF\] {
+  background-color: #5B21B6 !important;
   color: #FFFFFF !important;
-  border: 1px solid rgba(79, 70, 229, 0.45) !important;
+  border: 1px solid rgba(124, 58, 237, 0.45) !important;
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.55) !important;
 }
 
 /* Brighter inactive menu labels in Dark Sidebar & Mobile Bottom Nav */
-html.dark aside nav button:not(.bg-\[\#F7F8FA\]),
+html.dark aside nav button:not(.bg-\[\#FAF8FF\]),
 html.dark nav.fixed button[data-active="false"] {
-  color: #D1D5DB !important;
+  color: #DDD6FE !important;
 }
 html.dark nav.fixed button[data-active="true"] {
   color: #FFFFFF !important;
 }
-html.dark aside nav button:not(.bg-\[\#F7F8FA\]):hover {
-  background-color: #1F2330 !important;
+html.dark aside nav button:not(.bg-\[\#FAF8FF\]):hover {
+  background-color: #2B1E47 !important;
   color: #FFFFFF !important;
 }
 
 /* Surface Backgrounds (Scoped away from .keep-light print sheets) */
 html.dark .bg-\[\#FFFFFF\]:not(.keep-light):not(.keep-light *),
 html.dark .bg-\[\#FFFFFF\]\/95:not(.keep-light):not(.keep-light *) {
-  background-color: #13151C !important;
+  background-color: #1A122B !important;
 }
 
-html.dark .bg-\[\#F9FAFB\]:not(.keep-light):not(.keep-light *),
-html.dark .bg-\[\#F9FAFB\]\/70:not(.keep-light):not(.keep-light *),
-html.dark .hover\:bg-\[\#F9FAFB\]:hover:not(.keep-light):not(.keep-light *) {
-  background-color: #17153B !important;
+html.dark .bg-\[\#F5F3FF\]:not(.keep-light):not(.keep-light *),
+html.dark .bg-\[\#F5F3FF\]\/70:not(.keep-light):not(.keep-light *),
+html.dark .hover\:bg-\[\#F5F3FF\]:hover:not(.keep-light):not(.keep-light *) {
+  background-color: #3B0764 !important;
 }
 
-html.dark .bg-\[\#F3F4F6\]:not(.keep-light):not(.keep-light *),
-html.dark .bg-\[\#F3F4F6\]\/80:not(.keep-light):not(.keep-light *),
-html.dark .bg-\[\#F3F4F6\]\/70:not(.keep-light):not(.keep-light *),
-html.dark .bg-\[\#F3F4F6\]\/50:not(.keep-light):not(.keep-light *),
-html.dark .hover\:bg-\[\#F3F4F6\]:hover:not(.keep-light):not(.keep-light *),
-html.dark .hover\:bg-\[\#E5E7EB\]:hover:not(.keep-light):not(.keep-light *) {
-  background-color: #17153B !important;
+html.dark .bg-\[\#F3E8FF\]:not(.keep-light):not(.keep-light *),
+html.dark .bg-\[\#F3E8FF\]\/80:not(.keep-light):not(.keep-light *),
+html.dark .bg-\[\#F3E8FF\]\/70:not(.keep-light):not(.keep-light *),
+html.dark .bg-\[\#F3E8FF\]\/50:not(.keep-light):not(.keep-light *),
+html.dark .hover\:bg-\[\#F3E8FF\]:hover:not(.keep-light):not(.keep-light *),
+html.dark .hover\:bg-\[\#E9D5FF\]:hover:not(.keep-light):not(.keep-light *) {
+  background-color: #3B0764 !important;
 }
 
-html.dark .bg-\[\#E5E7EB\]\/60:not(.keep-light):not(.keep-light *) {
-  background-color: #272A36 !important;
+html.dark .bg-\[\#E9D5FF\]\/60:not(.keep-light):not(.keep-light *) {
+  background-color: #372759 !important;
 }
 
 /* Active dark-green chips inside dark panels get brighter emerald pop */
-html.dark .editorial-panel .bg-\[\#1E1B4B\]:not(.keep-light):not(.keep-light *),
-html.dark .editorial-card .bg-\[\#1E1B4B\]:not(.keep-light):not(.keep-light *),
-html.dark .theme-toggle-track .bg-\[\#1E1B4B\],
-html.dark [role="group"] .bg-\[\#1E1B4B\] {
-  background-color: #312E81 !important;
+html.dark .editorial-panel .bg-\[\#4C1D95\]:not(.keep-light):not(.keep-light *),
+html.dark .editorial-card .bg-\[\#4C1D95\]:not(.keep-light):not(.keep-light *),
+html.dark .theme-toggle-track .bg-\[\#4C1D95\],
+html.dark [role="group"] .bg-\[\#4C1D95\] {
+  background-color: #5B21B6 !important;
   color: #FFFFFF !important;
 }
 
 /* Typography Overrides (Scoped away from .keep-light and cream icon badges) */
-html.dark .text-\[\#1E1B4B\]:not(.keep-light):not(.keep-light *):not(div.bg-\[\#F7F8FA\]):not(div.bg-\[\#F7F8FA\] *),
-html.dark .hover\:text-\[\#1E1B4B\]:hover:not(.keep-light):not(.keep-light *):not(div.bg-\[\#F7F8FA\]) {
-  color: #F9FAFB !important;
+html.dark .text-\[\#4C1D95\]:not(.keep-light):not(.keep-light *):not(div.bg-\[\#FAF8FF\]):not(div.bg-\[\#FAF8FF\] *),
+html.dark .hover\:text-\[\#4C1D95\]:hover:not(.keep-light):not(.keep-light *):not(div.bg-\[\#FAF8FF\]) {
+  color: #F5F3FF !important;
 }
 
-html.dark .text-\[\#4B5563\]:not(.keep-light):not(.keep-light *) {
-  color: #9CA3AF !important;
+html.dark .text-\[\#5B4B75\]:not(.keep-light):not(.keep-light *) {
+  color: #C4B5FD !important;
 }
 
-html.dark .text-\[\#6B7280\]:not(.keep-light):not(.keep-light *) {
-  color: #71717A !important;
+html.dark .text-\[\#7E6E99\]:not(.keep-light):not(.keep-light *) {
+  color: #8B7AA8 !important;
 }
 
-html.dark .text-\[\#4338CA\]:not(.keep-light):not(.keep-light *),
-html.dark .text-\[\#4338CA\]:not(.keep-light):not(.keep-light *) {
-  color: #A5B4FC !important;
+html.dark .text-\[\#6D28D9\]:not(.keep-light):not(.keep-light *),
+html.dark .text-\[\#6D28D9\]:not(.keep-light):not(.keep-light *) {
+  color: #D8B4FE !important;
 }
 
 /* Preserve dark forest ink on cream icon badges (Logo fallback, ERP $ icon) */
-html.dark div.bg-\[\#F7F8FA\].text-\[\#1E1B4B\],
-html.dark div.bg-\[\#F7F8FA\] .text-\[\#1E1B4B\] {
-  color: #1E1B4B !important;
+html.dark div.bg-\[\#FAF8FF\].text-\[\#4C1D95\],
+html.dark div.bg-\[\#FAF8FF\] .text-\[\#4C1D95\] {
+  color: #4C1D95 !important;
 }
 
 /* Logo thumbnails stay crisp white so transparent dark logos remain visible */
@@ -497,24 +497,24 @@ html.dark img.bg-white {
 }
 
 /* Borders & Dividers */
-html.dark .border-\[\#1E1B4B\]\/10:not(.keep-light):not(.keep-light *),
-html.dark .border-\[\#1E1B4B\]\/15:not(.keep-light):not(.keep-light *),
-html.dark .border-\[\#1E1B4B\]\/20:not(.keep-light):not(.keep-light *),
-html.dark .border-\[\#1E1B4B\]\/25:not(.keep-light):not(.keep-light *) {
-  border-color: rgba(229, 231, 235, 0.14) !important;
+html.dark .border-\[\#4C1D95\]\/10:not(.keep-light):not(.keep-light *),
+html.dark .border-\[\#4C1D95\]\/15:not(.keep-light):not(.keep-light *),
+html.dark .border-\[\#4C1D95\]\/20:not(.keep-light):not(.keep-light *),
+html.dark .border-\[\#4C1D95\]\/25:not(.keep-light):not(.keep-light *) {
+  border-color: rgba(233, 213, 255, 0.14) !important;
 }
 
-html.dark .border-\[\#1E1B4B\]:not(.keep-light):not(.keep-light *) {
-  border-color: rgba(229, 231, 235, 0.32) !important;
+html.dark .border-\[\#4C1D95\]:not(.keep-light):not(.keep-light *) {
+  border-color: rgba(233, 213, 255, 0.32) !important;
 }
 
-html.dark .divide-\[\#1E1B4B\]\/10:not(.keep-light):not(.keep-light *) > :not([hidden]) ~ :not([hidden]) {
-  border-color: rgba(229, 231, 235, 0.1) !important;
+html.dark .divide-\[\#4C1D95\]\/10:not(.keep-light):not(.keep-light *) > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(233, 213, 255, 0.1) !important;
 }
 
 /* Tinted Semantic Badges & Status Cards in Dark Mode */
-html.dark .bg-\[\#EEF2FF\]:not(.keep-light):not(.keep-light *) {
-  background-color: rgba(79, 70, 229, 0.16) !important;
+html.dark .bg-\[\#F3E8FF\]:not(.keep-light):not(.keep-light *) {
+  background-color: rgba(124, 58, 237, 0.16) !important;
 }
 
 html.dark .bg-emerald-50:not(.keep-light):not(.keep-light *),
@@ -576,7 +576,7 @@ html.dark .text-sky-700:not(.keep-light):not(.keep-light *) {
 
 /* Mark Entry oral/theory quick input focus in dark mode */
 html.dark input.focus\:bg-white:focus {
-  background-color: #1F2330 !important;
+  background-color: #2B1E47 !important;
 }
 
 /* Clean Print Media Rules — strictly prevents fixed-overlay 2nd page duplication */
@@ -601,7 +601,7 @@ html.dark input.focus\:bg-white:focus {
     display: none !important;
   }
   body.printing-a4 {
-    color: #1E1B4B !important;
+    color: #4C1D95 !important;
   }
   body.printing-a4 .app-shell,
   body.printing-pvc .app-shell {
@@ -651,16 +651,30 @@ html.dark input.focus\:bg-white:focus {
 
 /* Stripe Indigo & Linear Obsidian Dark Mode Polish */
 .dark .btn-pink {
-  background-color: #4F46E5 !important;
+  background-color: #7C3AED !important;
   color: #ffffff !important;
 }
 .dark .btn-pink:hover {
-  background-color: #6366F1 !important;
+  background-color: #9333EA !important;
 }
-.dark .text-\[\#4F46E5\],
-.dark .text-\[\#4338CA\] {
-  color: #A5B4FC !important;
+.dark .text-\[\#7C3AED\],
+.dark .text-\[\#6D28D9\] {
+  color: #D8B4FE !important;
 }
-.dark .bg-\[\#EEF2FF\] {
-  background-color: rgba(99, 102, 241, 0.16) !important;
+.dark .bg-\[\#F3E8FF\] {
+  background-color: rgba(147, 51, 234, 0.16) !important;
+}
+
+/* Royal Violet & Warm Gold School Portal Polish (v3.0.0) */
+aside.bg-\[\#4C1D95\] {
+  background-image: linear-gradient(180deg, #4C1D95 0%, #6D28D9 58%, #5B21B6 100%) !important;
+}
+html.dark aside.bg-\[\#4C1D95\] {
+  background-image: linear-gradient(180deg, #1A122B 0%, #24193B 100%) !important;
+}
+.forest-panel {
+  background-image: linear-gradient(135deg, #4C1D95 0%, #6D28D9 52%, #9333EA 100%) !important;
+}
+html.dark .forest-panel {
+  background-image: linear-gradient(135deg, #2E1065 0%, #4C1D95 55%, #6D28D9 100%) !important;
 }
