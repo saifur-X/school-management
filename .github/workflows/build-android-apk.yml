@@ -106,7 +106,7 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Native Android App (v2.8.0 — Enterprise ERP Redesign (Midnight Navy + Cool Slate + Royal Cobalt))"
+          name: "i MS Native Android App (v2.9.0 — Stripe & RazorpayX SaaS ERP Redesign (Whisper Pearl + Graphite + Stripe Indigo))"
           body: |
             100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal**.
             - Built-in Android Fingerprint / Biometric App Lock on launch (with Screen Lock PIN/Pattern fallback & ON/OFF toggle)

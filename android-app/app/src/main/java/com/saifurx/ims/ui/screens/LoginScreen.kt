@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Work
@@ -47,10 +48,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -68,11 +67,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,7 +109,7 @@ fun LoginScreen(
     var showConfigDialog by remember { mutableStateOf(false) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = palette.cardAlt,
+        focusedContainerColor = palette.card,
         unfocusedContainerColor = palette.cardAlt,
         focusedBorderColor = palette.hotPink,
         unfocusedBorderColor = palette.border,
@@ -125,11 +124,10 @@ fun LoginScreen(
             .background(palette.canvas)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Top Utility Row: Optional Server Setup + Sliding White/Dark Toggle
+        // Top Utility Row
         StaggeredEntrance(index = 0, modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -142,8 +140,8 @@ fun LoginScreen(
                         color = if (state.isConfigured) palette.emeraldTintBg else palette.amberTintBg,
                         border = BorderStroke(
                             1.dp,
-                            if (state.isConfigured) palette.emeraldText.copy(alpha = 0.35f)
-                            else palette.amberText.copy(alpha = 0.45f)
+                            if (state.isConfigured) palette.emeraldText.copy(alpha = 0.3f)
+                            else palette.amberText.copy(alpha = 0.4f)
                         ),
                         modifier = Modifier
                             .clip(CircleShape)
@@ -161,7 +159,7 @@ fun LoginScreen(
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = if (state.isConfigured) "Server Ready" else "Connect Server",
+                                text = if (state.isConfigured) "Server Connected" else "Connect Server",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (state.isConfigured) palette.emeraldText else palette.amberText
@@ -172,365 +170,295 @@ fun LoginScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                 }
 
-                SlidingThemeToggle(
-                    isDark = palette.isDark,
-                    onSelect = onSetTheme
-                )
+                SlidingThemeToggle(isDark = palette.isDark, onSelect = onSetTheme)
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(26.dp))
 
-        // Main Editorial Login Card
+        // Clean Floating Stripe/Linear Brand Header (No heavy dark box!)
         StaggeredEntrance(index = 1, modifier = Modifier.fillMaxWidth()) {
-            Surface(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                color = palette.card,
-                border = BorderStroke(1.dp, palette.border),
-                shadowElevation = 6.dp
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Forest Green Brand Header
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(palette.forestBg)
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(palette.pinkTintBg)
+                        .border(1.5.dp, palette.hotPink.copy(alpha = 0.25f), RoundedCornerShape(22.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 54.dp, cornerRadius = 16.dp)
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = state.school.schoolName.ifBlank { "i MS Enterprise ERP" },
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.SansSerif,
+                    color = palette.textPrimary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                if (state.school.address.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 18.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            SchoolLogoAvatar(
-                                logoUrl = state.school.logoUrl,
-                                size = 48.dp,
-                                cornerRadius = 15.dp
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = state.school.schoolName.ifBlank { "i MS" },
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    
-                                    fontFamily = FontFamily.SansSerif,
-                                    color = Color(0xFFFFFFFF),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (state.school.address.isNotBlank()) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(top = 3.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.LocationOn,
-                                            contentDescription = null,
-                                            tint = palette.hotPink,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = state.school.address,
-                                            fontSize = 11.sp,
-                                            color = Color(0xFFCBD5E1),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = "Native School Management App",
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF94A3B8),
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.5.dp)
-                                .background(palette.hotPink)
-                        )
-                    }
-
-                    // Form Body
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp)
-                    ) {
+                        Icon(Icons.Rounded.LocationOn, null, tint = palette.hotPink, modifier = Modifier.size(13.dp))
                         Text(
-                            text = "Welcome",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.SansSerif,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            text = "Select your role to sign in",
+                            text = state.school.address,
                             fontSize = 12.sp,
                             color = palette.textSecondary,
-                            modifier = Modifier.padding(top = 2.dp, bottom = 16.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                    }
+                } else {
+                    Text(
+                        text = "Sign in to your institution workspace",
+                        fontSize = 12.5.sp,
+                        color = palette.textSecondary
+                    )
+                }
+            }
+        }
 
-                        // Server not configured helper prompt
-                        if (!state.isConfigured) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = palette.amberTintBg,
-                                border = BorderStroke(1.dp, palette.amberText.copy(alpha = 0.4f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 14.dp)
-                                    .clickable { showConfigDialog = true }
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Text(
-                                        text = "One-time Supabase Setup Required",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = palette.amberText
-                                    )
-                                    Text(
-                                        text = "Tap to paste your Supabase URL and Anon Key (or configure GitHub Secrets and rebuild).",
-                                        fontSize = 11.sp,
-                                        color = palette.textPrimary,
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    )
-                                }
-                            }
-                        }
+        Spacer(modifier = Modifier.height(22.dp))
 
-                        // 3-Role Sliding Pill Switcher
-                        RolePillSwitcher(
-                            selectedRole = selectedRole,
-                            onSelectRole = {
-                                selectedRole = it
-                                showPassword = false
-                                onClearError()
-                            }
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Inline Error Message
-                        if (!state.authError.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.roseTintBg,
-                                border = BorderStroke(1.dp, palette.roseText.copy(alpha = 0.35f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 14.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ErrorOutline,
-                                        contentDescription = null,
-                                        tint = palette.roseText,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = state.authError,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.roseText
-                                    )
-                                }
-                            }
-                        }
-
-                        when (selectedRole) {
-                            UserRole.ADMIN -> {
-                                FieldLabel("Admin Email")
-                                OutlinedTextField(
-                                    value = email,
-                                    onValueChange = { email = it; onClearError() },
-                                    placeholder = { Text("Enter admin email", fontSize = 13.sp, color = palette.textMuted) },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.Email, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
-                                    },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = fieldColors,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                FieldLabel("Password")
-                                OutlinedTextField(
-                                    value = adminPass,
-                                    onValueChange = { adminPass = it; onClearError() },
-                                    placeholder = { Text("Enter password", fontSize = 13.sp, color = palette.textMuted) },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.Lock, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
-                                    },
-                                    trailingIcon = {
-                                        IconButton(onClick = { showPassword = !showPassword }) {
-                                            Icon(
-                                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                                contentDescription = "Toggle password",
-                                                tint = palette.textMuted,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    },
-                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = fieldColors,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(18.dp))
-                                PrimaryPinkLoginButton(
-                                    label = "Admin Login",
-                                    isLoading = state.isSubmitting,
-                                    onClick = { onLoginAdmin(email, adminPass) }
-                                )
-                            }
-
-                            UserRole.TEACHER -> {
-                                FieldLabel("Mobile Number")
-                                OutlinedTextField(
-                                    value = phone,
-                                    onValueChange = { phone = it; onClearError() },
-                                    placeholder = { Text("Registered mobile number", fontSize = 13.sp, color = palette.textMuted) },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.Phone, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
-                                    },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = fieldColors,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                FieldLabel("Password")
-                                OutlinedTextField(
-                                    value = teacherPass,
-                                    onValueChange = { teacherPass = it; onClearError() },
-                                    placeholder = { Text("Enter password", fontSize = 13.sp, color = palette.textMuted) },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.Lock, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
-                                    },
-                                    trailingIcon = {
-                                        IconButton(onClick = { showPassword = !showPassword }) {
-                                            Icon(
-                                                imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                                contentDescription = "Toggle password",
-                                                tint = palette.textMuted,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    },
-                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = fieldColors,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(18.dp))
-                                PrimaryPinkLoginButton(
-                                    label = "Teacher Login",
-                                    isLoading = state.isSubmitting,
-                                    onClick = { onLoginTeacher(phone, teacherPass) }
-                                )
-                            }
-
-                            UserRole.STUDENT -> {
-                                FieldLabel("Student Unique ID")
-                                OutlinedTextField(
-                                    value = uniqueId,
-                                    onValueChange = { uniqueId = it; onClearError() },
-                                    placeholder = { Text("Enter Unique ID", fontSize = 13.sp, color = palette.textMuted) },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.Person, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
-                                    },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = fieldColors,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                FieldLabel("Date of Birth (YYYY-MM-DD)")
-                                OutlinedTextField(
-                                    value = dob,
-                                    onValueChange = { dob = it; onClearError() },
-                                    placeholder = { Text("YYYY-MM-DD (Tap calendar)", fontSize = 13.sp, color = palette.textMuted) },
-                                    leadingIcon = {
-                                        Icon(Icons.Rounded.CalendarToday, null, tint = palette.textMuted, modifier = Modifier.size(18.dp))
-                                    },
-                                    trailingIcon = {
-                                        IconButton(onClick = {
-                                            val cal = Calendar.getInstance()
-                                            DatePickerDialog(
-                                                context,
-                                                { _, y, m, d ->
-                                                    dob = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
-                                                    onClearError()
-                                                },
-                                                cal.get(Calendar.YEAR) - 10,
-                                                cal.get(Calendar.MONTH),
-                                                cal.get(Calendar.DAY_OF_MONTH)
-                                            ).show()
-                                        }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CalendarToday,
-                                                contentDescription = "Pick Date",
-                                                tint = palette.hotPink,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = fieldColors,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(18.dp))
-                                PrimaryPinkLoginButton(
-                                    label = "Student Login",
-                                    isLoading = state.isSubmitting,
-                                    onClick = { onLoginStudent(uniqueId, dob) }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
-                        HorizontalDivider(color = palette.border)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+        // Clean Pure White / Carbon Elevated Auth Card
+        StaggeredEntrance(index = 2, modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = palette.card,
+                border = BorderStroke(1.dp, palette.border),
+                shadowElevation = 2.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                ) {
+                    if (!state.isConfigured) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = palette.amberTintBg,
+                            border = BorderStroke(1.dp, palette.amberText.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 14.dp)
+                                .clickable { showConfigDialog = true }
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AdminPanelSettings,
-                                contentDescription = null,
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(14.dp)
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "One-time Supabase Setup Required",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.amberText
+                                )
+                                Text(
+                                    text = "Tap to paste your Supabase URL and Anon Key.",
+                                    fontSize = 11.sp,
+                                    color = palette.textPrimary,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Stripe-style Segmented Role Switcher
+                    RolePillSwitcher(
+                        selectedRole = selectedRole,
+                        onSelectRole = {
+                            selectedRole = it
+                            showPassword = false
+                            onClearError()
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    if (!state.authError.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = palette.roseTintBg,
+                            border = BorderStroke(1.dp, palette.roseText.copy(alpha = 0.3f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.ErrorOutline, null, tint = palette.roseText, modifier = Modifier.size(16.dp))
+                                Text(state.authError, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.roseText)
+                            }
+                        }
+                    }
+
+                    when (selectedRole) {
+                        UserRole.ADMIN -> {
+                            FieldLabel("Work Email")
+                            OutlinedTextField(
+                                value = email,
+                                onValueChange = { email = it; onClearError() },
+                                placeholder = { Text("admin@school.edu", fontSize = 13.sp, color = palette.textMuted) },
+                                leadingIcon = { Icon(Icons.Rounded.Email, null, tint = palette.textMuted, modifier = Modifier.size(18.dp)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "100% Native Role-Based Access",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.textMuted
+                            Spacer(modifier = Modifier.height(14.dp))
+                            FieldLabel("Password")
+                            OutlinedTextField(
+                                value = adminPass,
+                                onValueChange = { adminPass = it; onClearError() },
+                                placeholder = { Text("Enter password", fontSize = 13.sp, color = palette.textMuted) },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, null, tint = palette.textMuted, modifier = Modifier.size(18.dp)) },
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Toggle password",
+                                            tint = palette.textMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                },
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+                            PrimaryIndigoLoginButton(
+                                label = "Continue as Admin",
+                                isLoading = state.isSubmitting,
+                                onClick = { onLoginAdmin(email, adminPass) }
+                            )
+                        }
+
+                        UserRole.TEACHER -> {
+                            FieldLabel("Mobile Number")
+                            OutlinedTextField(
+                                value = phone,
+                                onValueChange = { phone = it; onClearError() },
+                                placeholder = { Text("Registered mobile number", fontSize = 13.sp, color = palette.textMuted) },
+                                leadingIcon = { Icon(Icons.Rounded.Phone, null, tint = palette.textMuted, modifier = Modifier.size(18.dp)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            FieldLabel("Password")
+                            OutlinedTextField(
+                                value = teacherPass,
+                                onValueChange = { teacherPass = it; onClearError() },
+                                placeholder = { Text("Enter password", fontSize = 13.sp, color = palette.textMuted) },
+                                leadingIcon = { Icon(Icons.Rounded.Lock, null, tint = palette.textMuted, modifier = Modifier.size(18.dp)) },
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Toggle password",
+                                            tint = palette.textMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                },
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+                            PrimaryIndigoLoginButton(
+                                label = "Continue as Staff",
+                                isLoading = state.isSubmitting,
+                                onClick = { onLoginTeacher(phone, teacherPass) }
+                            )
+                        }
+
+                        UserRole.STUDENT -> {
+                            FieldLabel("Student Unique ID")
+                            OutlinedTextField(
+                                value = uniqueId,
+                                onValueChange = { uniqueId = it; onClearError() },
+                                placeholder = { Text("Enter Unique ID", fontSize = 13.sp, color = palette.textMuted) },
+                                leadingIcon = { Icon(Icons.Rounded.Person, null, tint = palette.textMuted, modifier = Modifier.size(18.dp)) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            FieldLabel("Date of Birth (YYYY-MM-DD)")
+                            OutlinedTextField(
+                                value = dob,
+                                onValueChange = { dob = it; onClearError() },
+                                placeholder = { Text("YYYY-MM-DD (Tap calendar)", fontSize = 13.sp, color = palette.textMuted) },
+                                leadingIcon = { Icon(Icons.Rounded.CalendarToday, null, tint = palette.textMuted, modifier = Modifier.size(18.dp)) },
+                                trailingIcon = {
+                                    IconButton(onClick = {
+                                        val cal = Calendar.getInstance()
+                                        DatePickerDialog(
+                                            context,
+                                            { _, y, m, d ->
+                                                dob = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
+                                                onClearError()
+                                            },
+                                            cal.get(Calendar.YEAR) - 10,
+                                            cal.get(Calendar.MONTH),
+                                            cal.get(Calendar.DAY_OF_MONTH)
+                                        ).show()
+                                    }) {
+                                        Icon(Icons.Rounded.CalendarToday, "Pick Date", tint = palette.hotPink, modifier = Modifier.size(18.dp))
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+                            PrimaryIndigoLoginButton(
+                                label = "Continue as Student",
+                                isLoading = state.isSubmitting,
+                                onClick = { onLoginStudent(uniqueId, dob) }
                             )
                         }
                     }
                 }
             }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Rounded.VerifiedUser, null, tint = palette.emeraldText, modifier = Modifier.size(14.dp))
+            Text(
+                text = "Secured Role-Based Cloud ERP",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = palette.textMuted
+            )
         }
     }
 
@@ -550,10 +478,10 @@ private fun FieldLabel(text: String) {
     val palette = LocalImsPalette.current
     Text(
         text = text,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
         color = palette.textPrimary,
-        modifier = Modifier.padding(bottom = 5.dp)
+        modifier = Modifier.padding(bottom = 6.dp)
     )
 }
 
@@ -565,7 +493,7 @@ private fun RolePillSwitcher(
     val palette = LocalImsPalette.current
     val roles: List<Triple<UserRole, String, ImageVector>> = listOf(
         Triple(UserRole.ADMIN, "Admin", Icons.Rounded.AdminPanelSettings),
-        Triple(UserRole.TEACHER, "Teacher", Icons.Rounded.Work),
+        Triple(UserRole.TEACHER, "Staff", Icons.Rounded.Work),
         Triple(UserRole.STUDENT, "Student", Icons.Rounded.School)
     )
     val selectedIdx = roles.indexOfFirst { it.first == selectedRole }.coerceAtLeast(0)
@@ -574,26 +502,27 @@ private fun RolePillSwitcher(
         modifier = Modifier
             .fillMaxWidth()
             .height(44.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(14.dp))
             .background(palette.chipBg)
-            .border(1.dp, palette.border, CircleShape)
-            .padding(4.dp)
+            .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+            .padding(3.dp)
     ) {
         val slotWidth = maxWidth / 3
         val indicatorOffset by animateDpAsState(
             targetValue = slotWidth * selectedIdx,
-            animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMedium),
+            animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
             label = "roleIndicator"
         )
 
-        Box(
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = if (palette.isDark) palette.hotPink else palette.card,
+            shadowElevation = if (palette.isDark) 0.dp else 2.dp,
             modifier = Modifier
                 .offset(x = indicatorOffset)
                 .width(slotWidth)
                 .fillMaxHeight()
-                .clip(CircleShape)
-                .background(if (palette.isDark) Color(0xFF1E3A8A) else palette.forestBg)
-        )
+        ) {}
 
         Row(modifier = Modifier.fillMaxSize()) {
             roles.forEach { (role, label, icon) ->
@@ -602,7 +531,7 @@ private fun RolePillSwitcher(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(11.dp))
                         .clickable { onSelectRole(role) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -613,14 +542,22 @@ private fun RolePillSwitcher(
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = if (active) palette.hotPink else palette.textSecondary,
+                            tint = when {
+                                active && palette.isDark -> Color.White
+                                active -> palette.hotPink
+                                else -> palette.textMuted
+                            },
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = label,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (active) Color(0xFFFFFFFF) else palette.textSecondary
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = when {
+                                active && palette.isDark -> Color.White
+                                active -> palette.textPrimary
+                                else -> palette.textSecondary
+                            }
                         )
                     }
                 }
@@ -630,7 +567,7 @@ private fun RolePillSwitcher(
 }
 
 @Composable
-private fun PrimaryPinkLoginButton(
+private fun PrimaryIndigoLoginButton(
     label: String,
     isLoading: Boolean,
     onClick: () -> Unit
@@ -639,7 +576,7 @@ private fun PrimaryPinkLoginButton(
     Button(
         onClick = onClick,
         enabled = !isLoading,
-        shape = CircleShape,
+        shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = palette.hotPink,
             contentColor = Color.White
@@ -659,11 +596,7 @@ private fun PrimaryPinkLoginButton(
         } else {
             Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Spacer(modifier = Modifier.width(6.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, modifier = Modifier.size(16.dp))
         }
     }
 }

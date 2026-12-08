@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="forest_green">#0F172A</color>
-    <color name="forest_dark">#0B1120</color>
-    <color name="surface_bg">#F4F7FB</color>
-    <color name="hot_pink">#2563EB</color>
+    <color name="forest_green">#1E1B4B</color>
+    <color name="forest_dark">#09090B</color>
+    <color name="surface_bg">#F7F8FA</color>
+    <color name="hot_pink">#4F46E5</color>
 </resources>

@@ -135,7 +135,7 @@ fun BiometricLockScreen(
                             text = "App Security Active",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFCBD5E1)
+                            color = Color(0xFFE0E7FF)
                         )
                     }
                 }

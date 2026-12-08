@@ -125,7 +125,7 @@ fun AccountsPayrollScreen(
                                 .clickable { subTab = id }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
                         ) {
-                            Text(lbl, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF1F5F9) else palette.textSecondary)
+                            Text(lbl, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF7F8FA) else palette.textSecondary)
                         }
                     }
                 }
@@ -170,7 +170,7 @@ fun AccountsPayrollScreen(
                     ) {
                         Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("P&L PDF", color = Color(0xFFF1F5F9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("P&L PDF", color = Color(0xFFF7F8FA), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -359,7 +359,7 @@ fun AccountsPayrollScreen(
                                 color = if (sel) palette.forestBg else palette.chipBg,
                                 modifier = Modifier.clip(CircleShape).clickable { category = cat }
                             ) {
-                                Text(cat, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                Text(cat, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF7F8FA) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                             }
                         }
                     }
@@ -488,7 +488,7 @@ fun HomeworkTimetableScreen(
                                 .clickable { subTab = id }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
                         ) {
-                            Text(lbl, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF1F5F9) else palette.textSecondary)
+                            Text(lbl, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF7F8FA) else palette.textSecondary)
                         }
                     }
                 }
@@ -566,7 +566,7 @@ fun HomeworkTimetableScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(Icons.Rounded.Link, null, tint = palette.hotPink, modifier = Modifier.size(13.dp))
-                                    Text("Open Notes / Video Link", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
+                                    Text("Open Notes / Video Link", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF7F8FA))
                                 }
                             }
                         }
@@ -586,7 +586,7 @@ fun HomeworkTimetableScreen(
                                 border = BorderStroke(1.dp, if (sel) palette.forestBg else palette.border),
                                 modifier = Modifier.clip(CircleShape).clickable { selectedDay = day }
                             ) {
-                                Text(day.take(3), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                Text(day.take(3), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF7F8FA) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                             }
                         }
                     }
@@ -616,7 +616,7 @@ fun HomeworkTimetableScreen(
                         ) {
                             Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(5.dp))
-                            Text("Print PDF", color = Color(0xFFF1F5F9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Print PDF", color = Color(0xFFF7F8FA), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -647,7 +647,7 @@ fun HomeworkTimetableScreen(
                                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(palette.forestBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("P${slot.periodNo}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF1F5F9))
+                                Text("P${slot.periodNo}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF7F8FA))
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(slot.subject, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)

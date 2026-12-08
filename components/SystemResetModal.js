@@ -233,7 +233,7 @@ export default function SystemResetModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-[#0F172A]/75 backdrop-blur-md z-[80] flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 bg-[#1E1B4B]/75 backdrop-blur-md z-[80] flex items-center justify-center p-3 sm:p-4">
       <div className="editorial-panel rounded-3xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden relative border-rose-300">
         {/* Pinned Header */}
         <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 border-b border-rose-200 bg-rose-50/80 shrink-0">
@@ -274,14 +274,14 @@ export default function SystemResetModal({
 
             {/* Quick Selectors */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
                 Select Data to Clear ({selectedCount}/{items.length})
               </span>
               <div className="flex gap-1.5">
                 <button
                   type="button"
                   onClick={selectTestDataOnly}
-                  className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#EDF2F7] hover:bg-[#CBD5E1] text-[#0F172A] transition"
+                  className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#1E1B4B] transition"
                 >
                   Test Data Only
                 </button>
@@ -305,7 +305,7 @@ export default function SystemResetModal({
                     className={`flex items-start gap-3 p-3 rounded-2xl border cursor-pointer transition ${
                       checked
                         ? 'bg-rose-50/70 border-rose-300'
-                        : 'bg-[#F8FAFC] border-[#0F172A]/15 opacity-80'
+                        : 'bg-[#F9FAFB] border-[#1E1B4B]/15 opacity-80'
                     }`}
                   >
                     <input
@@ -316,18 +316,18 @@ export default function SystemResetModal({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0F172A]">{item.label}</span>
+                        <span className="text-xs font-bold text-[#1E1B4B]">{item.label}</span>
                         {item.badge && (
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
                             item.badge === 'Optional'
-                              ? 'bg-[#EDF2F7] text-[#475569]'
+                              ? 'bg-[#F3F4F6] text-[#4B5563]'
                               : 'bg-rose-100 text-rose-700'
                           }`}>
                             {item.badge}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#64748B] mt-0.5 leading-snug">{item.desc}</p>
+                      <p className="text-[11px] text-[#6B7280] mt-0.5 leading-snug">{item.desc}</p>
                     </div>
                   </label>
                 );
@@ -335,13 +335,13 @@ export default function SystemResetModal({
             </div>
 
             {/* Password & Confirmation Verification */}
-            <div className="pt-3 border-t border-[#0F172A]/15 space-y-3">
+            <div className="pt-3 border-t border-[#1E1B4B]/15 space-y-3">
               <div>
-                <label className="text-xs font-bold text-[#0F172A] block mb-1">
+                <label className="text-xs font-bold text-[#1E1B4B] block mb-1">
                   Admin Password Verify Koro *
                 </label>
                 <div className="relative">
-                  <Lock size={15} className="absolute left-3.5 top-3 text-[#64748B]" />
+                  <Lock size={15} className="absolute left-3.5 top-3 text-[#6B7280]" />
                   <input
                     type={showPass ? 'text' : 'password'}
                     value={password}
@@ -356,7 +356,7 @@ export default function SystemResetModal({
                   <button
                     type="button"
                     onClick={() => setShowPass(!showPass)}
-                    className="absolute right-3 top-2.5 text-[#64748B] hover:text-[#0F172A] p-0.5"
+                    className="absolute right-3 top-2.5 text-[#6B7280] hover:text-[#1E1B4B] p-0.5"
                     aria-label={showPass ? 'Hide password' : 'Show password'}
                   >
                     {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -365,7 +365,7 @@ export default function SystemResetModal({
               </div>
 
               <div>
-                <label className="text-xs font-bold text-[#0F172A] block mb-1">
+                <label className="text-xs font-bold text-[#1E1B4B] block mb-1">
                   Confirm korte <span className="font-mono text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded">RESET</span> likho *
                 </label>
                 <input
@@ -386,8 +386,8 @@ export default function SystemResetModal({
               )}
 
               {progressText && (
-                <div className="bg-[#F8FAFC] border border-[#0F172A]/15 text-[#0F172A] px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
-                  <Loader2 size={14} className="animate-spin text-[#2563EB] shrink-0" />
+                <div className="bg-[#F9FAFB] border border-[#1E1B4B]/15 text-[#1E1B4B] px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+                  <Loader2 size={14} className="animate-spin text-[#4F46E5] shrink-0" />
                   <span>{progressText}</span>
                 </div>
               )}

@@ -56,11 +56,11 @@ import kotlin.math.roundToLong
 
 object NativePdfEngine {
 
-    private const val COLOR_FOREST = 0xFF0F172A.toInt()
-    private const val COLOR_CREAM = 0xFFF1F5F9.toInt()
+    private const val COLOR_FOREST = 0xFF1E1B4B.toInt()
+    private const val COLOR_CREAM = 0xFFF7F8FA.toInt()
     private const val COLOR_CREAM_SOFT = 0xFFF8FAFC.toInt()
-    private const val COLOR_PINK = 0xFF2563EB.toInt()
-    private const val COLOR_SLATE = 0xFF1E293B.toInt()
+    private const val COLOR_PINK = 0xFF4F46E5.toInt()
+    private const val COLOR_SLATE = 0xFF17153B.toInt()
     private const val COLOR_MUTED = 0xFF475569.toInt()
     private const val COLOR_LINE = 0xFFCBD5E1.toInt()
     private const val COLOR_GREEN = 0xFF047857.toInt()
@@ -719,7 +719,7 @@ object NativePdfEngine {
         val photoRadius = 19.5f
         fill.color = COLOR_PINK
         c.drawCircle(76.5f, photoCy, photoRadius + 2.0f, fill)
-        fill.color = 0xFF1E293B.toInt()
+        fill.color = 0xFF17153B.toInt()
         c.drawCircle(76.5f, photoCy, photoRadius, fill)
 
         if (photoBmp != null) {
@@ -753,7 +753,7 @@ object NativePdfEngine {
         )
 
         // Dark info box
-        fill.color = 0xCC1E293B.toInt()
+        fill.color = 0xCC17153B.toInt()
         c.drawRoundRect(RectF(12f, 146f, 141f, 200f), 8f, 8f, fill)
         stroke.color = 0x26E2E8F0
         stroke.strokeWidth = 0.6f
@@ -761,7 +761,7 @@ object NativePdfEngine {
 
         val lblP = paint(0xFF94A3B8.toInt(), 5.8f)
         val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }
-        val pinkValP = paint(0xFF93C5FD.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        val pinkValP = paint(0xFFA5B4FC.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
 
         c.drawText("Student ID:", 19f, 158.5f, lblP)
         c.drawText(student.uniqueId.ifBlank { "N/A" }, 134f, 158.5f, pinkValP)
@@ -1149,7 +1149,7 @@ object NativePdfEngine {
         val photoRadius = 19.5f
         fill.color = COLOR_PINK
         c.drawCircle(76.5f, photoCy, photoRadius + 2.0f, fill)
-        fill.color = 0xFF1E293B.toInt()
+        fill.color = 0xFF17153B.toInt()
         c.drawCircle(76.5f, photoCy, photoRadius, fill)
         if (photoBmp != null) {
             drawBitmapCircleCrop(c, photoBmp, 76.5f, photoCy, photoRadius)
@@ -1170,11 +1170,11 @@ object NativePdfEngine {
         c.drawRoundRect(RectF(33f, 128f, 120f, 140f), 6.0f, 6.0f, fill)
         c.drawText("${student.studentClass} · Roll #${student.rollNo}", 76.5f, 136.2f, paint(Color.WHITE, 6.3f, bold = true).apply { textAlign = Paint.Align.CENTER })
 
-        fill.color = 0xCC1E293B.toInt()
+        fill.color = 0xCC17153B.toInt()
         c.drawRoundRect(RectF(12f, 146f, 141f, 200f), 8f, 8f, fill)
         val lblP = paint(0xFF94A3B8.toInt(), 5.8f)
         val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }
-        val pinkValP = paint(0xFF93C5FD.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
+        val pinkValP = paint(0xFFA5B4FC.toInt(), 6.2f, bold = true).apply { textAlign = Paint.Align.RIGHT }
 
         c.drawText("Student ID:", 19f, 158.5f, lblP); c.drawText(student.uniqueId.ifBlank { "N/A" }, 134f, 158.5f, pinkValP)
         c.drawText("DOB:", 19f, 170.5f, lblP); c.drawText(student.dob.ifBlank { "N/A" }, 134f, 170.5f, valP)
@@ -1269,7 +1269,7 @@ object NativePdfEngine {
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
         // Deep Charcoal-Emerald Staff Identity background
-        fill.color = 0xFF1E293B.toInt()
+        fill.color = 0xFF17153B.toInt()
         c.drawRect(0f, 0f, w, h, fill)
 
         val headerH = 66f
@@ -1327,11 +1327,11 @@ object NativePdfEngine {
         }
         c.drawText(staff.name.take(24), 76.5f, 140f, namePaint)
 
-        fill.color = 0xFF1E3A8A.toInt()
+        fill.color = 0xFF312E81.toInt()
         c.drawRoundRect(RectF(32f, 144f, 121f, 156f), 6f, 6f, fill)
         c.drawText(staff.role.uppercase().take(20), 76.5f, 152.2f, paint(COLOR_CREAM, 6.2f, bold = true).apply { textAlign = Paint.Align.CENTER })
 
-        fill.color = 0xFF0F172A.toInt()
+        fill.color = 0xFF1E1B4B.toInt()
         c.drawRoundRect(RectF(12f, 162f, 141f, 200f), 8f, 8f, fill)
         val lblP = paint(0xFF94A3B8.toInt(), 5.8f)
         val valP = paint(COLOR_CREAM, 6.0f, bold = true).apply { textAlign = Paint.Align.RIGHT }

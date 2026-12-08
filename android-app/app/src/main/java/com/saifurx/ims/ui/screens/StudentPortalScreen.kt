@@ -584,7 +584,7 @@ fun StudentPortalScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = palette.forestBg),
                                     modifier = Modifier.height(50.dp)
                                 ) {
-                                    Text("Pay via App", color = Color(0xFFF1F5F9), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text("Pay via App", color = Color(0xFFF7F8FA), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
@@ -667,7 +667,7 @@ fun StudentPortalScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Icon(Icons.Rounded.Link, null, tint = palette.hotPink, modifier = Modifier.size(13.dp))
-                                                Text("Open Notes / Video", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1F5F9))
+                                                Text("Open Notes / Video", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF7F8FA))
                                             }
                                         }
                                     }
@@ -703,7 +703,7 @@ fun StudentPortalScreen(
                                     color = if (sel) palette.forestBg else palette.chipBg,
                                     modifier = Modifier.clip(CircleShape).clickable { studentDay = d }
                                 ) {
-                                    Text(d.take(3), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                    Text(d.take(3), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF7F8FA) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                 }
                             }
                         }

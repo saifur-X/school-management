@@ -90,6 +90,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -302,24 +305,48 @@ fun AdminDashboardScreen(
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        IconButton(onClick = onRefresh) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.chipBg)
+                                .clickable {
+                                    onSetTheme(if (palette.isDark) ThemePreference.LIGHT else ThemePreference.DARK)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (palette.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = "Toggle Theme",
+                                tint = palette.textPrimary,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.chipBg)
+                                .clickable { onRefresh() },
+                            contentAlignment = Alignment.Center
+                        ) {
                             if (state.isLoading) {
-                                CircularProgressIndicator(color = palette.hotPink, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                CircularProgressIndicator(color = palette.hotPink, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                             } else {
-                                Icon(Icons.Rounded.Refresh, "Refresh", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Refresh, "Refresh", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
                             }
                         }
                         if (state.can("notices") && activeSection == AppSection.HOME) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(palette.hotPink)
                                     .clickable { showNoticeDialog = true },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Add, "Notice", tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Add, "Notice", tint = Color.White, modifier = Modifier.size(19.dp))
                             }
                         }
                     }
@@ -515,7 +542,7 @@ private fun DashboardHomeContent(
 
     val quickActions = buildList {
         if (state.can("attendance")) {
-            add(QuickActionChip("Scan Attend", Icons.Rounded.QrCodeScanner, palette.pinkTintBg, palette.hotPink) {
+            add(QuickActionChip("Scan QR", Icons.Rounded.QrCodeScanner, palette.pinkTintBg, palette.hotPink) {
                 onNavigate(AppSection.ATTENDANCE)
             })
         }
@@ -525,7 +552,7 @@ private fun DashboardHomeContent(
             })
         }
         if (state.can("students")) {
-            add(QuickActionChip("Students", Icons.Rounded.People, palette.chipBg, palette.textPrimary) {
+            add(QuickActionChip("Students", Icons.Rounded.People, palette.pinkTintBg, palette.pinkTintText) {
                 onNavigate(AppSection.STUDENTS)
             })
         }
@@ -539,24 +566,37 @@ private fun DashboardHomeContent(
                 onNavigate(AppSection.ADMIT_CARDS)
             })
         }
+        if (state.can("idcard")) {
+            add(QuickActionChip("ID Cards", Icons.Rounded.Badge, palette.chipBg, palette.textPrimary) {
+                onNavigate(AppSection.ID_CARDS)
+            })
+        }
         if (state.can("erp")) {
             add(QuickActionChip("Accounts", Icons.Rounded.AccountBalance, palette.emeraldTintBg, palette.emeraldText) {
                 onNavigate(AppSection.ACCOUNTS_PAYROLL)
             })
         }
         if (state.can("notices")) {
-            add(QuickActionChip("New Notice", Icons.Rounded.Notifications, palette.amberTintBg, palette.amberText) {
+            add(QuickActionChip("Notice", Icons.Rounded.Notifications, palette.amberTintBg, palette.amberText) {
                 onOpenNoticeDialog()
             })
         }
-    }
+    }.take(8)
+
+    val heroGradient = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF17153B),
+            Color(0xFF2E236C),
+            Color(0xFF4338CA)
+        )
+    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Live Telemetry Utility Bar
+        // 1. Clean Executive Greeting + Live Clock Row
         item {
             StaggeredEntrance(index = 0) {
                 Row(
@@ -564,25 +604,43 @@ private fun DashboardHomeContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = if (isTeacher) "Hi, ${state.session?.teacher?.name?.split(" ")?.firstOrNull().orEmpty().ifBlank { "Staff" }}" else "Overview",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.SansSerif,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Real-time campus & financial summary",
+                            fontSize = 11.sp,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     LiveClockPill()
-                    SlidingThemeToggle(isDark = palette.isDark, onSelect = onSetTheme)
                 }
             }
         }
 
-        // 2. Executive ERP Command Hero Banner (Midnight Navy Structural Anchor)
+        // 2. Signature Stripe/RazorpayX Obsidian-to-Indigo Executive Card
         item {
             StaggeredEntrance(index = 1) {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = palette.forestBg,
-                    border = BorderStroke(1.dp, palette.forestBorder),
-                    shadowElevation = 4.dp,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, Color(0x38A5B4FC)),
+                    shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(heroGradient)
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
@@ -598,31 +656,24 @@ private fun DashboardHomeContent(
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(palette.hotPink)
+                                        .background(Color(0x2EFFFFFF))
                                         .padding(horizontal = 9.dp, vertical = 3.dp)
                                 ) {
                                     Text(
-                                        text = if (isTeacher) "STAFF ERP" else "EXECUTIVE ERP",
+                                        text = if (isTeacher) "STAFF WORKSPACE" else "EXECUTIVE ERP",
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         letterSpacing = 0.9.sp,
-                                        color = Color.White
+                                        color = Color(0xFFE0E7FF)
                                     )
                                 }
-                                Text(
-                                    text = "LIVE OVERVIEW",
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp,
-                                    color = Color(0xFF94A3B8)
-                                )
                             }
                             if (state.can("erp")) {
                                 Row(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(Color(0x2610B981))
-                                        .border(1.dp, Color(0x5534D399), CircleShape)
+                                        .background(Color(0x2E10B981))
+                                        .border(1.dp, Color(0x6634D399), CircleShape)
                                         .padding(horizontal = 9.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -644,7 +695,7 @@ private fun DashboardHomeContent(
                                     text = "Total Fee Revenue",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFCBD5E1)
+                                    color = Color(0xFFC7D2FE)
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -655,7 +706,7 @@ private fun DashboardHomeContent(
                                         targetValue = state.totalCollectedRevenue,
                                         prefix = "₹",
                                         color = Color.White,
-                                        fontSize = 28.sp,
+                                        fontSize = 29.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontFamily = FontFamily.SansSerif
                                     )
@@ -665,7 +716,7 @@ private fun DashboardHomeContent(
                                             fontSize = 8.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.8.sp,
-                                            color = Color(0xFF94A3B8)
+                                            color = Color(0xFFC7D2FE)
                                         )
                                         AnimatedCounterText(
                                             targetValue = state.totalPendingDue,
@@ -677,25 +728,29 @@ private fun DashboardHomeContent(
                                         )
                                     }
                                 }
-                                // Sleek ERP Linear Collection Progress Track
+                                // Smooth Indigo -> Emerald Gradient Progress Bar
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(6.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0x33FFFFFF))
+                                        .background(Color(0x2EFFFFFF))
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth((collectionPct / 100f).coerceIn(0.04f, 1f))
+                                            .fillMaxWidth((collectionPct / 100f).coerceIn(0.05f, 1f))
                                             .fillMaxHeight()
                                             .clip(CircleShape)
-                                            .background(palette.hotPink)
+                                            .background(
+                                                Brush.horizontalGradient(
+                                                    listOf(Color(0xFF818CF8), Color(0xFF34D399))
+                                                )
+                                            )
                                     )
                                 }
                             }
                         } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
                                     text = state.school.schoolName.ifBlank { "i MS Enterprise ERP" },
                                     fontSize = 18.sp,
@@ -705,20 +760,20 @@ private fun DashboardHomeContent(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Academic operations & campus insights synced live",
+                                    text = "Attendance, marks & notices synced in real time",
                                     fontSize = 11.5.sp,
-                                    color = Color(0xFF94A3B8)
+                                    color = Color(0xFFC7D2FE)
                                 )
                             }
                         }
 
-                        // Compact 3-Slot Telemetry Strip
+                        // Frosted 3-Slot Live Telemetry Strip
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             BannerQuickStatPill(
-                                label = "Active Students",
+                                label = "Students",
                                 value = state.activeStudents.size.toString(),
                                 highlight = false,
                                 modifier = Modifier.weight(1f)
@@ -750,54 +805,76 @@ private fun DashboardHomeContent(
             }
         }
 
-        // 3. Enterprise Quick Actions Command Strip
+        // 3. RazorpayX / Zoho One Style 4-Column Quick Actions Grid Card
         if (quickActions.isNotEmpty()) {
             item {
                 StaggeredEntrance(index = 2) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "QUICK ACTIONS",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.2.sp,
-                            color = palette.textSecondary,
-                            modifier = Modifier.padding(start = 2.dp)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = palette.card,
+                        border = BorderStroke(1.dp, palette.border),
+                        shadowElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            quickActions.forEach { act ->
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = palette.card,
-                                    border = BorderStroke(1.dp, palette.border),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .clickable { act.onClick() }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Quick Actions",
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary
+                                )
+                                Text(
+                                    text = "${quickActions.size} tools",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.textMuted
+                                )
+                            }
+
+                            quickActions.chunked(4).forEach { rowActions ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Box(
+                                    rowActions.forEach { act ->
+                                        Column(
                                             modifier = Modifier
-                                                .size(30.dp)
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(act.iconBg),
-                                            contentAlignment = Alignment.Center
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable { act.onClick() }
+                                                .padding(vertical = 6.dp, horizontal = 2.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Icon(act.icon, null, tint = act.iconTint, modifier = Modifier.size(16.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(act.iconBg),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(act.icon, null, tint = act.iconTint, modifier = Modifier.size(20.dp))
+                                            }
+                                            Text(
+                                                text = act.label,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = palette.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
-                                        Text(
-                                            text = act.label,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = palette.textPrimary
-                                        )
+                                    }
+                                    repeat(4 - rowActions.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -807,7 +884,7 @@ private fun DashboardHomeContent(
             }
         }
 
-        // 4. Structured 2x2 Enterprise Metric Grid
+        // 4. Structured 2x2 SaaS KPI Metric Grid
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -851,7 +928,7 @@ private fun DashboardHomeContent(
             }
         }
 
-        // 5. Enterprise Analytics Charts
+        // 5. Clean White/Carbon Analytics Charts
         item {
             StaggeredEntrance(index = 7) {
                 ClassStrengthChartCard(data = state.classStrengthData)
@@ -888,14 +965,14 @@ private fun DashboardHomeContent(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(9.dp))
                                         .background(palette.pinkTintBg),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.Notifications, null, tint = palette.hotPink, modifier = Modifier.size(17.dp))
+                                    Icon(Icons.Rounded.Notifications, null, tint = palette.hotPink, modifier = Modifier.size(16.dp))
                                 }
-                                Text("Official Notice Board", fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
+                                Text("Official Notice Board", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                             }
                             if (state.can("notices")) {
                                 Surface(
@@ -1313,7 +1390,7 @@ private fun MoreNavigationDrawerSheet(
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.sp,
-                                    color = Color(0xFF94A3B8)
+                                    color = Color(0xFFC7D2FE)
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -1335,7 +1412,7 @@ private fun MoreNavigationDrawerSheet(
                                     state.session?.adminEmail.orEmpty().ifBlank { "Administrator" }
                                 },
                                 fontSize = 11.sp,
-                                color = Color(0xFFCBD5E1),
+                                color = Color(0xFFE0E7FF),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(top = 2.dp)
@@ -1532,10 +1609,10 @@ private fun BannerQuickStatPill(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (highlight) palette.hotPink.copy(alpha = 0.22f) else Color(0x1AE2E8F0))
+            .background(if (highlight) palette.hotPink.copy(alpha = 0.22f) else Color(0x1FFFFFFF))
             .border(
                 1.dp,
-                if (highlight) palette.hotPink.copy(alpha = 0.6f) else Color(0x26E2E8F0),
+                if (highlight) palette.hotPink.copy(alpha = 0.6f) else Color(0x2EFFFFFF),
                 RoundedCornerShape(12.dp)
             )
             .padding(horizontal = 10.dp, vertical = 7.dp)
@@ -1545,13 +1622,13 @@ private fun BannerQuickStatPill(
             fontSize = 15.sp,
             fontWeight = FontWeight.ExtraBold,
             fontFamily = FontFamily.SansSerif,
-            color = if (highlight) Color(0xFF93C5FD) else Color.White
+            color = if (highlight) Color(0xFFA5B4FC) else Color.White
         )
         Text(
             text = label,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color(0xFF94A3B8),
+            color = Color(0xFFC7D2FE),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1704,7 +1781,7 @@ private fun BentoMenuTile(
                     Text(
                         text = item.subtitle,
                         fontSize = 10.5.sp,
-                        color = if (selected) Color(0xFFCBD5E1) else palette.textMuted,
+                        color = if (selected) Color(0xFFE0E7FF) else palette.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1793,7 +1870,7 @@ private fun BentoMenuTile(
                     Text(
                         text = item.subtitle,
                         fontSize = 10.5.sp,
-                        color = if (selected) Color(0xFFCBD5E1) else palette.textMuted,
+                        color = if (selected) Color(0xFFE0E7FF) else palette.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

@@ -204,7 +204,7 @@ fun SlidingThemeToggle(
                     Icon(
                         imageVector = Icons.Rounded.LightMode,
                         contentDescription = "Light theme",
-                        tint = if (!isDark) Color(0xFF60A5FA) else palette.textSecondary,
+                        tint = if (!isDark) Color(0xFFA5B4FC) else palette.textSecondary,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
@@ -349,8 +349,8 @@ private fun DefaultSchoolIconBox(size: Dp, cornerRadius: Dp) {
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(Color(0xFF0F172A))
-            .border(1.dp, Color(0x773B82F6), RoundedCornerShape(cornerRadius)),
+            .background(Color(0xFF1E1B4B))
+            .border(1.dp, Color(0x776366F1), RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -507,8 +507,8 @@ fun ToastBanner(
     ) {
         Surface(
             shape = CircleShape,
-            color = if (isError) Color(0xFFE11D48) else Color(0xFF0F172A),
-            border = BorderStroke(1.dp, if (isError) Color(0x55FFFFFF) else Color(0x993B82F6)),
+            color = if (isError) Color(0xFFE11D48) else Color(0xFF1E1B4B),
+            border = BorderStroke(1.dp, if (isError) Color(0x55FFFFFF) else Color(0x996366F1)),
             shadowElevation = 8.dp
         ) {
             Row(
@@ -519,7 +519,7 @@ fun ToastBanner(
                 Icon(
                     imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
                     contentDescription = null,
-                    tint = if (isError) Color.White else Color(0xFF60A5FA),
+                    tint = if (isError) Color.White else Color(0xFFA5B4FC),
                     modifier = Modifier.size(18.dp)
                 )
                 Text(

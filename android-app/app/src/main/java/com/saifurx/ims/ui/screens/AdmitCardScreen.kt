@@ -149,7 +149,7 @@ fun AdmitCardScreen(
                                     selectedStudentId = null
                                 }
                             ) {
-                                Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF1F5F9) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF7F8FA) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                             }
                         }
                     }
@@ -253,7 +253,7 @@ fun AdmitCardScreen(
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = Color.White,
-                    border = BorderStroke(2.dp, Color(0xFF0F172A)),
+                    border = BorderStroke(2.dp, Color(0xFF1E1B4B)),
                     shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -276,7 +276,7 @@ fun AdmitCardScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color(0xFFF1F5F9))
+                                    .background(Color(0xFFF7F8FA))
                                     .padding(12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
@@ -291,7 +291,7 @@ fun AdmitCardScreen(
                                             text = (state.school.schoolName.ifBlank { "i MS SCHOOL" }).uppercase(),
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Black,
-                                            color = Color(0xFF0F172A),
+                                            color = Color(0xFF1E1B4B),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -310,20 +310,20 @@ fun AdmitCardScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(Color(0xFF0F172A))
+                                        .background(Color(0xFF1E1B4B))
                                         .padding(horizontal = 14.dp, vertical = 4.dp)
                                 ) {
                                     Text(
                                         text = "ADMIT CARD — ${examName.uppercase()}",
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFF1F5F9),
+                                        color = Color(0xFFF7F8FA),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFF2563EB)))
+                            Box(modifier = Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFF4F46E5)))
 
                             // Candidate Details + Real Photo
                             Row(
@@ -334,19 +334,19 @@ fun AdmitCardScreen(
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(selectedStudent.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                                    Text("${selectedStudent.studentClass} · Roll #${selectedStudent.rollNo} · ID: ${selectedStudent.uniqueId.ifBlank { "N/A" }}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1D4ED8))
+                                    Text(selectedStudent.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E1B4B))
+                                    Text("${selectedStudent.studentClass} · Roll #${selectedStudent.rollNo} · ID: ${selectedStudent.uniqueId.ifBlank { "N/A" }}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF4338CA))
                                     Text("Father: ${selectedStudent.fatherName.ifBlank { "N/A" }}", fontSize = 10.5.sp, color = Color(0xFF334155))
                                     Text("DOB: ${selectedStudent.dob.ifBlank { "N/A" }}", fontSize = 10.5.sp, color = Color(0xFF334155))
-                                    Text("Start: $startDate · $timing", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                    Text("Start: $startDate · $timing", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E1B4B))
                                     if (venue.isNotBlank()) {
                                         Text("Venue: $venue", fontSize = 10.sp, color = Color(0xFF475569))
                                     }
                                 }
-                                PersonAvatar(photoUrl = selectedStudent.photoUrl, size = 66.dp, borderColor = Color(0xFF0F172A))
+                                PersonAvatar(photoUrl = selectedStudent.photoUrl, size = 66.dp, borderColor = Color(0xFF1E1B4B))
                             }
 
-                            HorizontalDivider(color = Color(0x260F172A))
+                            HorizontalDivider(color = Color(0x261E1B4B))
 
                             // Signatures Preview
                             Row(
@@ -357,7 +357,7 @@ fun AdmitCardScreen(
                             ) {
                                 Text("Candidate", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569))
                                 Text("Exam Controller", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569))
-                                Text("Principal", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                                Text("Principal", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E1B4B))
                             }
                         }
                     }
@@ -422,7 +422,7 @@ fun AdmitCardScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             "Bulk Print All $selectedClass Admit Cards (${classStudents.size})",
-                            color = Color(0xFFF1F5F9),
+                            color = Color(0xFFF7F8FA),
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
