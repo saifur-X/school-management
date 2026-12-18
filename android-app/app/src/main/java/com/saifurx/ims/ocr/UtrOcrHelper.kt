@@ -64,36 +64,31 @@ object UtrOcrHelper {
     fun extractUtrFromText(rawText: String): String? {
         if (rawText.isBlank()) return null
         val normalized = rawText
-            .replace("", "
-")
+            .replace("\r", "\n")
             .replace(Regex("[\u200B-\u200D\uFEFF]"), "")
 
-        // 1. High-priority labeled UTR / UPI Ref / RRN / Transaction ID (allows spaces/dashes between digits)
-        val labeledPatterns = listOf(
-            Regex(
-                "(?:UTR(?:\s*(?:No|Number|ID))?|UPI\s*(?:Ref(?:erence)?|Transaction|Txn)\s*(?:No|Number|ID)?|Ref(?:erence)?\s*(?:No|Number|ID)|Bank\s*Ref(?:\s*No)?|RRN)\s*[:\-#.]?\s*\n?\s*([0-9][0-9\s\-]{10,16}[0-9])",
-                setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
-            )
+        // 1. High-priority labeled UTR / UPI Ref / RRN / Transaction ID
+        val labeledPattern = Regex(
+            "(?:UTR(?:\\s*(?:No|Number|ID))?|UPI\\s*(?:Ref(?:erence)?|Transaction|Txn)\\s*(?:No|Number|ID)?|Ref(?:erence)?\\s*(?:No|Number|ID)|Bank\\s*Ref(?:\\s*No)?|RRN)\\s*[:\\-#.]?\\s*\\n?\\s*([0-9][0-9\\s\\-]{10,16}[0-9])",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
         )
-        for (pat in labeledPatterns) {
-            val matches = pat.findAll(normalized)
-            for (m in matches) {
-                val digitsOnly = m.groupValues.getOrNull(1).orEmpty().replace(Regex("[^0-9]"), "")
-                if (digitsOnly.length == 12) return digitsOnly
-                if (digitsOnly.length in 12..16) return digitsOnly.take(12)
-            }
+        for (m in labeledPattern.findAll(normalized)) {
+            val digitsOnly = m.groupValues.getOrNull(1).orEmpty().replace(Regex("[^0-9]"), "")
+            if (digitsOnly.length == 12) return digitsOnly
+            if (digitsOnly.length in 12..16) return digitsOnly.take(12)
         }
 
-        // 2. Look at lines near UTR/Ref/Transaction keywords
+        // 2. Lines near UTR/Ref/Transaction keywords
         val lines = normalized.lines().map { it.trim() }.filter { it.isNotBlank() }
-        val keywordRegex = Regex("(utr|upi\s*ref|ref\s*no|reference|transaction\s*id|txn\s*id|rrn)", RegexOption.IGNORE_CASE)
+        val keywordRegex = Regex("(utr|upi\\s*ref|ref\\s*no|reference|transaction\\s*id|txn\\s*id|rrn)", RegexOption.IGNORE_CASE)
+        val spaced12Regex = Regex("\\b([0-9]{4}[\\s\\-]?[0-9]{4}[\\s\\-]?[0-9]{4})\\b")
         for (i in lines.indices) {
             if (keywordRegex.containsMatchIn(lines[i])) {
                 val window = buildString {
                     append(lines[i])
                     if (i + 1 < lines.size) append(" ").append(lines[i + 1])
                 }
-                val spaced12 = Regex("\b([0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4})\b").find(window)
+                val spaced12 = spaced12Regex.find(window)
                 if (spaced12 != null) {
                     val clean = spaced12.groupValues[1].replace(Regex("[^0-9]"), "")
                     if (clean.length == 12) return clean
@@ -101,8 +96,8 @@ object UtrOcrHelper {
             }
         }
 
-        // 3. Any standalone 12-digit numeric UTR (NPCI RRNs are 12 digits; deprioritize 91XXXXXXXXXX mobile numbers)
-        val allTwelve = Regex("(?<!\d)(\d{12})(?!\d)").findAll(normalized)
+        // 3. Standalone 12-digit numeric UTR (deprioritize 91XXXXXXXXXX mobile numbers)
+        val allTwelve = Regex("(?<!\\d)(\\d{12})(?!\\d)").findAll(normalized)
             .map { it.groupValues[1] }
             .distinct()
             .toList()
@@ -111,14 +106,14 @@ object UtrOcrHelper {
         if (allTwelve.isNotEmpty()) return allTwelve.first()
 
         // 4. Spaced 12-digit groups anywhere (e.g. 4321 5678 9012)
-        val grouped = Regex("(?<!\d)(\d{4}[\s\-]\d{4}[\s\-]\d{4})(?!\d)").find(normalized)
+        val grouped = Regex("(?<!\\d)(\\d{4}[\\s\\-]\\d{4}[\\s\\-]\\d{4})(?!\\d)").find(normalized)
         if (grouped != null) {
             val clean = grouped.groupValues[1].replace(Regex("[^0-9]"), "")
             if (clean.length == 12) return clean
         }
 
-        // 5. Fallback: PhonePe / GPay alphanumeric transaction IDs (e.g. T250112... or CICAg...)
-        val alphaTxn = Regex("\b(T\d{14,22}|CIC[A-Za-z0-9]{10,24})\b").find(normalized)
+        // 5. Fallback: PhonePe / GPay alphanumeric transaction IDs
+        val alphaTxn = Regex("\\b(T\\d{14,22}|CIC[A-Za-z0-9]{10,24})\\b").find(normalized)
         if (alphaTxn != null) return alphaTxn.groupValues[1]
 
         return null

@@ -3263,6 +3263,7 @@ export default function Dashboard() {
                     {upiRequests.length === 0 ? (
                       <p className="text-xs text-[#7E6E99]">No UPI fee submissions yet. Set your School UPI ID in School Profile.</p>
                     ) : (
+                      <>
                       {previewUpiScreenshot && (
                         <div className="fixed inset-0 bg-[#0F0A1A]/85 backdrop-blur-md z-[95] flex items-center justify-center p-4" onClick={() => setPreviewUpiScreenshot(null)}>
                           <div className="editorial-panel rounded-3xl max-w-md w-full p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
@@ -3349,6 +3350,7 @@ export default function Dashboard() {
                           );
                         })}
                       </div>
+                      </>
                     )}
                   </div>
                 ) : !showOnlyPendingList ? (

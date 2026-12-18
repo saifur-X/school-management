@@ -149,7 +149,7 @@ class MainActivity : FragmentActivity() {
                                     onSetTheme = vm::setTheme,
                                     onToggleBiometricLock = handleToggleBiometricLock,
                                     onRefresh = vm::refreshAll,
-                                    onSubmitUpiPayment = vm::submitStudentUpiPayment,
+                                    onSubmitUpiPayment = { fee, amt, utr, ss, done -> vm.submitStudentUpiPayment(fee, amt, utr, ss, done) },
                                     onToast = vm::showToast,
                                     onLogout = vm::logout
                                 )
