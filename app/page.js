@@ -174,6 +174,7 @@ export default function Dashboard() {
   const [idCardMode, setIdCardMode] = useState('students');
   const [upiRequests, setUpiRequests] = useState([]);
   const [showUpiQueue, setShowUpiQueue] = useState(false);
+  const [previewUpiScreenshot, setPreviewUpiScreenshot] = useState(null);
   const cameraVideoRef = useRef(null);
   const cameraStreamRef = useRef(null);
   const cameraLoopRef = useRef(null);
@@ -1381,7 +1382,12 @@ export default function Dashboard() {
     const expectedTuition = aMonthly * activeMonths;
     const tuitionPaid = studentPortalData.tx.filter((t) => t.fee_type === 'Tuition Fee').reduce((s, t) => s + getSettledAmount(t), 0);
     const admissionPaid = studentPortalData.tx.filter((t) => t.fee_type === 'Admission Fee').reduce((s, t) => s + getSettledAmount(t), 0);
-    const totalDue = Math.max(0, expectedTuition - tuitionPaid) + Math.max(0, aAdmission - admissionPaid);
+    const otherFeesDue = ['Term 1 Exam Fee', 'Term 2 Exam Fee', 'Term 3 Exam Fee', 'Custom Fee'].reduce((acc, head) => {
+      const exp = getExpectedAmountForFee(head, config, aMonthly, aAdmission);
+      const set = studentPortalData.tx.filter((t) => String(t.fee_type || '').toLowerCase() === head.toLowerCase()).reduce((s, t) => s + getSettledAmount(t), 0);
+      return acc + Math.max(0, exp - set);
+    }, 0);
+    const totalDue = Math.max(0, expectedTuition - tuitionPaid) + Math.max(0, aAdmission - admissionPaid) + otherFeesDue;
 
     const studentNotices = notices.filter(
       (n) => n.target_class === 'All' || isSameClass(n.target_class, studentSession.student_class)
@@ -1514,7 +1520,7 @@ export default function Dashboard() {
             </div>
 
             {/* v2.4: UPI QR Fee Payment, Homework & Notes, and Weekly Timetable */}
-            <StudentV24Panels school={school} student={studentSession} totalDue={totalDue} showToast={showToast} />
+            <StudentV24Panels school={school} student={studentSession} classConfig={config} transactions={studentPortalData.tx} totalDue={totalDue} showToast={showToast} onPaymentSubmitted={() => fetchStudentSpecificData(studentSession.id)} />
 
             {/* Fee Tracker & Exam Results */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -1625,14 +1631,13 @@ export default function Dashboard() {
         pendingList.push({ id: `${st.id}_adm`, students: st, fee_type: 'Admission Fee', pending_amount: admissionDue });
       }
 
-      // Also include any partially-paid Exam or Custom fees that still have a balance
+      // Include configured Exam / Custom fees only while unpaid (0 due once Paid)
       ['Term 1 Exam Fee', 'Term 2 Exam Fee', 'Term 3 Exam Fee', 'Custom Fee'].forEach((otherFee) => {
-        const otherTx = studentTx.filter((tx) => tx.fee_type === otherFee);
-        if (otherTx.length === 0) return;
-        const expected = getExpectedAmountForFee(otherFee, config, monthlyFee, admFee) || Number(otherTx[0].amount || 0);
+        const otherTx = studentTx.filter((tx) => String(tx.fee_type || '').toLowerCase() === otherFee.toLowerCase());
+        const expected = getExpectedAmountForFee(otherFee, config, monthlyFee, admFee) || Number(otherTx[0]?.amount || 0);
         const settled = otherTx.reduce((s, tx) => s + getSettledAmount(tx), 0);
         const due = Math.max(0, expected - settled);
-        if (due > 0) {
+        if (expected > 0 && due > 0) {
           pendingList.push({ id: `${st.id}_${otherFee}`, students: st, fee_type: otherFee, pending_amount: due });
         }
       });
@@ -3258,15 +3263,46 @@ export default function Dashboard() {
                     {upiRequests.length === 0 ? (
                       <p className="text-xs text-[#7E6E99]">No UPI fee submissions yet. Set your School UPI ID in School Profile.</p>
                     ) : (
+                      {previewUpiScreenshot && (
+                        <div className="fixed inset-0 bg-[#0F0A1A]/85 backdrop-blur-md z-[95] flex items-center justify-center p-4" onClick={() => setPreviewUpiScreenshot(null)}>
+                          <div className="editorial-panel rounded-3xl max-w-md w-full p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex justify-between items-center">
+                              <p className="text-xs font-bold text-[#4C1D95]">{previewUpiScreenshot.title}</p>
+                              <button type="button" onClick={() => setPreviewUpiScreenshot(null)} className="p-1.5 rounded-full bg-[#F3E8FF] text-[#4C1D95]"><X size={16} /></button>
+                            </div>
+                            <img src={previewUpiScreenshot.src} alt="Payment Screenshot" className="w-full max-h-[70vh] object-contain rounded-2xl bg-black" />
+                          </div>
+                        </div>
+                      )}
                       <div className="space-y-3">
-                        {upiRequests.map((u) => (
+                        {upiRequests.map((u) => {
+                          const ssSrc = u.screenshot_data || u.screenshot_url || '';
+                          return (
                           <div key={u.id} className="bg-[#F5F3FF] border border-[#4C1D95]/15 rounded-2xl p-4 flex flex-wrap justify-between items-center gap-3">
-                            <div>
-                              <p className="font-bold text-sm text-[#4C1D95]">{u.student_name} ({u.student_class})</p>
-                              <p className="text-xs font-mono text-[#5B4B75]">₹{u.amount} · {u.fee_type} · UTR: <strong>{u.utr_number}</strong></p>
+                            <div className="flex items-center gap-3">
+                              {u.status === 'Pending' && ssSrc && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewUpiScreenshot({ src: ssSrc, title: `${u.student_name} · ${u.fee_type} · UTR ${u.utr_number}` })}
+                                  className="shrink-0 relative group"
+                                  title="Click to inspect full screenshot"
+                                >
+                                  <img src={ssSrc} alt="Proof" className="w-14 h-14 rounded-xl object-cover border-2 border-[#7C3AED]" />
+                                  <span className="absolute bottom-0 inset-x-0 bg-[#4C1D95]/85 text-[8px] font-bold text-white rounded-b-lg py-0.5 text-center">VIEW</span>
+                                </button>
+                              )}
+                              <div>
+                                <p className="font-bold text-sm text-[#4C1D95]">{u.student_name} ({u.student_class})</p>
+                                <p className="text-xs font-mono text-[#5B4B75]">₹{u.amount} · <strong>{u.fee_type}</strong> · UTR: <strong>{u.utr_number}</strong></p>
+                                {u.status !== 'Pending' && (
+                                  <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">Verified · Screenshot auto-deleted ✓</p>
+                                )}
+                              </div>
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${u.status === 'Approved' ? 'bg-emerald-100 text-emerald-800' : u.status === 'Rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>{u.status}</span>
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${u.status === 'Approved' ? 'bg-emerald-100 text-emerald-800' : u.status === 'Rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
+                                {u.status === 'Approved' ? 'PAID ✓' : u.status}
+                              </span>
                               {u.status === 'Pending' && (
                                 <>
                                   <button
@@ -3277,19 +3313,32 @@ export default function Dashboard() {
                                         student_id: u.student_id, fee_type: u.fee_type || 'Tuition Fee', amount: Number(u.amount), discount: 0, final_amount: Number(u.amount), paid_amount: Number(u.amount), pending_amount: 0, status: 'Paid',
                                       }]);
                                       if (!error) {
-                                        await supabase.from('upi_payments').update({ status: 'Approved' }).eq('id', u.id);
-                                        showToast('UPI Payment Approved & Receipt Credited!');
+                                        let { error: uErr } = await supabase.from('upi_payments').update({
+                                          status: 'Approved', screenshot_data: null, screenshot_url: null, verified_at: new Date().toISOString(),
+                                        }).eq('id', u.id);
+                                        if (uErr && String(uErr.message || '').toLowerCase().includes('screenshot')) {
+                                          await supabase.from('upi_payments').update({ status: 'Approved' }).eq('id', u.id);
+                                        }
+                                        showToast(`${u.fee_type || 'Fee'} marked PAID & screenshot auto-deleted!`);
                                         await fetchData();
                                       } else showToast(error.message, 'error');
                                       setIsProcessing(false);
                                     }}
-                                    className="bg-emerald-700 text-white px-3 py-1.5 rounded-full text-xs font-bold disabled:opacity-50"
-                                  >Approve</button>
+                                    className="bg-emerald-700 text-white px-3.5 py-1.5 rounded-full text-xs font-bold disabled:opacity-50"
+                                  >Verify &amp; Mark Paid</button>
                                   <button
+                                    disabled={isProcessing}
                                     onClick={async () => {
-                                      await supabase.from('upi_payments').update({ status: 'Rejected' }).eq('id', u.id);
-                                      showToast('UPI request rejected.');
-                                      fetchData();
+                                      setIsProcessing(true);
+                                      let { error: uErr } = await supabase.from('upi_payments').update({
+                                        status: 'Rejected', screenshot_data: null, screenshot_url: null, verified_at: new Date().toISOString(),
+                                      }).eq('id', u.id);
+                                      if (uErr && String(uErr.message || '').toLowerCase().includes('screenshot')) {
+                                        await supabase.from('upi_payments').update({ status: 'Rejected' }).eq('id', u.id);
+                                      }
+                                      showToast('Request rejected & screenshot deleted.');
+                                      await fetchData();
+                                      setIsProcessing(false);
                                     }}
                                     className="bg-rose-100 text-rose-700 px-3 py-1.5 rounded-full text-xs font-bold"
                                   >Reject</button>
@@ -3297,7 +3346,8 @@ export default function Dashboard() {
                               )}
                             </div>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -3434,20 +3484,29 @@ export default function Dashboard() {
                         <div className="editorial-panel rounded-3xl p-6 space-y-5">
                           <h4 className="text-base font-sans tracking-tight font-bold text-[#4C1D95]">Collect Payment</h4>
                           <div className="flex flex-wrap gap-2">
-                            {FEE_OPTIONS.map((fee) => (
-                              <button
-                                type="button"
-                                key={fee}
-                                onClick={() => toggleFeeType(fee)}
-                                className={`px-4 py-2 rounded-full text-xs font-bold border transition ${
-                                  erpSelectedFeeTypes.includes(fee)
-                                    ? 'bg-[#4C1D95] text-[#FAF8FF] border-[#4C1D95]'
-                                    : 'bg-[#F5F3FF] text-[#5B4B75] border-[#4C1D95]/15 hover:text-[#4C1D95]'
-                                }`}
-                              >
-                                {fee}
-                              </button>
-                            ))}
+                            {FEE_OPTIONS.map((fee) => {
+                              const expFee = getExpectedAmountForFee(fee, erpClassConfig, Number(agreedFees.monthly || 0), Number(agreedFees.admission || 0));
+                              const settledFee = erpTransactions.filter((t) => String(t.fee_type || '').toLowerCase() === fee.toLowerCase()).reduce((s, t) => s + getSettledAmount(t), 0);
+                              const dueFee = Math.max(0, expFee - settledFee);
+                              const isFeePaid = (expFee > 0 && dueFee <= 0) || (settledFee > 0 && dueFee <= 0);
+                              const sel = erpSelectedFeeTypes.includes(fee);
+                              return (
+                                <button
+                                  type="button"
+                                  key={fee}
+                                  onClick={() => toggleFeeType(fee)}
+                                  className={`px-4 py-2 rounded-full text-xs font-bold border transition ${
+                                    sel
+                                      ? 'bg-[#4C1D95] text-[#FAF8FF] border-[#4C1D95]'
+                                      : isFeePaid
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                                        : 'bg-[#F5F3FF] text-[#5B4B75] border-[#4C1D95]/15 hover:text-[#4C1D95]'
+                                  }`}
+                                >
+                                  {isFeePaid ? `${fee} · ✓ Paid` : dueFee > 0 ? `${fee} · Due ₹${dueFee}` : fee}
+                                </button>
+                              );
+                            })}
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#F5F3FF] p-4 rounded-2xl border border-[#4C1D95]/15">

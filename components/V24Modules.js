@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 import { normalizeImageUrl, getPhotoSrc, handleImgError } from '../lib/imageUrl';
 import {
   Plus, Trash2, Printer, X, School, DollarSign, BookOpen, Calendar, Link as LinkIcon,
-  Clock, CheckCircle, AlertCircle, QrCode, Loader2, Award, Briefcase,
+  Clock, CheckCircle, AlertCircle, QrCode, Loader2, Award, Briefcase, UploadCloud, Sparkles, Receipt,
 } from 'lucide-react';
 
 const EXPENSE_CATEGORIES = ['Electricity', 'Stationery', 'Maintenance', 'Salary', 'Events', 'Internet', 'Misc'];
@@ -438,9 +438,106 @@ export function HomeworkTimetablePanel({ school, classList, teacherName, showToa
 // ==============================================================
 // 3. STUDENT PORTAL V2.4 EXTRAS (UPI QR Pay + Homework + Timetable)
 // ==============================================================
-export function StudentV24Panels({ school, student, totalDue, showToast }) {
+const FEE_CATEGORIES = [
+  'Admission Fee', 'Tuition Fee', 'Term 1 Exam Fee',
+  'Term 2 Exam Fee', 'Term 3 Exam Fee', 'Custom Fee',
+];
+
+function extractUtrFromOcrText(rawText) {
+  if (!rawText) return '';
+  const norm = String(rawText).replace(/\r/g, '\n').replace(/[\u200B-\u200D\uFEFF]/g, '');
+
+  // 1. Labeled UTR / UPI Ref / RRN / Transaction ID
+  const labeled = /(?:UTR(?:\s*(?:No|Number|ID))?|UPI\s*(?:Ref(?:erence)?|Transaction|Txn)\s*(?:No|Number|ID)?|Ref(?:erence)?\s*(?:No|Number|ID)|Bank\s*Ref(?:\s*No)?|RRN)\s*[:\-#.]?\s*\n?\s*([0-9][0-9\s\-]{10,16}[0-9])/gi;
+  let m;
+  while ((m = labeled.exec(norm)) !== null) {
+    const digits = m[1].replace(/[^0-9]/g, '');
+    if (digits.length === 12) return digits;
+    if (digits.length >= 12 && digits.length <= 16) return digits.slice(0, 12);
+  }
+
+  // 2. Keyword-adjacent lines
+  const lines = norm.split('\n').map((s) => s.trim()).filter(Boolean);
+  for (let i = 0; i < lines.length; i++) {
+    if (/(utr|upi\s*ref|ref\s*no|reference|transaction\s*id|txn\s*id|rrn)/i.test(lines[i])) {
+      const win = lines[i] + ' ' + (lines[i + 1] || '');
+      const sp = win.match(/\b([0-9]{4}[\s\-]?[0-9]{4}[\s\-]?[0-9]{4})\b/);
+      if (sp) {
+        const clean = sp[1].replace(/[^0-9]/g, '');
+        if (clean.length === 12) return clean;
+      }
+    }
+  }
+
+  // 3. Standalone 12-digit numeric UTR (deprioritize 91XXXXXXXXXX mobile numbers)
+  const twelveMatches = Array.from(norm.matchAll(/(?<!\d)(\d{12})(?!\d)/g)).map((x) => x[1]);
+  const nonPhone = twelveMatches.find((num) => !num.startsWith('91'));
+  if (nonPhone) return nonPhone;
+  if (twelveMatches.length > 0) return twelveMatches[0];
+
+  // 4. Spaced 12-digit groups
+  const grouped = norm.match(/(?<!\d)(\d{4}[\s\-]\d{4}[\s\-]\d{4})(?!\d)/);
+  if (grouped) {
+    const clean = grouped[1].replace(/[^0-9]/g, '');
+    if (clean.length === 12) return clean;
+  }
+
+  // 5. Fallback alphanumeric PhonePe/GPay txn ID
+  const alpha = norm.match(/\b(T\d{14,22}|CIC[A-Za-z0-9]{10,24})\b/);
+  return alpha ? alpha[1] : '';
+}
+
+function loadTesseractCdn() {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined') return reject(new Error('No window'));
+    if (window.Tesseract) return resolve(window.Tesseract);
+    const existing = document.querySelector('script[data-tesseract-ocr="1"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(window.Tesseract));
+      existing.addEventListener('error', reject);
+      return;
+    }
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.async = true;
+    s.dataset.tesseractOcr = '1';
+    s.onload = () => resolve(window.Tesseract);
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+function compressImageToDataUrl(file, maxDim = 760, quality = 0.62) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+export function StudentV24Panels({ school, student, classConfig = {}, transactions = [], totalDue = 0, showToast, onPaymentSubmitted }) {
+  const [selectedFeeType, setSelectedFeeType] = useState('Tuition Fee');
   const [amount, setAmount] = useState(totalDue > 0 ? totalDue : 500);
   const [utr, setUtr] = useState('');
+  const [screenshotData, setScreenshotData] = useState('');
+  const [scanningOcr, setScanningOcr] = useState(false);
+  const [ocrDetected, setOcrDetected] = useState(false);
   const [upiRows, setUpiRows] = useState([]);
   const [hwRows, setHwRows] = useState([]);
   const [ttRows, setTtRows] = useState([]);
@@ -461,63 +558,308 @@ export function StudentV24Panels({ school, student, totalDue, showToast }) {
 
   useEffect(() => { loadExtras(); }, [student?.id]);
 
+  // Compute exact per-category PAID / VERIFYING / DUE status
+  const currentMonth = new Date().getMonth() + 1;
+  const startM = Number(classConfig?.start_month) || 1;
+  const activeMonths = Math.max(1, currentMonth - startM + 1);
+  const aMonthly =
+    student?.agreed_monthly_fee !== null && student?.agreed_monthly_fee !== '' && student?.agreed_monthly_fee !== undefined
+      ? Number(student.agreed_monthly_fee)
+      : Number(classConfig?.tuition_fee || 0);
+  const aAdmission =
+    student?.agreed_admission_fee !== null && student?.agreed_admission_fee !== '' && student?.agreed_admission_fee !== undefined
+      ? Number(student.agreed_admission_fee)
+      : Number(classConfig?.admission_fee || 0);
+
+  const expectedForHead = (head) => {
+    if (head === 'Tuition Fee') return aMonthly * activeMonths;
+    if (head === 'Admission Fee') return aAdmission;
+    if (head === 'Term 1 Exam Fee') return Number(classConfig?.exam1_fee || 0);
+    if (head === 'Term 2 Exam Fee') return Number(classConfig?.exam2_fee || 0);
+    if (head === 'Term 3 Exam Fee') return Number(classConfig?.exam3_fee || 0);
+    return Number(classConfig?.custom_fee || 0);
+  };
+
+  const categoryStatuses = FEE_CATEGORIES.map((head) => {
+    const expected = expectedForHead(head);
+    const settled = (transactions || [])
+      .filter((tx) => String(tx.fee_type || '').toLowerCase() === head.toLowerCase())
+      .reduce((s, tx) => s + (tx.paid_amount != null ? Number(tx.paid_amount) : Number(tx.final_amount || 0)) + Number(tx.discount || 0), 0);
+    const due = Math.max(0, expected - settled);
+    const isPaid = (expected > 0 && due <= 0) || (settled > 0 && due <= 0);
+    const isPendingVerification = !isPaid && upiRows.some(
+      (r) => String(r.fee_type || '').toLowerCase() === head.toLowerCase() && String(r.status || '').toLowerCase() === 'pending'
+    );
+    return { feeType: head, expected, settled, due: isPaid ? 0 : due, isPaid, isPendingVerification };
+  }).filter((c) => c.expected > 0 || c.settled > 0 || c.isPendingVerification || c.feeType === 'Tuition Fee');
+
+  const unpaidCategories = categoryStatuses.filter((c) => !c.isPaid);
+  const allFeesPaid = unpaidCategories.length === 0;
+  const activeCategory = categoryStatuses.find((c) => c.feeType === selectedFeeType) || unpaidCategories[0] || categoryStatuses[0];
+
+  useEffect(() => {
+    const curr = unpaidCategories.find((c) => c.feeType === selectedFeeType);
+    const target = curr || unpaidCategories[0];
+    if (target) {
+      if (!curr) setSelectedFeeType(target.feeType);
+      if (target.due > 0) setAmount(target.due);
+    }
+  }, [transactions.length, upiRows.length, selectedFeeType]);
+
   const upiUri = school.upi_id
-    ? `upi://pay?pa=${encodeURIComponent(school.upi_id.trim())}&pn=${encodeURIComponent(school.school_name || 'i MS School')}&am=${Number(amount) || 0}&cu=INR&tn=${encodeURIComponent(`Fee_${student.unique_id}`)}`
+    ? `upi://pay?pa=${encodeURIComponent(school.upi_id.trim())}&pn=${encodeURIComponent(school.school_name || 'i MS School')}&am=${Number(amount) || 0}&cu=INR&tn=${encodeURIComponent(`${selectedFeeType.slice(0, 12)}_${student.unique_id}`)}`
     : '';
+
+  const handleScreenshotUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setScanningOcr(true);
+    setOcrDetected(false);
+    try {
+      const compressed = await compressImageToDataUrl(file, 760, 0.62);
+      setScreenshotData(compressed);
+      try {
+        const Tesseract = await loadTesseractCdn();
+        const { data } = await Tesseract.recognize(compressed, 'eng');
+        const detectedUtr = extractUtrFromOcrText(data?.text || '');
+        if (detectedUtr) {
+          setUtr(detectedUtr);
+          setOcrDetected(true);
+          showToast(`UTR auto-detected from screenshot: ${detectedUtr}`);
+        } else {
+          showToast('Screenshot uploaded! Could not read UTR clearly — please type UTR manually.');
+        }
+      } catch (_) {
+        showToast('Screenshot uploaded! Please enter the 12-digit UTR manually.');
+      }
+    } catch (_) {
+      showToast('Failed to read screenshot file.', 'error');
+    } finally {
+      setScanningOcr(false);
+      e.target.value = '';
+    }
+  };
 
   const submitUtr = async (e) => {
     e.preventDefault();
-    if (!utr.trim() || utr.trim().length < 6) return showToast('Enter a valid 12-digit UTR number.', 'error');
+    const cleanUtr = utr.trim();
+    if (!cleanUtr || cleanUtr.length < 6) return showToast('Enter a valid 12-digit UTR number.', 'error');
+    if (activeCategory?.isPaid) return showToast(`${selectedFeeType} is already PAID!`, 'error');
+    if (activeCategory?.isPendingVerification) return showToast(`${selectedFeeType} verification is already pending.`, 'error');
+    if (upiRows.some((r) => String(r.utr_number || '').trim().toLowerCase() === cleanUtr.toLowerCase() && String(r.status || '').toLowerCase() !== 'rejected')) {
+      return showToast('This UTR number has already been submitted.', 'error');
+    }
+
     setSubmitting(true);
-    const { error } = await supabase.from('upi_payments').insert([{
+    const baseRow = {
       student_id: String(student.id),
       student_name: student.name,
       student_class: student.student_class,
-      fee_type: 'Tuition Fee',
+      fee_type: selectedFeeType || 'Tuition Fee',
       amount: Number(amount) || 0,
-      utr_number: utr.trim(),
+      utr_number: cleanUtr,
       status: 'Pending',
-    }]);
+    };
+    const fullRow = screenshotData ? { ...baseRow, screenshot_data: screenshotData } : baseRow;
+    let { error } = await supabase.from('upi_payments').insert([fullRow]);
+    if (error && String(error.message || '').toLowerCase().includes('screenshot')) {
+      const retry = await supabase.from('upi_payments').insert([baseRow]);
+      error = retry.error;
+    }
     if (error) showToast('UPI submit failed: ' + error.message, 'error');
     else {
-      showToast('UTR submitted! Admin will verify and issue receipt.');
+      showToast(`Submitted ${selectedFeeType}! Screenshot will auto-delete after Admin verification.`);
       setUtr('');
-      loadExtras();
+      setScreenshotData('');
+      setOcrDetected(false);
+      await loadExtras();
+      if (onPaymentSubmitted) onPaymentSubmitted();
     }
     setSubmitting(false);
   };
 
   return (
     <div className="space-y-6">
+      {/* Category-wise Paid / Due Status Grid (Paid categories NEVER show Due) */}
+      {categoryStatuses.length > 0 && (
+        <div className="editorial-panel rounded-3xl p-6 space-y-4">
+          <h3 className="text-lg font-sans tracking-tight font-bold text-[#4C1D95] flex items-center gap-2">
+            <Receipt size={18} className="text-[#7C3AED]" /> Fee Category Status
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {categoryStatuses.map((cat) => (
+              <div
+                key={cat.feeType}
+                className={`rounded-2xl p-4 border flex items-center justify-between gap-2 ${
+                  cat.isPaid
+                    ? 'bg-emerald-50 border-emerald-300'
+                    : cat.isPendingVerification
+                      ? 'bg-amber-50 border-amber-300'
+                      : 'bg-[#F5F3FF] border-[#4C1D95]/15'
+                }`}
+              >
+                <div>
+                  <p className="text-xs font-bold text-[#4C1D95]">{cat.feeType}</p>
+                  <p className="text-[11px] text-[#5B4B75] mt-0.5">
+                    {cat.isPaid
+                      ? `Paid ₹${cat.settled.toLocaleString('en-IN')} · No Due`
+                      : `Paid ₹${cat.settled.toLocaleString('en-IN')} / ₹${cat.expected.toLocaleString('en-IN')}`}
+                  </p>
+                </div>
+                {cat.isPaid ? (
+                  <span className="bg-emerald-600 text-white px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0">
+                    PAID ✓
+                  </span>
+                ) : cat.isPendingVerification ? (
+                  <span className="bg-amber-200/70 text-amber-900 px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0">
+                    VERIFYING
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedFeeType(cat.feeType); setAmount(cat.due); }}
+                    className="bg-[#F3E8FF] text-[#6D28D9] border border-[#7C3AED]/35 px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0"
+                  >
+                    DUE ₹{cat.due.toLocaleString('en-IN')}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {school.upi_id && (
         <div className="editorial-panel rounded-3xl p-6 space-y-4">
-          <h3 className="text-lg font-sans tracking-tight font-bold text-[#4C1D95] flex items-center gap-2"><QrCode size={18} className="text-[#7C3AED]" /> Pay School Fees via UPI QR</h3>
-          <div className="flex flex-col md:flex-row gap-6 items-center">
-            <div className="bg-white p-3 rounded-2xl border border-[#4C1D95]/15 shrink-0 text-center">
-              <img src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiUri)}`} alt="UPI QR" className="w-40 h-40 object-contain" />
-              <p className="text-[10px] font-mono font-bold text-[#4C1D95] mt-1">{school.upi_id}</p>
+          <h3 className="text-lg font-sans tracking-tight font-bold text-[#4C1D95] flex items-center gap-2">
+            <QrCode size={18} className="text-[#7C3AED]" /> UPI Fee Payment &amp; Screenshot Verification
+          </h3>
+
+          {allFeesPaid ? (
+            <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-4 flex items-center gap-3">
+              <CheckCircle size={24} className="text-emerald-700 shrink-0" />
+              <div>
+                <p className="font-bold text-sm text-emerald-800">All Fees Paid!</p>
+                <p className="text-xs text-emerald-700">No pending dues remaining in any fee category.</p>
+              </div>
             </div>
-            <form onSubmit={submitUtr} className="flex-1 w-full space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div><label className="text-xs font-bold text-[#5B4B75] block mb-1">Amount (₹)</label><input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="input-editorial font-bold" required /></div>
-                <div><label className="text-xs font-bold text-[#5B4B75] block mb-1">12-Digit UTR / Ref No *</label><input type="text" value={utr} onChange={(e) => setUtr(e.target.value)} placeholder="Paste UTR after payment" className="input-editorial font-mono" required /></div>
-              </div>
+          ) : (
+            <>
+              {/* Category Selector Chips */}
               <div className="flex flex-wrap gap-2">
-                <a href={upiUri} className="btn-forest px-4 py-2.5 text-xs">Open UPI App</a>
-                <button type="submit" disabled={submitting} className="btn-pink px-5 py-2.5 text-xs">{submitting ? 'Submitting...' : 'Submit UTR for Verification'}</button>
+                {categoryStatuses.map((cat) => {
+                  const sel = selectedFeeType === cat.feeType && !cat.isPaid;
+                  return (
+                    <button
+                      key={cat.feeType}
+                      type="button"
+                      disabled={cat.isPaid}
+                      onClick={() => { setSelectedFeeType(cat.feeType); if (cat.due > 0) setAmount(cat.due); }}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition ${
+                        cat.isPaid
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300 cursor-default'
+                          : sel
+                            ? 'bg-[#7C3AED] text-white border-[#7C3AED]'
+                            : cat.isPendingVerification
+                              ? 'bg-amber-50 text-amber-800 border-amber-300'
+                              : 'bg-[#F5F3FF] text-[#4C1D95] border-[#4C1D95]/15'
+                      }`}
+                    >
+                      {cat.isPaid
+                        ? `${cat.feeType} ✓ Paid`
+                        : cat.isPendingVerification
+                          ? `${cat.feeType} (Verifying)`
+                          : `${cat.feeType} · ₹${cat.due}`}
+                    </button>
+                  );
+                })}
               </div>
-              {upiRows.length > 0 && (
-                <div className="pt-2 space-y-1">
-                  {upiRows.slice(0, 3).map((r) => (
-                    <div key={r.id} className="flex justify-between text-xs bg-[#F5F3FF] px-3 py-1.5 rounded-xl">
-                      <span className="font-mono">₹{r.amount} · UTR {r.utr_number}</span>
-                      <span className={`font-bold ${r.status === 'Approved' ? 'text-emerald-700' : r.status === 'Rejected' ? 'text-rose-700' : 'text-amber-700'}`}>{r.status}</span>
+
+              {activeCategory?.isPendingVerification ? (
+                <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 text-xs font-semibold text-amber-900">
+                  Your {selectedFeeType} screenshot &amp; UTR are submitted and awaiting Admin verification.
+                </div>
+              ) : (
+                <div className="flex flex-col md:flex-row gap-6 items-start">
+                  <div className="bg-white p-3 rounded-2xl border border-[#4C1D95]/15 shrink-0 text-center mx-auto md:mx-0">
+                    <img src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiUri)}`} alt="UPI QR" className="w-40 h-40 object-contain" />
+                    <p className="text-[10px] font-mono font-bold text-[#4C1D95] mt-1">{school.upi_id}</p>
+                    <a href={upiUri} className="btn-forest px-4 py-1.5 text-[11px] inline-block mt-2">Open UPI App</a>
+                  </div>
+
+                  <form onSubmit={submitUtr} className="flex-1 w-full space-y-3">
+                    {/* Screenshot Upload + Automatic OCR UTR Box */}
+                    <div className="bg-[#F5F3FF] border border-[#7C3AED]/30 rounded-2xl p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#4C1D95] flex items-center gap-1.5">
+                          <Sparkles size={14} className="text-[#7C3AED]" /> Upload Payment Screenshot (Auto-UTR OCR)
+                        </span>
+                        {screenshotData && (
+                          <button type="button" onClick={() => { setScreenshotData(''); setOcrDetected(false); }} className="text-[11px] font-bold text-rose-600">
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <label className="cursor-pointer flex items-center justify-center gap-2 border-2 border-dashed border-[#7C3AED]/45 hover:border-[#7C3AED] rounded-xl py-2.5 px-3 text-xs font-bold text-[#6D28D9] bg-white/80 transition">
+                        {scanningOcr ? (
+                          <><Loader2 size={15} className="animate-spin" /> Scanning screenshot for UTR...</>
+                        ) : (
+                          <><UploadCloud size={15} /> {screenshotData ? 'Change Payment Screenshot' : 'Choose Payment Screenshot'}</>
+                        )}
+                        <input type="file" accept="image/*" onChange={handleScreenshotUpload} disabled={scanningOcr} className="hidden" />
+                      </label>
+                      {screenshotData && (
+                        <div className="flex items-center gap-3">
+                          <img src={screenshotData} alt="Payment proof" className="w-14 h-14 rounded-xl object-cover border border-[#4C1D95]/20 shrink-0" />
+                          <div className="text-[11px]">
+                            <p className={`font-bold ${ocrDetected ? 'text-emerald-700' : 'text-[#4C1D95]'}`}>
+                              {ocrDetected ? 'UTR auto-detected from screenshot ✓' : 'Screenshot attached'}
+                            </p>
+                            <p className="text-[#7E6E99]">Auto-deletes right after Admin verifies your payment.</p>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  ))}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-xs font-bold text-[#5B4B75] block mb-1">Amount (₹)</label>
+                        <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="input-editorial font-bold" required />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-[#5B4B75] block mb-1">12-Digit UTR / Ref No *</label>
+                        <input type="text" value={utr} onChange={(e) => setUtr(e.target.value)} placeholder="Auto-filled from screenshot" className="input-editorial font-mono" required />
+                      </div>
+                    </div>
+
+                    <button type="submit" disabled={submitting || scanningOcr} className="btn-pink px-5 py-2.5 text-xs w-full sm:w-auto">
+                      {submitting ? 'Submitting...' : `Submit ${selectedFeeType} for Verification`}
+                    </button>
+                  </form>
                 </div>
               )}
-            </form>
-          </div>
+            </>
+          )}
+
+          {upiRows.length > 0 && (
+            <div className="pt-2 border-t border-[#4C1D95]/10 space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7E6E99]">Recent Verification History</p>
+              {upiRows.slice(0, 4).map((r) => {
+                const isDone = r.status === 'Approved' || r.status === 'Rejected';
+                return (
+                  <div key={r.id} className="flex flex-wrap justify-between items-center gap-2 text-xs bg-[#F5F3FF] px-3 py-2 rounded-xl">
+                    <span className="font-mono">
+                      <strong>{r.fee_type}</strong> · ₹{r.amount} · UTR {r.utr_number}
+                      {isDone && <span className="text-[#7E6E99] font-sans ml-1.5">(Screenshot deleted ✓)</span>}
+                    </span>
+                    <span className={`font-bold ${r.status === 'Approved' ? 'text-emerald-700' : r.status === 'Rejected' ? 'text-rose-700' : 'text-amber-700'}`}>
+                      {r.status === 'Approved' ? 'PAID ✓' : r.status}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

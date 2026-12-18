@@ -136,14 +136,14 @@ data class AppUiState(
                 if (admDue > 0.0) list.add(PendingDueItem(st, "Admission Fee", admDue))
 
                 listOf("Term 1 Exam Fee", "Term 2 Exam Fee", "Term 3 Exam Fee", "Custom Fee").forEach { head ->
-                    val otherTx = studentTx.filter { it.feeType == head }
-                    if (otherTx.isNotEmpty()) {
-                        val expected = Formatters.expectedFeeForHead(head, cfg, monthlyFee, admFee).let {
-                            if (it > 0.0) it else otherTx.first().amount
-                        }
-                        val settled = otherTx.sumOf { it.effectiveSettled }
-                        val due = max(0.0, expected - settled)
-                        if (due > 0.0) list.add(PendingDueItem(st, head, due))
+                    val otherTx = studentTx.filter { it.feeType.equals(head, ignoreCase = true) }
+                    val expected = Formatters.expectedFeeForHead(head, cfg, monthlyFee, admFee).let {
+                        if (it > 0.0) it else (otherTx.firstOrNull()?.amount ?: 0.0)
+                    }
+                    val settled = otherTx.sumOf { it.effectiveSettled }
+                    val due = max(0.0, expected - settled)
+                    if (expected > 0.0 && due > 0.0) {
+                        list.add(PendingDueItem(st, head, due))
                     }
                 }
             }
@@ -1047,30 +1047,62 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ==================== V2.4: UPI VERIFICATION, EXPENSES, PAYROLL, HOMEWORK, TIMETABLE ====================
 
-    fun submitStudentUpiPayment(feeType: String, amount: Double, utrNumber: String, onDone: () -> Unit) {
+    fun submitStudentUpiPayment(
+        feeType: String,
+        amount: Double,
+        utrNumber: String,
+        screenshotData: String = "",
+        onDone: () -> Unit
+    ) {
         val st = _ui.value.session?.student ?: return
-        if (amount <= 0.0 || utrNumber.trim().length < 6) {
+        val cleanHead = feeType.ifBlank { "Tuition Fee" }
+        val cleanUtr = utrNumber.trim()
+        if (amount <= 0.0 || cleanUtr.length < 6) {
             showToast("Enter a valid amount and UTR / Transaction Reference number.", isError = true)
             return
         }
+        val statuses = Formatters.computeFeeCategoryStatuses(
+            st,
+            _ui.value.findClassConfig(st.studentClass),
+            _ui.value.studentPortal.transactions,
+            _ui.value.studentPortal.upiPayments
+        )
+        val targetStatus = statuses.firstOrNull { it.feeType.equals(cleanHead, ignoreCase = true) }
+        if (targetStatus?.isPaid == true) {
+            showToast("$cleanHead is already PAID! No due remaining.", isError = true)
+            return
+        }
+        if (targetStatus?.isPendingVerification == true) {
+            showToast("$cleanHead verification is already pending Admin approval.", isError = true)
+            return
+        }
+        if (_ui.value.studentPortal.upiPayments.any {
+                it.utrNumber.equals(cleanUtr, ignoreCase = true) && !it.status.equals("Rejected", ignoreCase = true)
+            }
+        ) {
+            showToast("This UTR number has already been submitted.", isError = true)
+            return
+        }
+
         viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val req = UpiPaymentRequest(
                 studentId = st.id,
                 studentName = st.name,
                 studentClass = st.studentClass,
-                feeType = feeType.ifBlank { "Tuition Fee" },
+                feeType = cleanHead,
                 amount = amount,
-                utrNumber = utrNumber.trim()
+                utrNumber = cleanUtr,
+                screenshotData = screenshotData
             )
             val res = repo.submitUpiPayment(req)
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
-                showToast("UPI payment submitted! Awaiting Admin verification.")
+                showToast("Payment submitted for $cleanHead! Screenshot will auto-delete after verification.")
                 onDone()
                 refreshAll()
             }.onFailure { err ->
-                showToast(err.message ?: "Failed to submit UPI payment. Run v2.4 SQL migration.", isError = true)
+                showToast(err.message ?: "Failed to submit UPI payment.", isError = true)
             }
         }
     }
@@ -1078,20 +1110,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun approveUpiPayment(req: UpiPaymentRequest) {
         viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
+            val cleanHead = req.feeType.ifBlank { "Tuition Fee" }
+            val st = _ui.value.students.firstOrNull { it.id == req.studentId }
+            val cfg = _ui.value.findClassConfig(st?.studentClass ?: req.studentClass)
+            val aMonthly = st?.agreedMonthlyFee ?: (cfg?.tuitionFee ?: 0.0)
+            val aAdm = st?.agreedAdmissionFee ?: (cfg?.admissionFee ?: 0.0)
+            val expected = Formatters.expectedFeeForHead(cleanHead, cfg, aMonthly, aAdm)
+            val alreadySettled = _ui.value.transactions
+                .filter { it.studentId == req.studentId && it.feeType.equals(cleanHead, ignoreCase = true) }
+                .sumOf { it.effectiveSettled }
+            val remainingAfterPay = kotlin.math.max(0.0, expected - (alreadySettled + req.amount))
             val tx = ErpTransaction(
                 studentId = req.studentId,
-                feeType = req.feeType.ifBlank { "Tuition Fee" },
-                amount = req.amount,
+                feeType = cleanHead,
+                amount = kotlin.math.max(expected, req.amount),
                 discount = 0.0,
-                finalAmount = req.amount,
+                finalAmount = kotlin.math.max(expected, req.amount),
                 paidAmount = req.amount,
-                pendingAmount = 0.0,
-                status = "Paid"
+                pendingAmount = remainingAfterPay,
+                status = if (remainingAfterPay <= 0.0) "Paid" else "Pending"
             )
             val ins = repo.insertTransactions(listOf(tx), token())
             if (ins.isSuccess) {
-                repo.updateUpiPaymentStatus(req.id, "Approved", token())
-                showToast("UPI payment approved & receipt recorded for ${req.studentName}!")
+                repo.updateUpiPaymentStatus(req.id, "Approved", token(), deleteScreenshot = true)
+                showToast("$cleanHead marked PAID & screenshot auto-deleted!")
                 refreshAll()
             } else {
                 showToast(ins.exceptionOrNull()?.message ?: "Failed to approve payment.", isError = true)
@@ -1102,9 +1144,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun rejectUpiPayment(req: UpiPaymentRequest) {
         viewModelScope.launch(safeHandler) {
-            val res = repo.updateUpiPaymentStatus(req.id, "Rejected", token())
+            _ui.update { it.copy(isSubmitting = true) }
+            val res = repo.updateUpiPaymentStatus(req.id, "Rejected", token(), deleteScreenshot = true)
+            _ui.update { it.copy(isSubmitting = false) }
             if (res.isSuccess) {
-                showToast("UPI payment request rejected.")
+                showToast("Request rejected & screenshot deleted.")
                 refreshAll()
             } else {
                 showToast(res.exceptionOrNull()?.message ?: "Action failed.", isError = true)

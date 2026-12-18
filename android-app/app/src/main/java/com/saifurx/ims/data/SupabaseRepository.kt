@@ -901,7 +901,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
     }
 
     suspend fun submitUpiPayment(req: UpiPaymentRequest): Result<Unit> = withContext(Dispatchers.IO) {
-        val payload = JSONObject().apply {
+        val basePayload = JSONObject().apply {
             put("student_id", req.studentId)
             put("student_name", req.studentName.trim())
             put("student_class", req.studentClass.trim())
@@ -910,13 +910,45 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             put("utr_number", req.utrNumber.trim())
             put("status", "Pending")
         }
-        executePost("${baseUrl()}/rest/v1/upi_payments", payload.toString(), null)
+        val fullPayload = JSONObject(basePayload.toString()).apply {
+            if (req.screenshotData.isNotBlank()) put("screenshot_data", req.screenshotData)
+            if (req.screenshotUrl.isNotBlank()) put("screenshot_url", req.screenshotUrl)
+        }
+        val res = executePost("${baseUrl()}/rest/v1/upi_payments", fullPayload.toString(), null)
+        if (res.isFailure && (res.exceptionOrNull()?.message?.contains("screenshot", ignoreCase = true) == true)) {
+            executePost("${baseUrl()}/rest/v1/upi_payments", basePayload.toString(), null)
+        } else {
+            res
+        }
     }
 
-    suspend fun updateUpiPaymentStatus(id: String, status: String, token: String?): Result<Unit> =
+    suspend fun updateUpiPaymentStatus(
+        id: String,
+        status: String,
+        token: String?,
+        deleteScreenshot: Boolean = true
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
-            val payload = JSONObject().apply { put("status", status) }
-            executePatch("${baseUrl()}/rest/v1/upi_payments?id=eq.${enc(id)}", payload.toString(), token)
+            val fullPayload = JSONObject().apply {
+                put("status", status)
+                if (deleteScreenshot) {
+                    put("screenshot_data", JSONObject.NULL)
+                    put("screenshot_url", JSONObject.NULL)
+                    put("verified_at", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    }.format(java.util.Date()))
+                }
+            }
+            val res = executePatch("${baseUrl()}/rest/v1/upi_payments?id=eq.${enc(id)}", fullPayload.toString(), token)
+            if (res.isFailure && (
+                res.exceptionOrNull()?.message?.contains("screenshot", ignoreCase = true) == true ||
+                res.exceptionOrNull()?.message?.contains("verified_at", ignoreCase = true) == true
+            )) {
+                val fallbackPayload = JSONObject().apply { put("status", status) }
+                executePatch("${baseUrl()}/rest/v1/upi_payments?id=eq.${enc(id)}", fallbackPayload.toString(), token)
+            } else {
+                res
+            }
         }
 
     suspend fun fetchExpenses(token: String? = null): List<ExpenseRecord> = withContext(Dispatchers.IO) {
@@ -1229,7 +1261,10 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             amount = o.optDouble("amount", 0.0),
             utrNumber = o.str("utr_number"),
             status = o.str("status", "Pending"),
-            createdAt = o.str("created_at")
+            createdAt = o.str("created_at"),
+            screenshotData = o.str("screenshot_data"),
+            screenshotUrl = o.str("screenshot_url"),
+            verifiedAt = o.str("verified_at")
         )
     }
 

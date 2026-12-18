@@ -177,6 +177,15 @@ data class StudentPortalBundle(
     val timetable: List<TimetableSlot> = emptyList()
 )
 
+data class FeeCategoryStatus(
+    val feeType: String,
+    val expected: Double,
+    val settled: Double,
+    val due: Double,
+    val isPaid: Boolean,
+    val isPendingVerification: Boolean
+)
+
 data class UpiPaymentRequest(
     val id: String = "",
     val studentId: String = "",
@@ -186,8 +195,14 @@ data class UpiPaymentRequest(
     val amount: Double = 0.0,
     val utrNumber: String = "",
     val status: String = "Pending",
-    val createdAt: String = ""
-)
+    val createdAt: String = "",
+    val screenshotData: String = "",
+    val screenshotUrl: String = "",
+    val verifiedAt: String = ""
+) {
+    val hasScreenshot: Boolean
+        get() = screenshotData.isNotBlank() || screenshotUrl.isNotBlank()
+}
 
 data class ExpenseRecord(
     val id: String = "",
@@ -433,6 +448,39 @@ object Formatters {
         pct >= 40.0 -> "C"
         pct >= 33.0 -> "D"
         else -> "F"
+    }
+
+    fun computeFeeCategoryStatuses(
+        student: StudentRecord,
+        config: ClassConfig?,
+        transactions: List<ErpTransaction>,
+        upiRequests: List<UpiPaymentRequest> = emptyList()
+    ): List<FeeCategoryStatus> {
+        val agreedMonthly = student.agreedMonthlyFee ?: (config?.tuitionFee ?: 0.0)
+        val agreedAdmission = student.agreedAdmissionFee ?: (config?.admissionFee ?: 0.0)
+        return FEE_HEADS.mapNotNull { head ->
+            val expected = expectedFeeForHead(head, config, agreedMonthly, agreedAdmission)
+            val settled = transactions
+                .filter { it.feeType.equals(head, ignoreCase = true) }
+                .sumOf { it.effectiveSettled }
+            val due = kotlin.math.max(0.0, expected - settled)
+            val isPaid = (expected > 0.0 && due <= 0.0) || (settled > 0.0 && due <= 0.0)
+            val isPendingVer = !isPaid && upiRequests.any {
+                it.feeType.equals(head, ignoreCase = true) && it.status.equals("Pending", ignoreCase = true)
+            }
+            if (expected > 0.0 || settled > 0.0 || isPendingVer || head == "Tuition Fee") {
+                FeeCategoryStatus(
+                    feeType = head,
+                    expected = expected,
+                    settled = settled,
+                    due = if (isPaid) 0.0 else due,
+                    isPaid = isPaid,
+                    isPendingVerification = isPendingVer
+                )
+            } else {
+                null
+            }
+        }
     }
 
     fun expectedFeeForHead(

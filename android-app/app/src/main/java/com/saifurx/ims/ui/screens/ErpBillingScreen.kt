@@ -1,6 +1,14 @@
 package com.saifurx.ims.ui.screens
 
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Image
+import com.saifurx.ims.ocr.UtrOcrHelper
+
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -112,6 +120,7 @@ fun ErpBillingScreen(
     var discountStr by remember { mutableStateOf("0") }
     var receivingStr by remember { mutableStateOf("0") }
     var editingTx by remember { mutableStateOf<ErpTransaction?>(null) }
+    var previewScreenshotBmp by remember { mutableStateOf<Pair<String, Bitmap>?>(null) }
 
     val classStudents = remember(selectedClass, state.activeStudents) {
         if (selectedClass.isBlank()) emptyList()
@@ -321,6 +330,56 @@ fun ErpBillingScreen(
                                     )
                                 }
                             }
+                            val ssBmp = remember(req.id, req.screenshotData) {
+                                if (req.screenshotData.isNotBlank()) UtrOcrHelper.decodeScreenshotBitmap(req.screenshotData) else null
+                            }
+                            if (isPending && ssBmp != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.cardAlt)
+                                        .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                                        .clickable { previewScreenshotBmp = "${req.studentName} · UTR ${req.utrNumber}" to ssBmp }
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Image(
+                                        bitmap = ssBmp.asImageBitmap(),
+                                        contentDescription = "Payment Screenshot",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .border(1.dp, palette.hotPink.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(Icons.Rounded.Image, null, tint = palette.hotPink, modifier = Modifier.size(14.dp))
+                                            Text("Payment Screenshot Attached", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                        }
+                                        Text("Tap to inspect full screenshot · Auto-deletes after verify", fontSize = 10.sp, color = palette.textMuted)
+                                    }
+                                }
+                            } else if (!isPending) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(palette.cardAlt)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Rounded.DeleteSweep, null, tint = palette.emeraldText, modifier = Modifier.size(13.dp))
+                                    Text(
+                                        "Verified · Screenshot auto-deleted ✓",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                            }
                             if (isPending) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
@@ -328,17 +387,18 @@ fun ErpBillingScreen(
                                         enabled = !state.isSubmitting,
                                         shape = CircleShape,
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF047857)),
-                                        modifier = Modifier.weight(1f).height(36.dp)
+                                        modifier = Modifier.weight(1f).height(38.dp)
                                     ) {
                                         Icon(Icons.Rounded.CheckCircle, null, tint = Color.White, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(5.dp))
-                                        Text("Approve & Credit", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Verify & Mark Paid", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                     OutlinedButton(
                                         onClick = { onRejectUpi(req) },
+                                        enabled = !state.isSubmitting,
                                         shape = CircleShape,
                                         border = BorderStroke(1.dp, palette.roseText),
-                                        modifier = Modifier.height(36.dp)
+                                        modifier = Modifier.height(38.dp)
                                     ) {
                                         Icon(Icons.Rounded.Close, null, tint = palette.roseText, modifier = Modifier.size(15.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -588,20 +648,48 @@ fun ErpBillingScreen(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Collect Payment", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
 
-                            // Fee Heads Multi-Select
+                            // Fee Heads Multi-Select with Live PAID / DUE Status per Category
+                            val mVal = agreedMonthlyStr.toDoubleOrNull() ?: 0.0
+                            val aVal = agreedAdmissionStr.toDoubleOrNull() ?: 0.0
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Formatters.FEE_HEADS.forEach { head ->
+                                    val expectedHead = Formatters.expectedFeeForHead(head, selectedClassCfg, mVal, aVal)
+                                    val settledHead = studentTx.filter { it.feeType.equals(head, ignoreCase = true) }.sumOf { it.effectiveSettled }
+                                    val dueHead = max(0.0, expectedHead - settledHead)
+                                    val isHeadPaid = (expectedHead > 0.0 && dueHead <= 0.0) || (settledHead > 0.0 && dueHead <= 0.0)
                                     val sel = selectedFeeHeads.contains(head)
+
+                                    val bg = when {
+                                        sel -> palette.forestBg
+                                        isHeadPaid -> palette.emeraldTintBg
+                                        else -> palette.cardAlt
+                                    }
+                                    val fg = when {
+                                        sel -> Color(0xFFFAF8FF)
+                                        isHeadPaid -> palette.emeraldText
+                                        else -> palette.textSecondary
+                                    }
+                                    val bdr = when {
+                                        sel -> palette.forestBg
+                                        isHeadPaid -> palette.emeraldText.copy(alpha = 0.45f)
+                                        else -> palette.border
+                                    }
+                                    val chipText = when {
+                                        isHeadPaid -> "$head · ✓ Paid"
+                                        dueHead > 0.0 -> "$head · Due ₹${dueHead.roundToLong()}"
+                                        else -> head
+                                    }
+
                                     Surface(
                                         shape = CircleShape,
-                                        color = if (sel) palette.forestBg else palette.cardAlt,
-                                        border = BorderStroke(1.dp, if (sel) palette.forestBg else palette.border),
+                                        color = bg,
+                                        border = BorderStroke(1.dp, bdr),
                                         modifier = Modifier.clip(CircleShape).clickable {
                                             val next = if (sel) selectedFeeHeads - head else selectedFeeHeads + head
-                                            selectedFeeHeads = if (next.isEmpty()) listOf("Tuition Fee") else next
+                                            selectedFeeHeads = if (next.isEmpty()) listOf(head) else next
                                             val due = recomputeSuggestedDue(
                                                 selectedStudent,
                                                 selectedFeeHeads,
@@ -613,7 +701,7 @@ fun ErpBillingScreen(
                                             receivingStr = due.roundToLong().toString()
                                         }
                                     ) {
-                                        Text(head, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFFAF8FF) else palette.textSecondary, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
+                                        Text(chipText, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = fg, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
                                     }
                                 }
                             }
@@ -837,6 +925,41 @@ fun ErpBillingScreen(
             onDismiss = { editingTx = null },
             onSave = { updated ->
                 onUpdateTx(updated) { editingTx = null }
+            }
+        )
+    }
+
+    previewScreenshotBmp?.let { (caption, bmp) ->
+        AlertDialog(
+            onDismissRequest = { previewScreenshotBmp = null },
+            containerColor = palette.card,
+            title = {
+                Text(
+                    text = caption,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+            },
+            text = {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "Full Payment Screenshot",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(380.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.Black)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { previewScreenshotBmp = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink)
+                ) {
+                    Text("Close", color = Color.White, fontWeight = FontWeight.Bold)
+                }
             }
         )
     }

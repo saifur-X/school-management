@@ -15,3 +15,8 @@
 # AndroidX Biometric / Fingerprint Authentication
 -keep class androidx.biometric.** { *; }
 -dontwarn androidx.biometric.**
+
+# Google ML Kit Text Recognition (On-Device Payment Screenshot OCR)
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
