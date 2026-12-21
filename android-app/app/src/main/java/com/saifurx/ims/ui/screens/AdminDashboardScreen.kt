@@ -238,7 +238,6 @@ fun AdminDashboardScreen(
     val isMoreSubSection = bottomTabs.none { it.section == activeSection }
 
     Scaffold(
-    Scaffold(
         containerColor = palette.canvas,
         topBar = {
             Column(
