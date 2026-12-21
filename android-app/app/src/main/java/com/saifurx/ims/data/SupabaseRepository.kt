@@ -642,6 +642,24 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     // ==================== ATTENDANCE ====================
 
+    suspend fun fetchMarkedClassesForDate(date: String, token: String?): Set<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val arr = executeGetArray(
+                    "${baseUrl()}/rest/v1/attendance?date=eq.${enc(date)}&select=class_name",
+                    token
+                )
+                val set = LinkedHashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val c = arr.getJSONObject(i).str("class_name").trim()
+                    if (c.isNotBlank()) set.add(c)
+                }
+                set
+            } catch (_: Exception) {
+                emptySet()
+            }
+        }
+
     suspend fun fetchDailyAttendance(className: String, date: String, token: String?): Map<String, String> =
         withContext(Dispatchers.IO) {
             val arr = executeGetArray(

@@ -78,6 +78,10 @@ import com.saifurx.ims.ui.components.PersonAvatar
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
 import java.net.URLEncoder
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import com.saifurx.ims.data.StudentRecord
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -96,6 +100,8 @@ private data class AttendancePerson(
 @Composable
 fun AttendanceScreen(
     state: AppUiState,
+    initialClass: String? = null,
+    onInspectStudent: ((StudentRecord) -> Unit)? = null,
     onLoadDaily: (String, String) -> Unit,
     onLoadMonthly: (String, String) -> Unit,
     onSetDayType: (String, String) -> Unit,
@@ -110,7 +116,14 @@ fun AttendanceScreen(
     var viewMode by remember { mutableStateOf("daily") } // "daily" | "monthly"
     var selectedDate by remember { mutableStateOf(Formatters.todayIso()) }
     var selectedMonth by remember { mutableStateOf(Formatters.currentYearMonth()) }
-    var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull() ?: "Class 1") }
+    var selectedClass by remember { mutableStateOf(initialClass?.takeIf { it.isNotBlank() } ?: state.activeClasses.firstOrNull() ?: "Class 1") }
+    LaunchedEffect(initialClass) {
+        if (!initialClass.isNullOrBlank()) {
+            mode = "students"
+            viewMode = "daily"
+            selectedClass = initialClass
+        }
+    }
     var scanInput by remember { mutableStateOf("") }
     var continuousMode by remember { mutableStateOf(true) }
 
@@ -402,23 +415,59 @@ fun AttendanceScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (viewMode == "daily") {
-                            OutlinedButton(
-                                onClick = {
-                                    val parts = selectedDate.split("-")
-                                    val y = parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
-                                    val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
-                                    val d = parts.getOrNull(2)?.toIntOrNull() ?: 1
-                                    DatePickerDialog(context, { _, ny, nm, nd ->
-                                        selectedDate = String.format(Locale.US, "%04d-%02d-%02d", ny, nm + 1, nd)
-                                    }, y, m, d).show()
-                                },
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, palette.border),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Rounded.CalendarToday, null, tint = palette.hotPink, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(selectedDate, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = palette.textPrimary)
+                            fun shiftDate(deltaDays: Int) {
+                                runCatching {
+                                    val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                                    val parsed = fmt.parse(selectedDate) ?: return
+                                    val cal = Calendar.getInstance().apply {
+                                        time = parsed
+                                        add(Calendar.DAY_OF_MONTH, deltaDays)
+                                    }
+                                    selectedDate = fmt.format(cal.time)
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.cardAlt)
+                                        .border(0.8.dp, palette.border, CircleShape)
+                                        .clickable { shiftDate(-1) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.ChevronLeft, "Previous day", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val parts = selectedDate.split("-")
+                                        val y = parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)
+                                        val m = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
+                                        val d = parts.getOrNull(2)?.toIntOrNull() ?: 1
+                                        DatePickerDialog(context, { _, ny, nm, nd ->
+                                            selectedDate = String.format(Locale.US, "%04d-%02d-%02d", ny, nm + 1, nd)
+                                        }, y, m, d).show()
+                                    },
+                                    shape = CircleShape,
+                                    border = BorderStroke(0.8.dp, palette.border),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Icon(Icons.Rounded.CalendarToday, null, tint = palette.hotPink, modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(selectedDate, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = palette.textPrimary)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.cardAlt)
+                                        .border(0.8.dp, palette.border, CircleShape)
+                                        .clickable { shiftDate(1) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.ChevronRight, "Next day", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
+                                }
                             }
 
                             Button(
@@ -602,7 +651,13 @@ fun AttendanceScreen(
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = mode == "students" && onInspectStudent != null) {
+                                    val found = state.activeStudents.firstOrNull { it.id == person.id }
+                                    if (found != null) onInspectStudent?.invoke(found)
+                                }
                         ) {
                             PersonAvatar(photoUrl = person.photoUrl, size = 40.dp)
                             Column(modifier = Modifier.weight(1f)) {

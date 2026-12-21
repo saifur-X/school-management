@@ -490,11 +490,13 @@ fun ToastBanner(
     message: String?,
     isError: Boolean,
     onDismiss: () -> Unit,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    LaunchedEffect(message) {
+    LaunchedEffect(message, actionLabel) {
         if (message != null) {
-            delay(3200L)
+            delay(if (actionLabel != null) 4200L else 3000L)
             onDismiss()
         }
     }
@@ -506,28 +508,47 @@ fun ToastBanner(
         modifier = modifier
     ) {
         Surface(
-            shape = CircleShape,
-            color = if (isError) Color(0xFFE11D48) else Color(0xFF162420),
-            border = BorderStroke(1.dp, if (isError) Color(0x55FFFFFF) else Color(0x882DD4BF)),
-            shadowElevation = 8.dp
+            shape = RoundedCornerShape(14.dp),
+            color = if (isError) Color(0xFFBE123C) else Color(0xFF162420),
+            border = BorderStroke(0.8.dp, if (isError) Color(0x55FFFFFF) else Color(0x662DD4BF)),
+            shadowElevation = 6.dp
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
                     imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
                     contentDescription = null,
                     tint = if (isError) Color.White else Color(0xFF5EEAD4),
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
                 Text(
                     text = message.orEmpty(),
-                    color = Color(0xFFF8FAFC),
+                    color = Color(0xFFF6F6F3),
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
+                if (!actionLabel.isNullOrBlank() && onAction != null) {
+                    Text(
+                        text = actionLabel.uppercase(),
+                        color = Color(0xFF5EEAD4),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x22FFFFFF))
+                            .clickable {
+                                onAction()
+                                onDismiss()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
         }
     }

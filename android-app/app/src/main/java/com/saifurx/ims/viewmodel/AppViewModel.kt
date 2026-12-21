@@ -77,12 +77,21 @@ data class AppUiState(
     val homeworkList: List<HomeworkRecord> = emptyList(),
     val timetableList: List<TimetableSlot> = emptyList(),
 
+    // v5.0: Live sync telemetry, today marked classes & 360 inspector state
+    val lastSyncedAtMs: Long = 0L,
+    val todayMarkedClasses: Set<String> = emptySet(),
+    val inspectorStudentId: String? = null,
+    val inspectorBundle: StudentPortalBundle = StudentPortalBundle(),
+    val inspectorLoading: Boolean = false,
+
     // Global status & feedback
     val isLoading: Boolean = false,
     val isSubmitting: Boolean = false,
     val authError: String? = null,
     val toastMessage: String? = null,
-    val toastIsError: Boolean = false
+    val toastIsError: Boolean = false,
+    val toastActionLabel: String? = null,
+    val toastAction: (() -> Unit)? = null
 ) {
     val activeStudents: List<StudentRecord>
         get() = students.filter { it.isActive }
@@ -287,9 +296,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearAuthError() = _ui.update { it.copy(authError = null) }
-    fun dismissToast() = _ui.update { it.copy(toastMessage = null) }
+    fun dismissToast() = _ui.update { it.copy(toastMessage = null, toastActionLabel = null, toastAction = null) }
     fun showToast(msg: String, isError: Boolean = false) =
-        _ui.update { it.copy(toastMessage = msg, toastIsError = isError) }
+        _ui.update { it.copy(toastMessage = msg, toastIsError = isError, toastActionLabel = null, toastAction = null) }
+    fun showUndoToast(msg: String, actionLabel: String = "Undo", action: () -> Unit) =
+        _ui.update { it.copy(toastMessage = msg, toastIsError = false, toastActionLabel = actionLabel, toastAction = action) }
 
     fun saveServerConfig(url: String, anonKey: String) {
         val cleanUrl = url.trim().trimEnd('/')
@@ -450,6 +461,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 classConfigs = cfgDef.await(),
                                 notices = noticeDef.await(),
                                 studentPortal = bundleDef.await(),
+                                lastSyncedAtMs = System.currentTimeMillis(),
                                 isLoading = false
                             )
                         }
@@ -492,6 +504,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         val expDef = async { runCatching { repo.fetchExpenses(tok) }.getOrElse { _ui.value.expenses } }
                         val hwDef = async { runCatching { repo.fetchHomework(tok) }.getOrElse { _ui.value.homeworkList } }
                         val ttDef = async { runCatching { repo.fetchTimetables(tok) }.getOrElse { _ui.value.timetableList } }
+                        val todayMarkedDef = async { runCatching { repo.fetchMarkedClassesForDate(Formatters.todayIso(), tok) }.getOrElse { _ui.value.todayMarkedClasses } }
 
                         val freshSchool = schoolDef.await()
                         if (freshSchool != null) store.saveSchoolCache(freshSchool)
@@ -509,6 +522,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 expenses = expDef.await(),
                                 homeworkList = hwDef.await(),
                                 timetableList = ttDef.await(),
+                                todayMarkedClasses = todayMarkedDef.await(),
+                                lastSyncedAtMs = System.currentTimeMillis(),
                                 isLoading = false
                             )
                         }
@@ -705,16 +720,74 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markSingleAttendance(personId: String, className: String, date: String, status: String) {
         if (personId.isBlank()) return
+        val prevStatus = _ui.value.dailyAttendance[personId]
+        val isToday = date == Formatters.todayIso()
         _ui.update { state ->
-            state.copy(dailyAttendance = state.dailyAttendance + (personId to status))
+            state.copy(
+                dailyAttendance = state.dailyAttendance + (personId to status),
+                todayMarkedClasses = if (isToday) state.todayMarkedClasses + className else state.todayMarkedClasses
+            )
         }
         viewModelScope.launch(safeHandler) {
             val res = repo.upsertAttendanceBatch(
                 listOf(AttendanceRecord(studentId = personId, className = className, date = date, status = status)),
                 token()
             )
-            if (res.isFailure) showToast(res.exceptionOrNull()?.message ?: "Failed to save attendance.", isError = true)
+            if (res.isFailure) {
+                _ui.update { state ->
+                    val rolled = state.dailyAttendance.toMutableMap()
+                    if (prevStatus == null) rolled.remove(personId) else rolled[personId] = prevStatus
+                    state.copy(dailyAttendance = rolled)
+                }
+                showToast(res.exceptionOrNull()?.message ?: "Failed to save attendance.", isError = true)
+            } else if (prevStatus != null && prevStatus != status) {
+                showUndoToast("Marked $status", "Undo") {
+                    markSingleAttendance(personId, className, date, prevStatus)
+                }
+            }
         }
+    }
+
+    fun loadStudentInspector(student: StudentRecord) {
+        if (student.id.isBlank()) return
+        _ui.update {
+            it.copy(
+                inspectorStudentId = student.id,
+                inspectorLoading = true,
+                inspectorBundle = StudentPortalBundle()
+            )
+        }
+        viewModelScope.launch(safeHandler) {
+            val bundle = runCatching {
+                repo.fetchStudentPortalData(student.id, student.studentClass)
+            }.getOrElse { StudentPortalBundle() }
+            if (_ui.value.inspectorStudentId == student.id) {
+                _ui.update { it.copy(inspectorBundle = bundle, inspectorLoading = false) }
+            }
+        }
+    }
+
+    fun markStudentAttendanceFromInspector(student: StudentRecord, status: String) {
+        val today = Formatters.todayIso()
+        val existingAtt = _ui.value.inspectorBundle.attendance.toMutableList()
+        val idx = existingAtt.indexOfFirst { it.date == today }
+        val newRec = AttendanceRecord(studentId = student.id, className = student.studentClass, date = today, status = status)
+        if (idx >= 0) existingAtt[idx] = newRec else existingAtt.add(0, newRec)
+        _ui.update { state ->
+            state.copy(
+                inspectorBundle = state.inspectorBundle.copy(attendance = existingAtt),
+                todayMarkedClasses = state.todayMarkedClasses + student.studentClass
+            )
+        }
+        viewModelScope.launch(safeHandler) {
+            val res = repo.upsertAttendanceBatch(listOf(newRec), token())
+            if (res.isSuccess) showToast("${student.name} marked $status today")
+            else showToast(res.exceptionOrNull()?.message ?: "Failed to update attendance", isError = true)
+        }
+    }
+
+    fun clearStudentInspector() {
+        _ui.update { it.copy(inspectorStudentId = null, inspectorLoading = false) }
     }
 
     fun markBulkAttendance(ids: List<String>, className: String, date: String, status: String) {
@@ -725,7 +798,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val updated = _ui.value.dailyAttendance.toMutableMap()
         validIds.forEach { updated[it] = status }
-        _ui.update { it.copy(dailyAttendance = updated, isSubmitting = true) }
+        _ui.update {
+            it.copy(
+                dailyAttendance = updated,
+                todayMarkedClasses = if (date == Formatters.todayIso()) it.todayMarkedClasses + className else it.todayMarkedClasses,
+                isSubmitting = true
+            )
+        }
 
         viewModelScope.launch(safeHandler) {
             val batch = validIds.map { AttendanceRecord(studentId = it, className = className, date = date, status = status) }
@@ -1034,12 +1113,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteNotice(id: String) {
+        val removed = _ui.value.notices.firstOrNull { it.id == id }
+        _ui.update { state -> state.copy(notices = state.notices.filterNot { it.id == id }) }
         viewModelScope.launch(safeHandler) {
             val res = repo.deleteNotice(id, token())
             res.onSuccess {
-                showToast("Notice deleted!")
-                _ui.update { state -> state.copy(notices = state.notices.filterNot { it.id == id }) }
+                if (removed != null) {
+                    showUndoToast("Notice deleted", "Undo") {
+                        publishNotice(removed.title, removed.content, removed.targetClass) {}
+                    }
+                } else {
+                    showToast("Notice deleted")
+                }
             }.onFailure { err ->
+                if (removed != null) {
+                    _ui.update { state -> state.copy(notices = listOf(removed) + state.notices) }
+                }
                 showToast(err.message ?: "Delete failed.", isError = true)
             }
         }

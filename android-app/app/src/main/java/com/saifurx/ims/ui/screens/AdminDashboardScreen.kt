@@ -124,6 +124,19 @@ import com.saifurx.ims.ui.components.StaggeredEntrance
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
 import com.saifurx.ims.viewmodel.AppViewModel
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Search
+import com.saifurx.ims.ui.components.ActionRequiredRail
+import com.saifurx.ims.ui.components.ClassRecoveryBreakdownContent
+import com.saifurx.ims.ui.components.CommandPaletteContent
+import com.saifurx.ims.ui.components.DashboardSkeletonSection
+import com.saifurx.ims.ui.components.RecentActivityCard
+import com.saifurx.ims.ui.components.StaffInspectorSheetContent
+import com.saifurx.ims.ui.components.StudentInspectorSheetContent
+import com.saifurx.ims.ui.components.SyncStatusPill
+import com.saifurx.ims.ui.components.TriageActionItem
+import com.saifurx.ims.ui.components.tnumStyle
+import com.saifurx.ims.data.Formatters
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -194,7 +207,29 @@ fun AdminDashboardScreen(
     var activeSection by remember { mutableStateOf(AppSection.HOME) }
     var showNoticeDialog by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showCommandPalette by remember { mutableStateOf(false) }
+    var showRecoverySheet by remember { mutableStateOf(false) }
+    var inspectedStudent by remember { mutableStateOf<StudentRecord?>(null) }
+    var inspectedStaff by remember { mutableStateOf<StaffRecord?>(null) }
     var noticeToDelete by remember { mutableStateOf<NoticeRecord?>(null) }
+
+    var studentsClassFilter by remember { mutableStateOf("All") }
+    var attendanceTargetClass by remember { mutableStateOf<String?>(null) }
+    var erpTargetMode by remember { mutableStateOf("billing") }
+    var erpTargetStudentId by remember { mutableStateOf<String?>(null) }
+    var erpNavNonce by remember { mutableStateOf(0) }
+
+    val openStudentInspector: (StudentRecord) -> Unit = { st ->
+        inspectedStudent = st
+        vm.loadStudentInspector(st)
+    }
+
+    val openErpWith: (String, String?) -> Unit = { mode, studentId ->
+        erpTargetMode = mode
+        erpTargetStudentId = studentId
+        erpNavNonce += 1
+        activeSection = AppSection.ERP
+    }
 
     // Pressing Android Back on any sub-tab returns smoothly to Home
     BackHandler(enabled = activeSection != AppSection.HOME) {
@@ -289,16 +324,10 @@ fun AdminDashboardScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = if (isTeacher) {
-                                    state.session?.teacher?.name.orEmpty().ifBlank { "Staff" }
-                                } else {
-                                    "Administrator"
-                                },
-                                fontSize = 11.5.sp,
-                                color = palette.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            SyncStatusPill(
+                                lastSyncedAtMs = state.lastSyncedAtMs,
+                                isLoading = state.isLoading,
+                                onRefresh = onRefresh
                             )
                         }
                     }
@@ -307,6 +336,22 @@ fun AdminDashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(palette.card)
+                                .border(0.8.dp, palette.border, CircleShape)
+                                .clickable { showCommandPalette = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search & commands",
+                                tint = palette.hotPink,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
@@ -374,6 +419,18 @@ fun AdminDashboardScreen(
                     onSetTheme = onSetTheme,
                     onNavigate = { sec -> activeSection = sec },
                     onOpenNoticeDialog = { showNoticeDialog = true },
+                    onOpenCommandPalette = { showCommandPalette = true },
+                    onOpenRecoverySheet = { showRecoverySheet = true },
+                    onOpenClassStudents = { cls ->
+                        studentsClassFilter = cls
+                        activeSection = AppSection.STUDENTS
+                    },
+                    onOpenClassAttendance = { cls ->
+                        attendanceTargetClass = cls
+                        activeSection = AppSection.ATTENDANCE
+                    },
+                    onOpenErpMode = { mode -> openErpWith(mode, null) },
+                    onInspectStudent = openStudentInspector,
                     onPrintNotice = { notice ->
                         onToast("Preparing notice PDF...", false)
                         scope.launch {
@@ -386,6 +443,8 @@ fun AdminDashboardScreen(
 
                 AppSection.STUDENTS -> StudentsScreen(
                     state = state,
+                    initialClassFilter = studentsClassFilter,
+                    onInspectStudent = openStudentInspector,
                     onSaveStudent = onSaveStudent,
                     onUpdateStatus = onUpdateStudentStatus,
                     onDeleteStudent = onDeleteStudent,
@@ -396,6 +455,8 @@ fun AdminDashboardScreen(
 
                 AppSection.ATTENDANCE -> AttendanceScreen(
                     state = state,
+                    initialClass = attendanceTargetClass,
+                    onInspectStudent = openStudentInspector,
                     onLoadDaily = onLoadDailyAttendance,
                     onLoadMonthly = onLoadMonthlyAttendance,
                     onSetDayType = onSetDayType,
@@ -406,6 +467,10 @@ fun AdminDashboardScreen(
 
                 AppSection.ERP -> ErpBillingScreen(
                     state = state,
+                    initialMode = erpTargetMode,
+                    initialStudentId = erpTargetStudentId,
+                    navNonce = erpNavNonce,
+                    onInspectStudent = openStudentInspector,
                     onSaveFeeOverride = onSaveFeeOverride,
                     onCollectPayment = onCollectPayment,
                     onUpdateTx = onUpdateTx,
@@ -444,6 +509,7 @@ fun AdminDashboardScreen(
 
                 AppSection.STAFF -> StaffScreen(
                     state = state,
+                    onInspectStaff = { inspectedStaff = it },
                     onSaveStaff = onSaveStaff,
                     onUpdateStaffAccess = onUpdateStaffAccess,
                     onDeleteStaff = onDeleteStaff
@@ -515,6 +581,109 @@ fun AdminDashboardScreen(
             )
         }
     }
+
+    if (showCommandPalette) {
+        ModalBottomSheet(
+            onDismissRequest = { showCommandPalette = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = palette.card
+        ) {
+            CommandPaletteContent(
+                state = state,
+                onDismiss = { showCommandPalette = false },
+                onInspectStudent = openStudentInspector,
+                onInspectStaff = { inspectedStaff = it },
+                onOpenNotice = { notice ->
+                    onToast("Preparing notice PDF...", false)
+                    scope.launch { onToast(NativePdfEngine.generateAndPrintNotice(context, state.school, notice), false) }
+                },
+                onOpenUpiQueue = { openErpWith("upi", null) },
+                onJumpSection = { key ->
+                    when (key) {
+                        "STUDENTS" -> { studentsClassFilter = "All"; activeSection = AppSection.STUDENTS }
+                        "ATTENDANCE" -> activeSection = AppSection.ATTENDANCE
+                        "ERP" -> openErpWith("billing", null)
+                        "ERP_DEFAULTERS" -> openErpWith("defaulters", null)
+                        "MARK_ENTRY" -> activeSection = AppSection.MARK_ENTRY
+                        "ADMIT_CARDS" -> activeSection = AppSection.ADMIT_CARDS
+                        "ID_CARDS" -> activeSection = AppSection.ID_CARDS
+                        "ACCOUNTS_PAYROLL" -> activeSection = AppSection.ACCOUNTS_PAYROLL
+                        "HOMEWORK_TIMETABLE" -> activeSection = AppSection.HOMEWORK_TIMETABLE
+                        "CLASS_CONFIG" -> activeSection = AppSection.CLASS_CONFIG
+                        "PROFILE" -> activeSection = AppSection.PROFILE
+                    }
+                },
+                onOpenNewNotice = { showNoticeDialog = true },
+                onSetTheme = onSetTheme,
+                onRefresh = onRefresh
+            )
+        }
+    }
+
+    if (showRecoverySheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showRecoverySheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = palette.card
+        ) {
+            ClassRecoveryBreakdownContent(
+                state = state,
+                onOpenClassStudents = { cls ->
+                    showRecoverySheet = false
+                    studentsClassFilter = cls
+                    activeSection = AppSection.STUDENTS
+                },
+                onOpenClassAttendance = { cls ->
+                    showRecoverySheet = false
+                    attendanceTargetClass = cls
+                    activeSection = AppSection.ATTENDANCE
+                }
+            )
+        }
+    }
+
+    inspectedStudent?.let { st ->
+        ModalBottomSheet(
+            onDismissRequest = {
+                inspectedStudent = null
+                vm.clearStudentInspector()
+            },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = palette.card
+        ) {
+            StudentInspectorSheetContent(
+                student = st,
+                state = state,
+                onDismiss = {
+                    inspectedStudent = null
+                    vm.clearStudentInspector()
+                },
+                onMarkTodayAttendance = { s, status -> vm.markStudentAttendanceFromInspector(s, status) },
+                onJumpCollectFee = { s -> openErpWith("billing", s.id) },
+                onOpenStudentsEdit = {
+                    studentsClassFilter = sClassFallback(st.studentClass)
+                    activeSection = AppSection.STUDENTS
+                },
+                onToast = onToast
+            )
+        }
+    }
+
+    inspectedStaff?.let { stf ->
+        ModalBottomSheet(
+            onDismissRequest = { inspectedStaff = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = palette.card
+        ) {
+            StaffInspectorSheetContent(
+                staff = stf,
+                isAdmin = !isTeacher,
+                onDismiss = { inspectedStaff = null },
+                onOpenStaffScreen = { activeSection = AppSection.STAFF },
+                onOpenPayroll = { activeSection = AppSection.ACCOUNTS_PAYROLL }
+            )
+        }
+    }
 }
 
 
@@ -524,6 +693,8 @@ private data class QuickActionChip(
     val onClick: () -> Unit
 )
 
+private fun sClassFallback(cls: String): String = cls.ifBlank { "All" }
+
 @Composable
 private fun DashboardHomeContent(
     state: AppUiState,
@@ -531,6 +702,12 @@ private fun DashboardHomeContent(
     onSetTheme: (ThemePreference) -> Unit,
     onNavigate: (AppSection) -> Unit,
     onOpenNoticeDialog: () -> Unit,
+    onOpenCommandPalette: () -> Unit,
+    onOpenRecoverySheet: () -> Unit,
+    onOpenClassStudents: (String) -> Unit,
+    onOpenClassAttendance: (String) -> Unit,
+    onOpenErpMode: (String) -> Unit,
+    onInspectStudent: (StudentRecord) -> Unit,
     onPrintNotice: (NoticeRecord) -> Unit,
     onRequestDeleteNotice: (NoticeRecord) -> Unit
 ) {
@@ -587,6 +764,41 @@ private fun DashboardHomeContent(
                         color = palette.textMuted
                     )
                 }
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.card,
+                    border = BorderStroke(0.8.dp, palette.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenCommandPalette() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Icon(Icons.Rounded.Search, null, tint = palette.textMuted, modifier = Modifier.size(17.dp))
+                        Text(
+                            text = "Search student, roll, ID, UTR, or jump...",
+                            fontSize = 12.5.sp,
+                            color = palette.textMuted,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.cardAlt)
+                                .border(0.6.dp, palette.border, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text("⌘K", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary)
+                        }
+                    }
+                }
             }
         }
 
@@ -632,17 +844,30 @@ private fun DashboardHomeContent(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.Bottom
                                 ) {
-                                    AnimatedCounterText(
-                                        targetValue = state.totalCollectedRevenue,
-                                        prefix = "₹",
-                                        color = Color(0xFFF6F6F3),
-                                        fontSize = 31.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.SansSerif
-                                    )
-                                    Column(horizontalAlignment = Alignment.End) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onOpenErpMode("paid") }
+                                            .padding(end = 6.dp)
+                                    ) {
+                                        AnimatedCounterText(
+                                            targetValue = state.totalCollectedRevenue,
+                                            prefix = "₹",
+                                            color = Color(0xFFF6F6F3),
+                                            fontSize = 31.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.SansSerif
+                                        )
+                                    }
+                                    Column(
+                                        horizontalAlignment = Alignment.End,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { onOpenErpMode("defaulters") }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
                                         Text(
-                                            text = "Pending",
+                                            text = "Pending →",
                                             fontSize = 10.5.sp,
                                             color = Color(0xFF93A59F)
                                         )
@@ -657,12 +882,12 @@ private fun DashboardHomeContent(
                                     }
                                 }
 
-                                // Single razor-thin calm progress bar
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(4.dp)
+                                        .height(6.dp)
                                         .clip(CircleShape)
+                                        .clickable { onOpenRecoverySheet() }
                                         .background(Color(0x2EFFFFFF))
                                 ) {
                                     Box(
@@ -703,6 +928,7 @@ private fun DashboardHomeContent(
                                 value = state.activeStudents.size.toString(),
                                 label = "Students",
                                 accent = false,
+                                onClick = { if (state.can("students")) onOpenClassStudents("All") },
                                 modifier = Modifier.weight(1f)
                             )
                             Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(Color(0x26FFFFFF)))
@@ -710,6 +936,7 @@ private fun DashboardHomeContent(
                                 value = state.activeClasses.size.toString(),
                                 label = "Classes",
                                 accent = false,
+                                onClick = onOpenRecoverySheet,
                                 modifier = Modifier.weight(1f)
                             )
                             Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(Color(0x26FFFFFF)))
@@ -718,6 +945,7 @@ private fun DashboardHomeContent(
                                     value = state.pendingUpiCount.toString(),
                                     label = "UPI queue",
                                     accent = state.pendingUpiCount > 0,
+                                    onClick = { onOpenErpMode("upi") },
                                     modifier = Modifier.weight(1f)
                                 )
                             } else {
@@ -725,10 +953,68 @@ private fun DashboardHomeContent(
                                     value = state.notices.size.toString(),
                                     label = "Notices",
                                     accent = false,
+                                    onClick = { if (state.can("notices")) onOpenNoticeDialog() },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        if (state.isLoading && state.students.isEmpty()) {
+            item { DashboardSkeletonSection() }
+        } else {
+            item {
+                val unmarkedClasses = state.activeClasses.filter { cls ->
+                    state.todayMarkedClasses.none { Formatters.isSameClass(it, cls) }
+                }
+                val triageItems = buildList {
+                    if (state.can("erp") && state.pendingUpiCount > 0) {
+                        add(
+                            TriageActionItem(
+                                title = "Review UPI screenshots",
+                                subtitle = "Auto-deletes screenshot after verification",
+                                badge = "${state.pendingUpiCount} pending",
+                                icon = Icons.Rounded.QrCode2,
+                                tint = palette.amberText,
+                                tintBg = palette.amberTintBg,
+                                onClick = { onOpenErpMode("upi") }
+                            )
+                        )
+                    }
+                    if (state.can("attendance") && unmarkedClasses.isNotEmpty()) {
+                        val firstCls = unmarkedClasses.first()
+                        add(
+                            TriageActionItem(
+                                title = if (unmarkedClasses.size == 1) "$firstCls attendance unmarked" else "${unmarkedClasses.size} classes unmarked today",
+                                subtitle = "Tap to open $firstCls sheet",
+                                badge = "Mark",
+                                icon = Icons.Rounded.EventAvailable,
+                                tint = palette.hotPink,
+                                tintBg = palette.pinkTintBg,
+                                onClick = { onOpenClassAttendance(firstCls) }
+                            )
+                        )
+                    }
+                    if (state.can("erp") && state.pendingDuesList.isNotEmpty()) {
+                        add(
+                            TriageActionItem(
+                                title = "Outstanding fee accounts",
+                                subtitle = "Sorted highest due first with WhatsApp alerts",
+                                badge = "${state.pendingDuesList.size} due",
+                                icon = Icons.Rounded.AccountBalanceWallet,
+                                tint = palette.roseText,
+                                tintBg = palette.roseTintBg,
+                                onClick = { onOpenErpMode("defaulters") }
+                            )
+                        )
+                    }
+                }
+                if (triageItems.isNotEmpty()) {
+                    StaggeredEntrance(index = 2) {
+                        ActionRequiredRail(items = triageItems)
                     }
                 }
             }
@@ -883,10 +1169,13 @@ private fun DashboardHomeContent(
             }
         }
 
-        // 5. Restrained Editorial Analytics
+        // 5. Interactive Cross-Filtering Analytics
         item {
             StaggeredEntrance(index = 7) {
-                ClassStrengthChartCard(data = state.classStrengthData)
+                ClassStrengthChartCard(
+                    data = state.classStrengthData,
+                    onClassClick = if (state.can("students")) onOpenClassStudents else null
+                )
             }
         }
 
@@ -895,9 +1184,24 @@ private fun DashboardHomeContent(
                 StaggeredEntrance(index = 8) {
                     FeeCollectionProgressCard(
                         totalCollected = state.totalCollectedRevenue,
-                        totalPending = state.totalPendingDue
+                        totalPending = state.totalPendingDue,
+                        onCollectedClick = { onOpenErpMode("paid") },
+                        onPendingClick = { onOpenErpMode("defaulters") },
+                        onRingClick = onOpenRecoverySheet
                     )
                 }
+            }
+        }
+
+        item {
+            StaggeredEntrance(index = 8) {
+                RecentActivityCard(
+                    state = state,
+                    onInspectStudent = onInspectStudent,
+                    onOpenUpiQueue = { onOpenErpMode("upi") },
+                    onOpenNotice = onPrintNotice,
+                    onOpenErpPaid = { onOpenErpMode("paid") }
+                )
             }
         }
 
@@ -964,10 +1268,14 @@ private fun InlineHeroMetric(
     value: String,
     label: String,
     accent: Boolean,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.padding(horizontal = 4.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(

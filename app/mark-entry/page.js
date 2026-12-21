@@ -149,6 +149,24 @@ export default function MarkEntryPage() {
     }
   };
 
+  const handleGridKeyDown = (e, rowIdx, colIdx) => {
+    const key = e.key;
+    if (!['Enter', 'ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(key)) return;
+    let nextRow = rowIdx;
+    let nextCol = colIdx;
+    if (key === 'Enter' || key === 'ArrowDown') nextRow += 1;
+    else if (key === 'ArrowUp') nextRow -= 1;
+    else if (key === 'ArrowRight') nextCol += 1;
+    else if (key === 'ArrowLeft') nextCol -= 1;
+    const selector = `input[data-grid-row="${nextRow}"][data-grid-col="${nextCol}"]`;
+    const target = document.querySelector(selector);
+    if (target) {
+      e.preventDefault();
+      target.focus();
+      target.select?.();
+    }
+  };
+
   const handleMarkChange = (stId, subName, type, val, maxMark) => {
     let numVal = val === '' ? '' : parseInt(val, 10);
     if (numVal !== '' && Number.isNaN(numVal)) numVal = '';
@@ -619,7 +637,7 @@ export default function MarkEntryPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#162420]/10 bg-[#FFFFFF]">
-                  {students.map((st) => {
+                  {students.map((st, rowIdx) => {
                     const m = marks[st.id] || {};
                     const summary = computeStudentSummary(st.id);
                     return (
@@ -634,6 +652,9 @@ export default function MarkEntryPage() {
                               <input
                                 type="number"
                                 placeholder="O"
+                                data-grid-row={rowIdx}
+                                data-grid-col={idx * 2}
+                                onKeyDown={(e) => handleGridKeyDown(e, rowIdx, idx * 2)}
                                 value={m[`${sub.name}_oral`] !== undefined ? m[`${sub.name}_oral`] : ''}
                                 onChange={(e) => handleMarkChange(st.id, sub.name, 'oral', e.target.value, Number(sub.oral) || 0)}
                                 onBlur={() => handleAutoSave(st.id)}
@@ -642,6 +663,9 @@ export default function MarkEntryPage() {
                               <input
                                 type="number"
                                 placeholder="T"
+                                data-grid-row={rowIdx}
+                                data-grid-col={idx * 2 + 1}
+                                onKeyDown={(e) => handleGridKeyDown(e, rowIdx, idx * 2 + 1)}
                                 value={m[`${sub.name}_theory`] !== undefined ? m[`${sub.name}_theory`] : ''}
                                 onChange={(e) => handleMarkChange(st.id, sub.name, 'theory', e.target.value, Number(sub.theory) || 0)}
                                 onBlur={() => handleAutoSave(st.id)}

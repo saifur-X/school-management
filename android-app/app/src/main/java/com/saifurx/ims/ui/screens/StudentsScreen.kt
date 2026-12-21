@@ -79,6 +79,11 @@ import com.saifurx.ims.ui.components.FloatingEmptyState
 import com.saifurx.ims.ui.components.PersonAvatar
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
@@ -86,6 +91,8 @@ import java.util.Locale
 @Composable
 fun StudentsScreen(
     state: AppUiState,
+    initialClassFilter: String = "All",
+    onInspectStudent: ((StudentRecord) -> Unit)? = null,
     onSaveStudent: (StudentRecord, Boolean, () -> Unit) -> Unit,
     onUpdateStatus: (StudentRecord, String, String, () -> Unit) -> Unit,
     onDeleteStudent: (StudentRecord) -> Unit,
@@ -100,7 +107,12 @@ fun StudentsScreen(
 
     var statusTab by remember { mutableStateOf("Active") }
     var searchQuery by remember { mutableStateOf("") }
-    var selectedClass by remember { mutableStateOf("All") }
+    var selectedClass by remember { mutableStateOf(initialClassFilter.ifBlank { "All" }) }
+    LaunchedEffect(initialClassFilter) {
+        selectedClass = initialClassFilter.ifBlank { "All" }
+    }
+    var selectMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
 
     var showFormDialog by remember { mutableStateOf(false) }
     var editingStudent by remember { mutableStateOf<StudentRecord?>(null) }
@@ -301,6 +313,31 @@ fun StudentsScreen(
                     Text("Export CSV (${filtered.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 }
 
+                OutlinedButton(
+                    onClick = {
+                        selectMode = !selectMode
+                        if (!selectMode) selectedIds = emptySet()
+                    },
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, if (selectMode) palette.hotPink else palette.border),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Icon(
+                        if (selectMode) Icons.Rounded.Close else Icons.Rounded.CheckBoxOutlineBlank,
+                        null,
+                        tint = if (selectMode) palette.hotPink else palette.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        if (selectMode) "Done (${selectedIds.size})" else "Select",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selectMode) palette.hotPink else palette.textPrimary
+                    )
+                }
+
                 if (selectedClass != "All" && statusTab == "Active") {
                     Button(
                         onClick = { promoteConfirmClass = selectedClass },
@@ -347,20 +384,135 @@ fun StudentsScreen(
             }
         }
 
+        if (selectMode && filtered.isNotEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.forestBg,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val allSelected = selectedIds.size == filtered.size && filtered.isNotEmpty()
+                        Text(
+                            text = if (allSelected) "Clear all" else "Select all (${filtered.size})",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF5EEAD4),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    selectedIds = if (allSelected) emptySet() else filtered.map { it.id }.toSet()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                        if (selectedIds.isNotEmpty()) {
+                            val chosen = filtered.filter { selectedIds.contains(it.id) }
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0x26FFFFFF))
+                                    .clickable {
+                                        onToast("Generating ${chosen.size} ID cards (9/A4)...", false)
+                                        scope.launch {
+                                            val msg = NativePdfEngine.generateAndPrintBulkPvcIdCards(context, state.school, chosen)
+                                            onToast(msg, false)
+                                        }
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Badge, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                Text("ID Sheet (${chosen.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0x26FFFFFF))
+                                    .clickable {
+                                        val header = "Unique ID,Roll No,Student Name,Class,DOB,Father Name,Phone,Address,Status"
+                                        val rows = chosen.joinToString("\n") { s ->
+                                            val safeName = s.name.replace("\"", "'")
+                                            val safeFather = s.fatherName.replace("\"", "'")
+                                            val safeAddr = s.address.replace("\"", "'")
+                                            listOf(
+                                                s.uniqueId.ifBlank { "N/A" },
+                                                s.rollNo.toString(),
+                                                "\"$safeName\"",
+                                                s.studentClass,
+                                                s.dob,
+                                                "\"$safeFather\"",
+                                                s.phone,
+                                                "\"$safeAddr\"",
+                                                s.status.ifBlank { "Active" }
+                                            ).joinToString(",")
+                                        }
+                                        val msg = NativePdfEngine.saveCsvToDownloads(context, "Selected_Students_${Formatters.todayIso()}.csv", "$header\n$rows")
+                                        onToast(msg, false)
+                                    }
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Download, null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                Text("CSV (${chosen.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (filtered.isEmpty()) {
             item {
-                FloatingEmptyState(
-                    icon = Icons.Rounded.People,
-                    title = "No students found.",
-                    subtitle = "Tap the Admit button above to enroll a new student."
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    FloatingEmptyState(
+                        icon = Icons.Rounded.People,
+                        title = "No students found",
+                        subtitle = if (selectedClass != "All") "No records in $selectedClass yet." else "Admit your first student or import a CSV sheet."
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { editingStudent = null; showFormDialog = true },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.hotPink)
+                        ) {
+                            Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Admit student", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { csvImportLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Icon(Icons.Rounded.Upload, null, tint = palette.hotPink, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Import CSV", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         } else {
             itemsIndexed(filtered, key = { idx, it -> "${it.id}_$idx" }) { _, st ->
+                val isChecked = selectedIds.contains(st.id)
                 StudentDetailCard(
                     student = st,
                     statusTab = statusTab,
                     canDelete = !isTeacher,
+                    selectMode = selectMode,
+                    isSelected = isChecked,
+                    onToggleSelect = {
+                        selectedIds = if (isChecked) selectedIds - st.id else selectedIds + st.id
+                    },
+                    onInspect = { onInspectStudent?.invoke(st) },
                     onCall = { phone ->
                         context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")))
                     },
@@ -544,6 +696,10 @@ private fun StudentDetailCard(
     student: StudentRecord,
     statusTab: String,
     canDelete: Boolean,
+    selectMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+    onInspect: () -> Unit = {},
     onCall: (String) -> Unit,
     onEdit: () -> Unit,
     onStatus: () -> Unit,
@@ -553,11 +709,14 @@ private fun StudentDetailCard(
 ) {
     val palette = LocalImsPalette.current
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = palette.card,
-        border = BorderStroke(1.dp, palette.border),
-        shadowElevation = 1.dp
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { if (selectMode) onToggleSelect() else onInspect() },
+        shape = RoundedCornerShape(18.dp),
+        color = if (isSelected) palette.pinkTintBg else palette.card,
+        border = BorderStroke(if (isSelected) 1.4.dp else 0.8.dp, if (isSelected) palette.hotPink else palette.border),
+        shadowElevation = 0.dp
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -565,6 +724,14 @@ private fun StudentDetailCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (selectMode) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = "Select",
+                        tint = if (isSelected) palette.hotPink else palette.textMuted,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
                 PersonAvatar(photoUrl = student.photoUrl, size = 46.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

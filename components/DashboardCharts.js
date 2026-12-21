@@ -14,7 +14,6 @@ import { BarChart3, TrendingUp } from 'lucide-react';
 import { useTheme } from './ThemeToggle';
 import AnimatedCounter from './AnimatedCounter';
 
-// Editorial Forest Green + Hot Pink Accent Palette (Light & Dark variants)
 const LIGHT_BAR_COLORS = [
   '#0F6B5D', '#3E6058', '#6D8A82', '#94ABA4',
   '#0F6B5D', '#3E6058', '#6D8A82', '#94ABA4',
@@ -29,6 +28,9 @@ export default function DashboardCharts({
   totalCollected = 0,
   totalPending = 0,
   isTeacher = false,
+  onSelectClass = null,
+  onSelectCollected = null,
+  onSelectPending = null,
 }) {
   const { isDark } = useTheme();
   const barColors = isDark ? DARK_BAR_COLORS : LIGHT_BAR_COLORS;
@@ -36,34 +38,35 @@ export default function DashboardCharts({
   const collectionPct = totalFeePool > 0 ? Math.round((totalCollected / totalFeePool) * 100) : 100;
 
   return (
-    <div className={`grid grid-cols-1 ${isTeacher ? '' : 'lg:grid-cols-12'} gap-6`}>
-      {/* Class-wise Enrollment Bar Chart (Butter Cream card) */}
+    <div className={`grid grid-cols-1 ${isTeacher ? '' : 'lg:grid-cols-12'} gap-5`}>
       <div
-        className={`${isTeacher ? 'col-span-1' : 'lg:col-span-8'} editorial-panel rounded-3xl p-6 stagger-item`}
+        className={`${isTeacher ? 'col-span-1' : 'lg:col-span-8'} editorial-panel rounded-2xl p-6 stagger-item`}
         style={{ '--stagger': 6 }}
       >
         <div className="flex items-center justify-between mb-5 gap-3">
           <div>
-            <h3 className="text-lg font-sans tracking-tight font-bold text-[#162420] flex items-center gap-2">
-              <BarChart3 size={18} className="text-[#0F6B5D]" />
-              Class-wise Student Strength
+            <h3 className="text-base font-sans tracking-tight font-bold text-[#141413] flex items-center gap-2">
+              <BarChart3 size={17} className="text-[#0F6B5D]" />
+              Class enrollment
             </h3>
-            <p className="text-xs text-[#57564F] mt-0.5">Active student distribution across classes</p>
+            <p className="text-xs text-[#8A887E] mt-0.5">
+              {onSelectClass ? 'Click any bar to open filtered Students list' : 'Active student distribution across classes'}
+            </p>
           </div>
-          <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#E6F3F0] text-[#0B4F45] border border-[#0F6B5D]/30 shrink-0">
-            <AnimatedCounter value={classData.length} duration={800} /> Active Classes
+          <span className="text-[11px] font-semibold px-3 py-1 rounded-full bg-[#E6F3F0] text-[#0B4F45] border border-[#0F6B5D]/20 shrink-0 tnum">
+            <AnimatedCounter value={classData.length} duration={700} /> Classes
           </span>
         </div>
 
         {classData.length > 0 ? (
-          <div className="h-60 w-full">
+          <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={classData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "rgba(227, 227, 218, 0.1)" : "rgba(22, 36, 32, 0.1)"} vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={isDark ? 'rgba(255,255,255,0.06)' : 'rgba(22,36,32,0.08)'} vertical={false} />
                 <XAxis
                   dataKey="name"
                   tick={{ fill: isDark ? '#A3A39B' : '#57564F', fontSize: 11, fontWeight: 600 }}
-                  axisLine={{ stroke: isDark ? 'rgba(227, 227, 218, 0.15)' : 'rgba(22, 36, 32, 0.15)' }}
+                  axisLine={{ stroke: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(22,36,32,0.12)' }}
                   tickLine={false}
                 />
                 <YAxis
@@ -73,27 +76,28 @@ export default function DashboardCharts({
                   tickLine={false}
                 />
                 <Tooltip
-                  cursor={{ fill: isDark ? 'rgba(227, 227, 218, 0.06)' : 'rgba(22, 36, 32, 0.05)' }}
+                  cursor={{ fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,107,93,0.06)' }}
                   contentStyle={{
                     backgroundColor: '#162420',
-                    border: '1px solid rgba(15, 107, 93, 0.45)',
-                    borderRadius: '14px',
+                    border: '1px solid rgba(45, 212, 191, 0.35)',
+                    borderRadius: '12px',
                     fontSize: '12px',
                     color: '#FFFFFF',
-                    boxShadow: '0 14px 28px -8px rgba(22, 36, 32, 0.45)',
-                    padding: '10px 14px',
+                    padding: '8px 12px',
                   }}
-                  labelStyle={{
-                    color: '#F6F6F3',
-                    fontWeight: 700,
-                    marginBottom: '4px',
-                  }}
-                  itemStyle={{
-                    color: '#FFFFFF',
-                    fontWeight: 600,
-                  }}
+                  labelStyle={{ color: '#F6F6F3', fontWeight: 700, marginBottom: '2px' }}
+                  itemStyle={{ color: '#5EEAD4', fontWeight: 600 }}
                 />
-                <Bar dataKey="count" name="Students" radius={[10, 10, 0, 0]} maxBarSize={42}>
+                <Bar
+                  dataKey="count"
+                  name="Students"
+                  radius={[6, 6, 0, 0]}
+                  maxBarSize={38}
+                  style={{ cursor: onSelectClass ? 'pointer' : 'default' }}
+                  onClick={(entry) => {
+                    if (onSelectClass && entry?.name) onSelectClass(entry.name);
+                  }}
+                >
                   {classData.map((_, idx) => (
                     <Cell key={idx} fill={barColors[idx % barColors.length]} />
                   ))}
@@ -102,97 +106,82 @@ export default function DashboardCharts({
             </ResponsiveContainer>
           </div>
         ) : (
-          <div className="h-52 flex flex-col items-center justify-center gap-3 text-center px-4 text-xs text-[#8A887E] border border-dashed border-[#162420]/20 rounded-2xl bg-[#F1F1EC] empty-breathe-box">
-            <div className="w-12 h-12 rounded-2xl bg-[#E6F3F0] text-[#0F6B5D] flex items-center justify-center shadow-sm empty-float-icon">
-              <BarChart3 size={22} />
-            </div>
-            <div>
-              <p className="font-semibold text-[#57564F]">No active student data to visualize yet.</p>
-              <p className="text-[11px] text-[#8A887E] mt-0.5">Add students to see class-wise strength live.</p>
-            </div>
+          <div className="h-48 flex flex-col items-center justify-center gap-2 text-center px-4 text-xs text-[#8A887E] border border-dashed border-[#162420]/15 rounded-2xl bg-[#F1F1EC]">
+            <BarChart3 size={20} className="text-[#0F6B5D]" />
+            <p className="font-semibold text-[#57564F]">No active student data yet.</p>
           </div>
         )}
       </div>
 
-      {/* Fee Collection Progress Card (30% Forest Green Feature Card) */}
       {!isTeacher && (
         <div
-          className="lg:col-span-4 forest-panel rounded-3xl p-6 flex flex-col justify-between relative overflow-hidden stagger-item"
+          className="lg:col-span-4 forest-panel rounded-2xl p-6 flex flex-col justify-between stagger-item"
           style={{ '--stagger': 7 }}
         >
-          {/* Subtle decorative sparkle */}
-          <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-[#0F6B5D]/20 blur-2xl pointer-events-none" />
-
-          <div className="relative z-10">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-lg font-sans tracking-tight font-bold text-[#F6F6F3] flex items-center gap-2">
-                <TrendingUp size={18} className="text-[#0F6B5D]" />
-                Fee Collection
-              </h3>
-              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#0F6B5D] text-white">
-                Live
-              </span>
-            </div>
-            <p className="text-xs text-[#F6F6F3]/70 mt-0.5">Collected revenue vs pending dues</p>
+          <div>
+            <h3 className="text-base font-sans tracking-tight font-bold text-[#F6F6F3] flex items-center gap-2">
+              <TrendingUp size={17} className="text-[#5EEAD4]" />
+              Collection breakdown
+            </h3>
+            <p className="text-xs text-[#F6F6F3]/65 mt-0.5">Click values to drill down</p>
           </div>
 
-          <div className="my-5 flex flex-col items-center relative z-10">
-            <div className="relative w-36 h-36 flex items-center justify-center">
+          <div className="my-4 flex flex-col items-center">
+            <button
+              type="button"
+              onClick={() => onSelectCollected && onSelectCollected()}
+              className="relative w-32 h-32 flex items-center justify-center rounded-full hover:opacity-90 transition"
+            >
               <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
+                <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="10" />
                 <circle
                   cx="60"
                   cy="60"
                   r="50"
                   fill="none"
-                  stroke="rgba(227, 227, 218, 0.14)"
-                  strokeWidth="12"
-                />
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="50"
-                  fill="none"
-                  stroke="url(#pinkFeeGrad)"
-                  strokeWidth="12"
+                  stroke="#2DD4BF"
+                  strokeWidth="10"
                   strokeLinecap="round"
                   className="progress-ring-circle"
                   strokeDasharray={`${(collectionPct / 100) * 314.16} 314.16`}
                 />
-                <defs>
-                  <linearGradient id="pinkFeeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#0F6B5D" />
-                    <stop offset="100%" stopColor="#F6F6F3" />
-                  </linearGradient>
-                </defs>
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl font-sans tracking-tight font-extrabold text-[#FFFFFF] tabular-nums">
-                  <AnimatedCounter value={collectionPct} suffix="%" duration={800} formatIndian={false} />
+                <span className="text-2xl font-bold text-[#FFFFFF] tnum">
+                  <AnimatedCounter value={collectionPct} suffix="%" duration={700} formatIndian={false} />
                 </span>
-                <span className="text-[10px] uppercase tracking-widest text-[#F6F6F3]/70 font-semibold">Collected</span>
+                <span className="text-[10px] uppercase tracking-wider text-[#F6F6F3]/65 font-semibold">Paid</span>
               </div>
-            </div>
+            </button>
           </div>
 
-          <div className="space-y-2.5 pt-4 border-t border-[#F6F6F3]/15 text-xs relative z-10">
-            <div className="flex justify-between items-center">
+          <div className="space-y-2 pt-3 border-t border-[#F6F6F3]/15 text-xs">
+            <button
+              type="button"
+              onClick={() => onSelectCollected && onSelectCollected()}
+              className="w-full flex justify-between items-center rounded-lg px-2 py-1.5 hover:bg-white/10 transition"
+            >
               <span className="flex items-center gap-2 text-[#F6F6F3]/80">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#0F6B5D]"></span>
-                Collected Revenue
+                <span className="w-2 h-2 rounded-sm bg-[#2DD4BF]" />
+                Collected
               </span>
-              <span className="font-bold text-[#FFFFFF] tabular-nums">
-                <AnimatedCounter value={totalCollected} prefix="₹" duration={800} />
+              <span className="font-bold text-[#FFFFFF] tnum">
+                <AnimatedCounter value={totalCollected} prefix="₹" duration={700} />
               </span>
-            </div>
-            <div className="flex justify-between items-center">
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectPending && onSelectPending()}
+              className="w-full flex justify-between items-center rounded-lg px-2 py-1.5 hover:bg-white/10 transition"
+            >
               <span className="flex items-center gap-2 text-[#F6F6F3]/80">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#F6F6F3]/50"></span>
-                Pending Arrears
+                <span className="w-2 h-2 rounded-sm bg-[#FDA4AF]" />
+                Pending →
               </span>
-              <span className="font-bold text-[#5EEAD4] tabular-nums">
-                <AnimatedCounter value={totalPending} prefix="₹" duration={800} />
+              <span className="font-bold text-[#FDA4AF] tnum">
+                <AnimatedCounter value={totalPending} prefix="₹" duration={700} />
               </span>
-            </div>
+            </button>
           </div>
         </div>
       )}

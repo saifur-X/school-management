@@ -13,6 +13,7 @@ import {
   GraduationCap, FileOutput, File, CalendarCheck, Briefcase, UploadCloud, Download,
   Lock, Megaphone, Barcode, CheckCheck, MessageCircle, AlertTriangle, PieChart,
   Sun, Coffee, BookMarked, ShieldAlert, Menu, Image as ImageIcon, Eye, EyeOff, Shield, RotateCcw,
+  ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen, AlignJustify, RotateCcw as UndoIcon,
 } from 'lucide-react';
 import LiveClock from '../components/LiveClock';
 import DashboardCharts from '../components/DashboardCharts';
@@ -22,6 +23,9 @@ import ThemeToggle from '../components/ThemeToggle';
 import AnimatedCounter from '../components/AnimatedCounter';
 import StaffPermissionsModal from '../components/StaffPermissionsModal';
 import SystemResetModal from '../components/SystemResetModal';
+import CommandPalette from '../components/CommandPalette';
+import { StudentInspectorDrawer, StaffInspectorDrawer } from '../components/EntityInspectorDrawer';
+import { SyncStatusPill, DashboardSkeleton } from '../components/SkeletonLoaders';
 import {
   AccountsPayrollPanel,
   HomeworkTimetablePanel,
@@ -70,15 +74,78 @@ export default function Dashboard() {
   const [notices, setNotices] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
+  const [toast, setToast] = useState({ show: false, message: '', type: 'success', undoAction: null });
+  const toastTimerRef = useRef(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isAdmissionModalOpen, setIsAdmissionModalOpen] = useState(false);
   const fileInputRef = useRef(null);
 
-  const showToast = (message, type = 'success') => {
-    setToast({ show: true, message, type });
-    setTimeout(() => setToast({ show: false, message: '', type: 'success' }), 3200);
+  // v5.0 Zero Dead-End ERP States
+  const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [tableDensity, setTableDensity] = useState('comfortable');
+  const [lastSyncedAt, setLastSyncedAt] = useState(0);
+  const [todayMarkedClasses, setTodayMarkedClasses] = useState([]);
+  const [inspectedStudent, setInspectedStudent] = useState(null);
+  const [inspectedStaff, setInspectedStaff] = useState(null);
+  const [showPaidLedger, setShowPaidLedger] = useState(false);
+  const [selectedStudentIds, setSelectedStudentIds] = useState([]);
+
+  const showToast = (message, type = 'success', undoAction = null) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ show: true, message, type, undoAction });
+    toastTimerRef.current = setTimeout(
+      () => setToast({ show: false, message: '', type: 'success', undoAction: null }),
+      undoAction ? 4500 : 3200
+    );
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const savedDen = localStorage.getItem('ims_table_density');
+    if (savedDen === 'compact') {
+      setTableDensity('compact');
+      document.body.classList.add('density-compact');
+    }
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const toggleTableDensity = () => {
+    const next = tableDensity === 'compact' ? 'comfortable' : 'compact';
+    setTableDensity(next);
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('density-compact', next === 'compact');
+    }
+    try { localStorage.setItem('ims_table_density', next); } catch (_) {}
+  };
+
+  const openErpMode = (mode, targetStudent = null) => {
+    setActiveTab('erp');
+    setShowUpiQueue(mode === 'upi');
+    setShowPaidLedger(mode === 'paid');
+    setShowOnlyPendingList(mode === 'defaulters');
+    if (targetStudent) {
+      setErpSelectedClass(targetStudent.student_class);
+      handleSelectErpStudent(targetStudent);
+    }
+  };
+
+  const shiftAttendanceDate = (deltaDays) => {
+    const dt = new Date(attendanceDate + 'T00:00:00');
+    if (Number.isNaN(dt.getTime())) return;
+    dt.setDate(dt.getDate() + deltaDays);
+    const yyyy = dt.getFullYear();
+    const mm = String(dt.getMonth() + 1).padStart(2, '0');
+    const dd = String(dt.getDate()).padStart(2, '0');
+    setAttendanceDate(`${yyyy}-${mm}-${dd}`);
   };
 
   const [school, setSchool] = useState({
@@ -364,9 +431,15 @@ export default function Dashboard() {
     setStudents(stData || []);
     setAllErpTransactions(txData || []);
     try {
-      const { data: uData } = await supabase.from('upi_payments').select('*').order('created_at', { ascending: false });
+      const todayIso = new Date().toISOString().split('T')[0];
+      const [{ data: uData }, { data: mData }] = await Promise.all([
+        supabase.from('upi_payments').select('*').order('created_at', { ascending: false }),
+        supabase.from('attendance').select('class_name').eq('date', todayIso),
+      ]);
       if (uData) setUpiRequests(uData);
+      if (mData) setTodayMarkedClasses(Array.from(new Set(mData.map((r) => r.class_name).filter(Boolean))));
     } catch (_) {}
+    setLastSyncedAt(Date.now());
     setLoading(false);
   };
 
@@ -473,12 +546,27 @@ export default function Dashboard() {
   };
 
   const handleSaveAttendance = async (id, status, isStaff = false) => {
+    const prevStatus = attendanceRecords[id];
+    const targetCls = isStaff ? 'STAFF' : attendanceClass;
     setAttendanceRecords((prev) => ({ ...prev, [id]: status }));
+    if (attendanceDate === new Date().toISOString().split('T')[0]) {
+      setTodayMarkedClasses((prev) => (prev.includes(targetCls) ? prev : [...prev, targetCls]));
+    }
     const { error } = await supabase.from('attendance').upsert(
-      { student_id: id, class_name: isStaff ? 'STAFF' : attendanceClass, date: attendanceDate, status },
+      { student_id: id, class_name: targetCls, date: attendanceDate, status },
       { onConflict: 'student_id, date' }
     );
-    if (error) showToast('Attendance save failed: ' + error.message, 'error');
+    if (error) {
+      setAttendanceRecords((prev) => {
+        const next = { ...prev };
+        if (prevStatus == null) delete next[id];
+        else next[id] = prevStatus;
+        return next;
+      });
+      showToast('Attendance save failed: ' + error.message, 'error');
+    } else if (prevStatus && prevStatus !== status) {
+      showToast(`Marked ${status}`, 'success', () => handleSaveAttendance(id, prevStatus, isStaff));
+    }
   };
 
   const currentAttendanceTargetList =
@@ -804,12 +892,20 @@ export default function Dashboard() {
   };
 
   const handleDeleteNotice = async (id) => {
-    if (confirm('আপনি কি এই নোটিশটি মুছে ফেলতে চান?')) {
-      const { error } = await supabase.from('notices').delete().eq('id', id);
-      if (!error) {
-        showToast('নোটিশ মুছে ফেলা হয়েছে!');
-        fetchNotices();
-      } else showToast('Error: ' + error.message, 'error');
+    const removed = notices.find((n) => n.id === id);
+    setNotices((prev) => prev.filter((n) => n.id !== id));
+    const { error } = await supabase.from('notices').delete().eq('id', id);
+    if (!error) {
+      if (removed) {
+        showToast('Notice deleted', 'success', async () => {
+          const { title, content, target_class, publish_date } = removed;
+          await supabase.from('notices').insert([{ title, content, target_class, publish_date }]);
+          fetchNotices();
+        });
+      } else showToast('Notice deleted');
+    } else {
+      if (removed) setNotices((prev) => [removed, ...prev]);
+      showToast('Error: ' + error.message, 'error');
     }
   };
 
@@ -1788,13 +1884,97 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* Toast */}
+        {/* Command Palette & 360° Inspector Drawers */}
+        <CommandPalette
+          isOpen={isCommandOpen}
+          onClose={() => setIsCommandOpen(false)}
+          students={students}
+          staffList={staffList}
+          upiRequests={upiRequests}
+          notices={notices}
+          can={can}
+          isDark={typeof document !== 'undefined' && document.documentElement.classList.contains('dark')}
+          onToggleTheme={() => {
+            if (typeof document !== 'undefined') {
+              const nextDark = !document.documentElement.classList.contains('dark');
+              document.documentElement.classList.toggle('dark', nextDark);
+              try { localStorage.setItem('ui_theme', nextDark ? 'dark' : 'light'); } catch (_) {}
+              window.dispatchEvent(new Event('school-theme-change'));
+            }
+          }}
+          density={tableDensity}
+          onToggleDensity={toggleTableDensity}
+          onRefresh={() => { fetchData(); fetchNotices(); if (can('staff')) fetchStaff(); }}
+          onInspectStudent={(st) => setInspectedStudent(st)}
+          onInspectStaff={(stf) => setInspectedStaff(stf)}
+          onOpenNotice={(n) => setSelectedNoticeToPrint(n)}
+          onNavigate={(tabId) => setActiveTab(tabId)}
+          onOpenErpMode={openErpMode}
+          onOpenAdmission={() => setIsAdmissionModalOpen(true)}
+          onOpenNoticeModal={() => setIsNoticeModalOpen(true)}
+        />
+
+        {inspectedStudent && (
+          <StudentInspectorDrawer
+            student={inspectedStudent}
+            school={school}
+            classConfig={getClassConfigFor(inspectedStudent.student_class)}
+            transactions={allErpTransactions}
+            upiRequests={upiRequests}
+            can={can}
+            onClose={() => setInspectedStudent(null)}
+            onEdit={(st) => handleEditClick(st)}
+            onCollectFee={(st) => openErpMode('billing', st)}
+            onOpenIdCard={(st) => { setIdSelectedClass(st.student_class); setSelectedIdStudent(st); setActiveTab('idcard'); }}
+            onOpenAdmitCard={(st) => { setAdmitClass(st.student_class); setAdmitStudent(st); setActiveTab('admit_card'); }}
+            onOpenCert={(st) => setCertModalStudent(st)}
+            onPrintTc={(st) => setTcPrintData(st)}
+            onPrintReceipt={(tx, st) => {
+              const paidAmt = getPaidAmount(tx);
+              setReceiptData({
+                invoiceNo: tx.id ? String(tx.id).substring(0, 8).toUpperCase() : 'INV-HIST',
+                date: new Date(tx.created_at).toLocaleDateString('en-IN'),
+                student: st,
+                items: [{ feeType: tx.fee_type, base: tx.amount, discount: tx.discount, net: tx.final_amount, paid: paidAmt }],
+                totalPaid: paidAmt,
+              });
+            }}
+            showToast={showToast}
+          />
+        )}
+
+        {inspectedStaff && (
+          <StaffInspectorDrawer
+            staff={inspectedStaff}
+            isTeacher={Boolean(teacherSession)}
+            onClose={() => setInspectedStaff(null)}
+            onOpenAccess={(stf) => setPermissionModalStaff(stf)}
+            onOpenEdit={(stf) => { setStaffData({ ...stf, permissions: resolveStaffPermissions(stf) }); setIsStaffModalOpen(true); }}
+            onOpenPayroll={() => setActiveTab('accounts')}
+          />
+        )}
+
+        {/* Toast with Optional Undo Action */}
         {toast.show && (
-          <div className={`fixed bottom-5 right-5 z-[100] px-5 py-3.5 rounded-full shadow-xl flex items-center gap-2.5 font-bold text-xs animate-fade-in ${
-            toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-[#162420] text-[#F6F6F3] border border-[#0F6B5D]/50'
+          <div className={`fixed bottom-5 right-5 z-[100] px-4 py-3 rounded-2xl shadow-xl flex items-center gap-3 font-semibold text-xs animate-fade-in ${
+            toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-[#162420] text-[#F6F6F3] border border-[#2DD4BF]/40'
           }`}>
-            {toast.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle size={18} className="text-[#0F6B5D]" />}
-            {toast.message}
+            {toast.type === 'error' ? <AlertCircle size={17} /> : <CheckCircle size={17} className="text-[#5EEAD4]" />}
+            <span>{toast.message}</span>
+            {toast.undoAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = toast.undoAction;
+                  if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+                  setToast({ show: false, message: '', type: 'success', undoAction: null });
+                  fn();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[#5EEAD4] font-bold uppercase text-[10px]"
+              >
+                <UndoIcon size={11} /> Undo
+              </button>
+            )}
           </div>
         )}
 
@@ -2142,8 +2322,8 @@ export default function Dashboard() {
         <aside className={`${
           isMobileView
             ? `fixed top-0 left-0 z-50 w-72 ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`
-            : 'sticky top-0 left-0 z-30 w-64 translate-x-0'
-        } h-[100dvh] max-h-[100dvh] bg-[#162420] text-[#F6F6F3] border-r border-[#1E302B] p-5 pb-8 flex flex-col overflow-y-auto overscroll-contain transition-transform duration-300 shrink-0 shadow-2xl`}>
+            : `sticky top-0 left-0 z-30 translate-x-0 ${sidebarCollapsed ? 'w-[78px]' : 'w-64'}`
+        } h-[100dvh] max-h-[100dvh] bg-[#162420] text-[#F6F6F3] border-r border-[#1E302B] ${sidebarCollapsed && !isMobileView ? 'p-3' : 'p-5'} pb-8 flex flex-col overflow-y-auto overscroll-contain sidebar-transition shrink-0`}>
           <div className="flex flex-col flex-1 min-h-0">
             <div className="flex items-center justify-between mb-5 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
@@ -2164,9 +2344,18 @@ export default function Dashboard() {
                   </p>
                 </div>
               </div>
-              {isMobileView && (
+              {isMobileView ? (
                 <button onClick={() => setIsMobileMenuOpen(false)} className="text-[#F6F6F3]/75 hover:text-white p-1.5">
                   <X size={18} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                  title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                  className="text-[#F6F6F3]/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition shrink-0"
+                >
+                  {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
                 </button>
               )}
             </div>
@@ -2268,19 +2457,43 @@ export default function Dashboard() {
                 </div>
               </div>
             ) : (
-              <div className="editorial-panel rounded-3xl px-6 py-4 flex justify-between items-center gap-4 stagger-item" style={{ '--stagger': 0 }}>
-                <div className="min-w-0">
-                  <h2 className="text-xl font-sans tracking-tight font-extrabold text-[#162420] tracking-tight truncate">
+              <div className="editorial-panel rounded-2xl px-5 py-3 flex justify-between items-center gap-4 stagger-item" style={{ '--stagger': 0 }}>
+                <div className="min-w-0 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('dashboard')}
+                    className="text-xs font-semibold text-[#8A887E] hover:text-[#162420] transition shrink-0"
+                  >
                     {schoolLoaded ? (school.school_name || 'i MS') : '...'}
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-[#57564F] font-medium">
-                    {school.address && <span className="flex items-center gap-1"><MapPin size={12} className="text-[#0F6B5D]" /> {school.address}</span>}
-                    {school.phone && <span className="flex items-center gap-1 font-mono text-[#162420] font-semibold"><PhoneCall size={12} className="text-[#162420]" /> {school.phone}</span>}
-                    {school.email && <span className="flex items-center gap-1"><Mail size={12} className="text-[#0F6B5D]" /> {school.email}</span>}
-                  </div>
+                  </button>
+                  <span className="text-[#8A887E]">/</span>
+                  <span className="text-xs font-bold text-[#141413] capitalize truncate">
+                    {activeTab.replace('_', ' ')}
+                  </span>
+                  <SyncStatusPill
+                    lastSyncedAt={lastSyncedAt}
+                    isLoading={loading}
+                    onRefresh={() => { fetchData(); fetchNotices(); if (can('staff')) fetchStaff(); }}
+                  />
                 </div>
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <LiveClock />
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsCommandOpen(true)}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F1F1EC] hover:bg-[#EAEAE3] border border-[#162420]/15 text-xs text-[#57564F] transition"
+                  >
+                    <Search size={13} className="text-[#0F6B5D]" />
+                    <span>Search...</span>
+                    <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-white border border-[#162420]/10 rounded">Ctrl K</kbd>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleTableDensity}
+                    title={`Table view: ${tableDensity}`}
+                    className={`p-2 rounded-xl border text-xs transition ${tableDensity === 'compact' ? 'bg-[#E6F3F0] border-[#0F6B5D]/35 text-[#0B4F45]' : 'bg-[#F1F1EC] border-[#162420]/15 text-[#57564F]'}`}
+                  >
+                    <AlignJustify size={14} />
+                  </button>
                   <ThemeToggle />
                   <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} />
                 </div>
@@ -2313,10 +2526,40 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                {/* Adaptive KPI Grid: Compact 2x2 on Mobile, 4-col on Desktop */}
+                {loading && students.length === 0 ? (
+                  <DashboardSkeleton />
+                ) : (
+                <>
+                {/* Action Required Live Triage Rail */}
+                {(() => {
+                  const unmarked = activeClasses.filter((cls) => !todayMarkedClasses.some((c) => isSameClass(c, cls)));
+                  const upiPend = upiRequests.filter((u) => String(u.status || '').toLowerCase() === 'pending').length;
+                  const rows = [
+                    can('erp') && upiPend > 0 && { key: 'upi', title: `${upiPend} UPI payment screenshot(s) pending review`, sub: 'Auto-deletes screenshot after verification', badge: 'Review', fn: () => openErpMode('upi') },
+                    can('attendance') && unmarked.length > 0 && { key: 'att', title: unmarked.length === 1 ? `${unmarked[0]} attendance unmarked today` : `${unmarked.length} classes unmarked today`, sub: `Click to open ${unmarked[0]} sheet`, badge: 'Mark', fn: () => { setAttendanceClass(unmarked[0]); setActiveTab('attendance'); } },
+                    can('erp') && pendingTransactionsList.length > 0 && { key: 'def', title: `${pendingTransactionsList.length} pending fee account(s)`, sub: 'Sorted highest due first with WhatsApp reminders', badge: `₹${totalPendingDue.toLocaleString('en-IN')}`, fn: () => openErpMode('defaulters') },
+                  ].filter(Boolean);
+                  if (rows.length === 0) return null;
+                  return (
+                    <div className="editorial-panel rounded-2xl divide-y divide-[#162420]/10 overflow-hidden">
+                      {rows.map((r) => (
+                        <button key={r.key} type="button" onClick={r.fn} className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[#F1F1EC] transition">
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#141413] truncate">{r.title}</p>
+                            <p className="text-[11px] text-[#8A887E] truncate">{r.sub}</p>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-full bg-[#E6F3F0] text-[#0B4F45] text-[10px] font-bold tnum shrink-0">{r.badge} →</span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                {/* Interactive KPI Grid */}
                 <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : can('erp') ? 'grid-cols-4 gap-5' : 'grid-cols-3 gap-5'}`}>
                   <div
-                    className={`group editorial-card stat-card-interactive stat-glow-emerald stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}
+                    onClick={() => can('students') && setActiveTab('students')}
+                    className={`cursor-pointer group editorial-card stat-card-interactive stat-glow-emerald stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-2xl p-5'} flex items-center gap-3`}
                     style={{ '--stagger': 2 }}
                   >
                     <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#E6F3F0] text-[#162420] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
@@ -2331,7 +2574,8 @@ export default function Dashboard() {
                   </div>
 
                   <div
-                    className={`group editorial-card stat-card-interactive stat-glow-pink stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}
+                    onClick={() => can('staff') && setActiveTab('staff')}
+                    className={`cursor-pointer group editorial-card stat-card-interactive stat-glow-pink stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-2xl p-5'} flex items-center gap-3`}
                     style={{ '--stagger': 3 }}
                   >
                     <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#E6F3F0] text-[#0F6B5D] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
@@ -2349,7 +2593,8 @@ export default function Dashboard() {
 
                   {can('erp') && (
                     <div
-                      className={`group editorial-card stat-card-interactive stat-glow-emerald stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}
+                      onClick={() => openErpMode('paid')}
+                      className={`cursor-pointer group editorial-card stat-card-interactive stat-glow-emerald stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-2xl p-5'} flex items-center gap-3`}
                       style={{ '--stagger': 4 }}
                     >
                       <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#162420] text-[#F6F6F3] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
@@ -2380,13 +2625,23 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                {/* Live Recharts Analytics */}
+                {/* Cross-Filtering Recharts Analytics */}
                 <DashboardCharts
                   classData={classChartData}
                   totalCollected={totalCollectedRevenue}
                   totalPending={totalPendingDue}
                   isTeacher={!can('erp')}
+                  onSelectClass={(cls) => {
+                    if (can('students')) {
+                      setSelectedClassFilter(cls);
+                      setActiveTab('students');
+                    }
+                  }}
+                  onSelectCollected={() => can('erp') && openErpMode('paid')}
+                  onSelectPending={() => can('erp') && openErpMode('defaulters')}
                 />
+                </>
+                )}
 
                 {/* Notice Board */}
                 <div className="editorial-panel rounded-3xl p-6 space-y-4 stagger-item" style={{ '--stagger': 8 }}>
@@ -2581,7 +2836,15 @@ export default function Dashboard() {
                         {attendanceView === 'daily' ? 'Date' : 'Month'}
                       </label>
                       {attendanceView === 'daily' ? (
-                        <input type="date" value={attendanceDate} onChange={(e) => setAttendanceDate(e.target.value)} className="input-editorial font-bold" />
+                        <div className="flex items-center gap-1.5">
+                          <button type="button" onClick={() => shiftAttendanceDate(-1)} title="Previous day" className="p-2 rounded-xl bg-[#F1F1EC] hover:bg-[#EAEAE3] border border-[#162420]/15 text-[#141413]">
+                            <ChevronLeft size={15} />
+                          </button>
+                          <input type="date" value={attendanceDate} onChange={(e) => setAttendanceDate(e.target.value)} className="input-editorial font-bold" />
+                          <button type="button" onClick={() => shiftAttendanceDate(1)} title="Next day" className="p-2 rounded-xl bg-[#F1F1EC] hover:bg-[#EAEAE3] border border-[#162420]/15 text-[#141413]">
+                            <ChevronRight size={15} />
+                          </button>
+                        </div>
                       ) : (
                         <input type="month" value={attendanceMonth} onChange={(e) => setAttendanceMonth(e.target.value)} className="input-editorial font-bold" />
                       )}
@@ -2868,12 +3131,53 @@ export default function Dashboard() {
                   </div>
                 </div>
 
+                {selectedStudentIds.length > 0 && (
+                  <div className="bg-[#162420] text-[#F6F6F3] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-xs font-bold tnum">{selectedStudentIds.length} student(s) selected</span>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setBulkIdData({ type: 'students', items: students.filter((s) => selectedStudentIds.includes(s.id)) })}
+                        className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-bold"
+                      >
+                        Bulk ID Sheet (9/A4)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const chosen = students.filter((s) => selectedStudentIds.includes(s.id));
+                          const headers = ['Unique ID', 'Roll No', 'Student Name', 'Class', 'DOB', 'Father Name', 'Phone', 'Address', 'Status'];
+                          const rows = chosen.map((s) => [s.unique_id || 'N/A', s.roll_no || '', `"${(s.name || '').replace(/"/g, "'")}"`, s.student_class || '', s.dob || '', `"${(s.father_name || '').replace(/"/g, "'")}"`, s.phone || '', `"${(s.address || '').replace(/"/g, "'")}"`, s.status || 'Active']);
+                          const blob = new Blob([[headers.join(','), ...rows.map((e) => e.join(','))].join('\n')], { type: 'text/csv;charset=utf-8;' });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a'); a.href = url; a.download = 'Selected_Students.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                          showToast(`Exported ${chosen.length} students!`);
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-bold"
+                      >
+                        Export Selected CSV
+                      </button>
+                      <button type="button" onClick={() => setSelectedStudentIds([])} className="px-3 py-1.5 rounded-full text-[#5EEAD4] text-[11px] font-bold">
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="editorial-panel rounded-3xl overflow-hidden">
                   <div className="overflow-x-auto">
                     {getFilteredStudents().length > 0 ? (
                       <table className="w-full text-left min-w-[700px]">
                         <thead className="bg-[#E6F3F0] text-[#162420] text-[11px] uppercase tracking-wider border-b border-[#162420]/15">
                           <tr>
+                            <th className="p-4 w-10">
+                              <input
+                                type="checkbox"
+                                checked={getFilteredStudents().length > 0 && selectedStudentIds.length === getFilteredStudents().length}
+                                onChange={(e) => setSelectedStudentIds(e.target.checked ? getFilteredStudents().map((s) => s.id) : [])}
+                                className="w-4 h-4 accent-[#0F6B5D] rounded"
+                              />
+                            </th>
                             <th className="p-4">ID & Roll</th>
                             <th className="p-4">Student Info</th>
                             <th className="p-4">Class</th>
@@ -2885,7 +3189,15 @@ export default function Dashboard() {
                         </thead>
                         <tbody className="divide-y divide-[#162420]/10 text-sm bg-[#FFFFFF]">
                           {getFilteredStudents().map((st) => (
-                            <tr key={st.id} className="hover:bg-[#F1F1EC] transition">
+                            <tr key={st.id} className={`hover:bg-[#F1F1EC] transition ${selectedStudentIds.includes(st.id) ? 'bg-[#E6F3F0]/60' : ''}`}>
+                              <td className="p-4">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedStudentIds.includes(st.id)}
+                                  onChange={(e) => setSelectedStudentIds((prev) => e.target.checked ? [...prev, st.id] : prev.filter((x) => x !== st.id))}
+                                  className="w-4 h-4 accent-[#0F6B5D] rounded"
+                                />
+                              </td>
                               <td className="p-4">
                                 <p className="font-mono font-bold text-[#162420] text-xs">ID: {st.unique_id || 'N/A'}</p>
                                 <p className="text-xs text-[#0F6B5D] font-extrabold">Roll #{st.roll_no}</p>
@@ -2894,7 +3206,7 @@ export default function Dashboard() {
                                 <div className="flex items-center gap-3">
                                   <img src={getPhotoSrc(st.photo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(st.photo_url)} alt="" className="w-9 h-9 rounded-xl object-cover border border-[#162420]/15 bg-[#E6F3F0]" />
                                   <div>
-                                    <p className="font-bold text-[#162420]">{st.name}</p>
+                                    <button type="button" onClick={() => setInspectedStudent(st)} className="font-bold text-[#162420] hover:text-[#0F6B5D] hover:underline text-left">{st.name}</button>
                                     <p className="text-[11px] text-[#8A887E]">DOB: {st.dob || 'N/A'}</p>
                                   </div>
                                 </div>
@@ -2949,7 +3261,11 @@ export default function Dashboard() {
                         <div className="w-14 h-14 rounded-2xl bg-[#E6F3F0] text-[#162420] flex items-center justify-center empty-float-icon">
                           <Users size={26} />
                         </div>
-                        <p className="text-xs font-semibold">কোনো স্টুডেন্ট পাওয়া যায়নি।</p>
+                        <p className="text-xs font-semibold">No students match this filter.</p>
+                        <div className="flex gap-2 mt-1">
+                          <button type="button" onClick={() => setIsAdmissionModalOpen(true)} className="btn-pink px-4 py-1.5 text-xs">+ Admit Student</button>
+                          <button type="button" onClick={() => fileInputRef.current?.click()} className="btn-outline-forest px-4 py-1.5 text-xs">Import CSV</button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -3004,7 +3320,7 @@ export default function Dashboard() {
                             <tr key={stf.id} className="hover:bg-[#F1F1EC] transition">
                               <td className="p-4">
                                 <div className="flex items-center gap-2">
-                                  <p className="font-bold text-[#162420]">{stf.name}</p>
+                                  <button type="button" onClick={() => setInspectedStaff(stf)} className="font-bold text-[#162420] hover:text-[#0F6B5D] hover:underline text-left">{stf.name}</button>
                                   {!isStaffActive && (
                                     <span className="text-[9px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full uppercase">
                                       Paused
@@ -3240,21 +3556,84 @@ export default function Dashboard() {
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button
-                        onClick={() => { setShowUpiQueue(!showUpiQueue); setShowOnlyPendingList(false); }}
+                        onClick={() => { setShowPaidLedger(!showPaidLedger); setShowUpiQueue(false); setShowOnlyPendingList(false); }}
+                        className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
+                          showPaidLedger ? 'bg-[#162420] text-white' : 'bg-[#F1F1EC] text-[#141413] border border-[#162420]/20'
+                        }`}
+                      >
+                        Paid Ledger ({allErpTransactions.length})
+                      </button>
+                      <button
+                        onClick={() => { setShowUpiQueue(!showUpiQueue); setShowOnlyPendingList(false); setShowPaidLedger(false); }}
                         className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
                           showUpiQueue ? 'bg-[#0F6B5D] text-white' : 'bg-[#E6F3F0] text-[#0B4F45] border border-[#0F6B5D]/40'
                         }`}
                       >
                         UPI Queue ({upiRequests.filter((u) => u.status === 'Pending').length})
                       </button>
-                      <button onClick={() => { setShowOnlyPendingList(!showOnlyPendingList); setShowUpiQueue(false); }} className="btn-outline-forest px-4 py-2 text-xs whitespace-nowrap">
+                      <button onClick={() => { setShowOnlyPendingList(!showOnlyPendingList); setShowUpiQueue(false); setShowPaidLedger(false); }} className="btn-outline-forest px-4 py-2 text-xs whitespace-nowrap">
                         {showOnlyPendingList ? 'Back to Billing' : `Defaulters (${pendingTransactionsList.length})`}
                       </button>
                     </div>
                   </div>
                 </div>
 
-                {showUpiQueue ? (
+                {showPaidLedger ? (
+                  <div className="editorial-panel rounded-3xl p-6 space-y-4">
+                    <div className="flex justify-between items-center">
+                      <h4 className="text-base font-sans tracking-tight font-bold text-[#162420]">Paid Fee Ledger ({allErpTransactions.length})</h4>
+                      <button onClick={() => setShowPaidLedger(false)} className="btn-outline-forest px-4 py-1.5 text-xs">Close</button>
+                    </div>
+                    <div className="overflow-x-auto rounded-2xl border border-[#162420]/15">
+                      <table className="w-full text-left text-xs min-w-[560px]">
+                        <thead className="bg-[#E6F3F0] text-[#162420] uppercase">
+                          <tr>
+                            <th className="p-3">Date</th>
+                            <th className="p-3">Student</th>
+                            <th className="p-3">Category</th>
+                            <th className="p-3 text-right">Paid</th>
+                            <th className="p-3 text-center">Receipt</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#162420]/10 bg-white">
+                          {allErpTransactions.map((tx) => {
+                            const st = students.find((s) => String(s.id) === String(tx.student_id));
+                            return (
+                              <tr key={tx.id} className="hover:bg-[#F1F1EC]">
+                                <td className="p-3 font-mono text-[#57564F]">{String(tx.created_at || '').slice(0, 10)}</td>
+                                <td className="p-3">
+                                  <button type="button" onClick={() => st && setInspectedStudent(st)} className="font-bold text-[#162420] hover:text-[#0F6B5D] hover:underline">
+                                    {st?.name || 'Student'}
+                                  </button>
+                                  <span className="text-[#8A887E] ml-1.5">{st?.student_class || ''}</span>
+                                </td>
+                                <td className="p-3 font-semibold">{tx.fee_type}</td>
+                                <td className="p-3 text-right font-bold text-emerald-700 tnum">₹{getPaidAmount(tx).toLocaleString('en-IN')}</td>
+                                <td className="p-3 text-center">
+                                  {st && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setReceiptData({
+                                        invoiceNo: tx.id ? String(tx.id).substring(0, 8).toUpperCase() : 'INV',
+                                        date: new Date(tx.created_at).toLocaleDateString('en-IN'),
+                                        student: st,
+                                        items: [{ feeType: tx.fee_type, base: tx.amount, discount: tx.discount, net: tx.final_amount, paid: getPaidAmount(tx) }],
+                                        totalPaid: getPaidAmount(tx),
+                                      })}
+                                      className="px-2.5 py-1 rounded-full bg-[#E6F3F0] text-[#0B4F45] font-bold text-[10px] inline-flex items-center gap-1"
+                                    >
+                                      <Printer size={11} /> PDF
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : showUpiQueue ? (
                   <div className="editorial-panel rounded-3xl p-6 space-y-4">
                     <div className="flex justify-between items-center">
                       <h4 className="text-base font-sans tracking-tight font-bold text-[#162420]">UPI Payment Verification Queue</h4>
@@ -3294,7 +3673,12 @@ export default function Dashboard() {
                               )}
                               <div>
                                 <p className="font-bold text-sm text-[#162420]">{u.student_name} ({u.student_class})</p>
-                                <p className="text-xs font-mono text-[#57564F]">₹{u.amount} · <strong>{u.fee_type}</strong> · UTR: <strong>{u.utr_number}</strong></p>
+                                <p className="text-xs font-mono text-[#57564F]">
+                                  ₹{u.amount} · <strong>{u.fee_type}</strong> · UTR: <strong>{u.utr_number}</strong>
+                                  {upiRequests.filter((x) => String(x.utr_number || '').toLowerCase() === String(u.utr_number || '').toLowerCase() && String(x.status || '').toLowerCase() !== 'rejected').length > 1 && (
+                                    <span className="ml-2 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-sans font-bold text-[9.5px]">⚠ Duplicate UTR</span>
+                                  )}
+                                </p>
                                 {u.status !== 'Pending' && (
                                   <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">Verified · Screenshot auto-deleted ✓</p>
                                 )}
@@ -3602,7 +3986,7 @@ export default function Dashboard() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#162420]/10 text-sm bg-[#FFFFFF]">
-                          {pendingTransactionsList.map((tx, idx) => (
+                          {[...pendingTransactionsList].sort((a, b) => b.pending_amount - a.pending_amount).map((tx, idx) => (
                             <tr key={idx} className="hover:bg-[#F1F1EC]">
                               <td className="p-3.5">
                                 <p className="font-bold text-[#162420]">{tx.students?.name}</p>

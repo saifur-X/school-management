@@ -676,3 +676,49 @@ html.dark .forest-panel {
   background-color: #1A2421 !important;
   background-image: none !important;
 }
+
+/* v5.0 Zero Dead-End ERP Utilities */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes skeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #EBEBE4 25%, #F5F5F0 50%, #EBEBE4 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.35s ease-in-out infinite;
+}
+html.dark .skeleton-shimmer {
+  background: linear-gradient(90deg, #1E1E1B 25%, #2A2A26 50%, #1E1E1B 75%);
+  background-size: 200% 100%;
+}
+
+@keyframes slideInRightDrawer {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.drawer-slide-in {
+  animation: slideInRightDrawer 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Compact Table Density Mode */
+body.density-compact table th,
+body.density-compact table td {
+  padding-top: 0.45rem !important;
+  padding-bottom: 0.45rem !important;
+  font-size: 11.5px !important;
+}
+
+/* Sidebar icon-rail helper */
+.sidebar-transition {
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 280ms ease;
+}

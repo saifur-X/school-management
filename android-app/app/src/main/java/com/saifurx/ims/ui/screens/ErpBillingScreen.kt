@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.ReceiptLong
 import com.saifurx.ims.data.UpiPaymentRequest
 import java.net.URLEncoder
 import androidx.compose.material.icons.rounded.Edit
@@ -85,6 +86,7 @@ import com.saifurx.ims.data.StudentRecord
 import com.saifurx.ims.pdf.NativePdfEngine
 import com.saifurx.ims.ui.components.AnimatedCounterText
 import com.saifurx.ims.ui.components.FloatingEmptyState
+import com.saifurx.ims.ui.components.tnumStyle
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
 import kotlinx.coroutines.launch
@@ -94,6 +96,10 @@ import kotlin.math.roundToLong
 @Composable
 fun ErpBillingScreen(
     state: AppUiState,
+    initialMode: String = "billing",
+    initialStudentId: String? = null,
+    navNonce: Int = 0,
+    onInspectStudent: ((StudentRecord) -> Unit)? = null,
     onSaveFeeOverride: (String, Double, Double) -> Unit,
     onCollectPayment: (StudentRecord, List<String>, Double, Double, Double, Double, (ReceiptDocument) -> Unit) -> Unit,
     onUpdateTx: (ErpTransaction, () -> Unit) -> Unit,
@@ -105,14 +111,24 @@ fun ErpBillingScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var erpViewMode by remember { mutableStateOf("billing") } // "billing" | "defaulters" | "upi"
+    var erpViewMode by remember { mutableStateOf(initialMode.ifBlank { "billing" }) } // "billing" | "paid" | "defaulters" | "upi"
     var selectedClass by remember { mutableStateOf(state.activeClasses.firstOrNull().orEmpty()) }
     LaunchedEffect(state.activeClasses) {
         if (selectedClass.isBlank() && state.activeClasses.isNotEmpty()) {
             selectedClass = state.activeClasses.first()
         }
     }
-    var selectedStudentId by remember { mutableStateOf<String?>(null) }
+    var selectedStudentId by remember { mutableStateOf<String?>(initialStudentId) }
+    LaunchedEffect(navNonce, initialMode, initialStudentId) {
+        if (initialMode.isNotBlank()) erpViewMode = initialMode
+        if (!initialStudentId.isNullOrBlank()) {
+            val found = state.activeStudents.firstOrNull { it.id == initialStudentId }
+            if (found != null) {
+                selectedClass = found.studentClass
+                selectedStudentId = found.id
+            }
+        }
+    }
     var selectedFeeHeads by remember { mutableStateOf(listOf("Tuition Fee")) }
 
     var agreedMonthlyStr by remember { mutableStateOf("0") }
@@ -199,7 +215,8 @@ fun ErpBillingScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        "billing" to "Collect Fees",
+                        "billing" to "Collect",
+                        "paid" to "Paid (${state.transactions.size})",
                         "defaulters" to "Defaulters (${state.pendingDuesList.size})",
                         "upi" to "UPI Queue (${state.pendingUpiCount})"
                     ).forEach { (id, lbl) ->
@@ -263,7 +280,80 @@ fun ErpBillingScreen(
             }
         }
 
-        if (erpViewMode == "upi") {
+        if (erpViewMode == "paid") {
+            if (state.transactions.isEmpty()) {
+                item {
+                    FloatingEmptyState(
+                        icon = Icons.Rounded.ReceiptLong,
+                        title = "No paid transactions yet",
+                        subtitle = "Collected fees and verified UPI receipts appear here."
+                    )
+                }
+            } else {
+                items(state.transactions) { tx ->
+                    val st = state.students.firstOrNull { it.id == tx.studentId }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.card,
+                        border = BorderStroke(0.8.dp, palette.border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(enabled = st != null && onInspectStudent != null) {
+                                if (st != null) onInspectStudent?.invoke(st)
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(st?.name ?: "Student", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                Text(
+                                    "${st?.studentClass ?: ""} · ${tx.feeType} · ${tx.createdAt.take(10)}",
+                                    fontSize = 11.sp,
+                                    color = palette.textSecondary
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    Formatters.formatInr(tx.effectivePaid.roundToLong()),
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.emeraldText,
+                                    style = tnumStyle()
+                                )
+                                if (st != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(palette.cardAlt)
+                                            .clickable {
+                                                val doc = ReceiptDocument(
+                                                    invoiceNo = "INV-${tx.id.take(8).uppercase()}",
+                                                    date = tx.createdAt.take(10).ifBlank { Formatters.todayDisplay() },
+                                                    student = st,
+                                                    items = listOf(ReceiptLineItem(tx.feeType, tx.amount, tx.discount, tx.effectivePaid)),
+                                                    totalPaid = tx.effectivePaid
+                                                )
+                                                onToast("Preparing receipt PDF...", false)
+                                                scope.launch { onToast(NativePdfEngine.generateAndPrintFeeReceipt(context, state.school, doc), false) }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Print, null, tint = palette.hotPink, modifier = Modifier.size(11.dp))
+                                        Text("Receipt", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (erpViewMode == "upi") {
             if (state.upiPayments.isEmpty()) {
                 item {
                     FloatingEmptyState(
@@ -305,7 +395,15 @@ fun ErpBillingScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("UTR: ${req.utrNumber}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                val isDupUtr = state.upiPayments.count {
+                                    it.utrNumber.equals(req.utrNumber, ignoreCase = true) && !it.status.equals("Rejected", true)
+                                } > 1
+                                Column {
+                                    Text("UTR: ${req.utrNumber}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                    if (isDupUtr) {
+                                        Text("⚠ Duplicate UTR detected", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.roseText)
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
@@ -419,12 +517,15 @@ fun ErpBillingScreen(
                     )
                 }
             } else {
-                items(state.pendingDuesList) { dueItem ->
+                items(state.pendingDuesList.sortedByDescending { it.pendingAmount }) { dueItem ->
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = palette.card,
-                        border = BorderStroke(1.dp, palette.border),
-                        modifier = Modifier.fillMaxWidth()
+                        border = BorderStroke(0.8.dp, palette.border),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(enabled = onInspectStudent != null) { onInspectStudent?.invoke(dueItem.student) }
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),

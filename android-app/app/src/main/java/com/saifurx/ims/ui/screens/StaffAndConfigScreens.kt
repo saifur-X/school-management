@@ -79,6 +79,7 @@ import kotlin.math.roundToLong
 @Composable
 fun StaffScreen(
     state: AppUiState,
+    onInspectStaff: ((StaffRecord) -> Unit)? = null,
     onSaveStaff: (StaffRecord, Map<String, Boolean>, () -> Unit) -> Unit,
     onUpdateStaffAccess: (String, Boolean, Map<String, Boolean>, () -> Unit) -> Unit,
     onDeleteStaff: (String) -> Unit
@@ -132,10 +133,13 @@ fun StaffScreen(
                 val showPw = visiblePassIds.contains(stf.id)
 
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = palette.card,
-                    border = BorderStroke(1.dp, palette.border),
-                    modifier = Modifier.fillMaxWidth()
+                    border = BorderStroke(0.8.dp, palette.border),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(enabled = onInspectStaff != null) { onInspectStaff?.invoke(stf) }
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(

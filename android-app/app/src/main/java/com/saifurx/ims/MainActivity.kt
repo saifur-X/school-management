@@ -197,6 +197,8 @@ class MainActivity : FragmentActivity() {
                             message = state.toastMessage,
                             isError = state.toastIsError,
                             onDismiss = vm::dismissToast,
+                            actionLabel = state.toastActionLabel,
+                            onAction = state.toastAction,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()

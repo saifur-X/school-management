@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import kotlin.math.roundToInt
 @Composable
 fun ClassStrengthChartCard(
     data: List<ClassStrengthItem>,
+    onClassClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalImsPalette.current
@@ -79,7 +81,7 @@ fun ClassStrengthChartCard(
                         color = palette.textPrimary
                     )
                     Text(
-                        text = "Active students per class",
+                        text = if (onClassClick != null) "Tap any bar to open class" else "Active students per class",
                         fontSize = 11.5.sp,
                         color = palette.textMuted,
                         modifier = Modifier.padding(top = 1.dp)
@@ -89,7 +91,8 @@ fun ClassStrengthChartCard(
                     text = "${data.size} classes",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                    color = palette.textSecondary
+                    color = palette.textSecondary,
+                    style = tnumStyle()
                 )
             }
 
@@ -126,14 +129,19 @@ fun ClassStrengthChartCard(
                         }
 
                         Column(
-                            modifier = Modifier.width(48.dp),
+                            modifier = Modifier
+                                .width(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .then(if (onClassClick != null) Modifier.clickable { onClassClick(item.className) } else Modifier)
+                                .padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
                                 text = item.count.toString(),
                                 fontSize = 11.5.sp,
                                 fontWeight = if (isTop) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isTop) palette.textPrimary else palette.textSecondary
+                                color = if (isTop) palette.textPrimary else palette.textSecondary,
+                                style = tnumStyle()
                             )
                             Spacer(modifier = Modifier.height(5.dp))
                             Box(
@@ -172,6 +180,9 @@ fun ClassStrengthChartCard(
 fun FeeCollectionProgressCard(
     totalCollected: Long,
     totalPending: Long,
+    onCollectedClick: (() -> Unit)? = null,
+    onPendingClick: (() -> Unit)? = null,
+    onRingClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalImsPalette.current
@@ -197,19 +208,39 @@ fun FeeCollectionProgressCard(
         shadowElevation = 0.dp
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
-            Text(
-                text = "Collection breakdown",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.SansSerif,
-                color = palette.textPrimary
-            )
-            Text(
-                text = "Settled fees vs outstanding balance",
-                fontSize = 11.5.sp,
-                color = palette.textMuted,
-                modifier = Modifier.padding(top = 1.dp)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Collection breakdown",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.SansSerif,
+                        color = palette.textPrimary
+                    )
+                    Text(
+                        text = "Tap figures to drill down",
+                        fontSize = 11.5.sp,
+                        color = palette.textMuted,
+                        modifier = Modifier.padding(top = 1.dp)
+                    )
+                }
+                if (onRingClick != null) {
+                    Text(
+                        text = "By class →",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.hotPink,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onRingClick() }
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -219,7 +250,10 @@ fun FeeCollectionProgressCard(
                 horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 Box(
-                    modifier = Modifier.size(104.dp),
+                    modifier = Modifier
+                        .size(104.dp)
+                        .clip(RoundedCornerShape(52.dp))
+                        .then(if (onRingClick != null) Modifier.clickable { onRingClick() } else Modifier),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.size(96.dp)) {
@@ -257,29 +291,27 @@ fun FeeCollectionProgressCard(
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.SansSerif
                         )
-                        Text(
-                            text = "paid",
-                            fontSize = 10.sp,
-                            color = palette.textMuted
-                        )
+                        Text(text = "paid", fontSize = 10.sp, color = palette.textMuted)
                     }
                 }
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .then(if (onCollectedClick != null) Modifier.clickable { onCollectedClick() } else Modifier)
+                            .background(palette.cardAlt)
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(palette.hotPink)
-                            )
+                            Box(modifier = Modifier.size(7.dp).clip(RoundedCornerShape(2.dp)).background(palette.hotPink))
                             Text("Collected", fontSize = 11.5.sp, color = palette.textSecondary)
                         }
                         Spacer(modifier = Modifier.height(2.dp))
@@ -287,23 +319,25 @@ fun FeeCollectionProgressCard(
                             targetValue = totalCollected,
                             prefix = "₹",
                             color = palette.textPrimary,
-                            fontSize = 17.sp,
+                            fontSize = 16.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.SansSerif
                         )
                     }
 
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .then(if (onPendingClick != null) Modifier.clickable { onPendingClick() } else Modifier)
+                            .background(palette.cardAlt)
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(palette.roseText)
-                            )
+                            Box(modifier = Modifier.size(7.dp).clip(RoundedCornerShape(2.dp)).background(palette.roseText))
                             Text("Pending", fontSize = 11.5.sp, color = palette.textSecondary)
                         }
                         Spacer(modifier = Modifier.height(2.dp))
@@ -311,7 +345,7 @@ fun FeeCollectionProgressCard(
                             targetValue = totalPending,
                             prefix = "₹",
                             color = palette.textPrimary,
-                            fontSize = 17.sp,
+                            fontSize = 16.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.SansSerif
                         )
