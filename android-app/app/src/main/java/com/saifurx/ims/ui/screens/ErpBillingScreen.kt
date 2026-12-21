@@ -523,7 +523,7 @@ fun ErpBillingScreen(
                                         selectedStudentId = null
                                     }
                                 ) {
-                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFFAF8FF) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                    Text(cls, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color(0xFFF6F6F3) else palette.textSecondary, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                                 }
                             }
                         }
@@ -668,7 +668,7 @@ fun ErpBillingScreen(
                                         else -> palette.cardAlt
                                     }
                                     val fg = when {
-                                        sel -> Color(0xFFFAF8FF)
+                                        sel -> Color(0xFFF6F6F3)
                                         isHeadPaid -> palette.emeraldText
                                         else -> palette.textSecondary
                                     }
@@ -894,7 +894,7 @@ fun ErpBillingScreen(
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Rounded.Print, "Print Receipt", tint = Color(0xFFFAF8FF), modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.Print, "Print Receipt", tint = Color(0xFFF6F6F3), modifier = Modifier.size(16.dp))
                                         }
                                         Box(
                                             modifier = Modifier

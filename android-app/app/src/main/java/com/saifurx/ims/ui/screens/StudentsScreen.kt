@@ -311,7 +311,7 @@ fun StudentsScreen(
                     ) {
                         Icon(Icons.Rounded.ArrowUpward, null, tint = palette.hotPink, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Promote $selectedClass", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFAF8FF))
+                        Text("Promote $selectedClass", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF6F6F3))
                     }
                 }
             }
@@ -339,7 +339,7 @@ fun StudentsScreen(
                             text = cls,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (selected) Color(0xFFFAF8FF) else palette.textSecondary,
+                            color = if (selected) Color(0xFFF6F6F3) else palette.textSecondary,
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
                         )
                     }
@@ -438,7 +438,7 @@ fun StudentsScreen(
                                     lbl,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (sel) Color(0xFFFAF8FF) else palette.textSecondary,
+                                    color = if (sel) Color(0xFFF6F6F3) else palette.textSecondary,
                                     modifier = Modifier.padding(vertical = 9.dp, horizontal = 10.dp)
                                 )
                             }
@@ -611,7 +611,7 @@ private fun StudentDetailCard(
                         icon = Icons.Rounded.Edit,
                         label = "Edit",
                         bg = palette.forestBg,
-                        fg = Color(0xFFFAF8FF),
+                        fg = Color(0xFFF6F6F3),
                         onClick = onEdit
                     )
                     SmallActionChip(
@@ -633,7 +633,7 @@ private fun StudentDetailCard(
                         icon = Icons.Rounded.Print,
                         label = "Print TC PDF",
                         bg = palette.forestBg,
-                        fg = Color(0xFFFAF8FF),
+                        fg = Color(0xFFF6F6F3),
                         onClick = onPrintTc
                     )
                 }

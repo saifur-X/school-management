@@ -74,7 +74,7 @@ class ContinuousScanActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(42), dp(16), dp(14))
-            setBackgroundColor(0xCC4C1D95.toInt())
+            setBackgroundColor(0xCC162420.toInt())
         }
 
         val titleCol = LinearLayout(this).apply {
@@ -89,7 +89,7 @@ class ContinuousScanActivity : ComponentActivity() {
         }
         counterView = TextView(this).apply {
             text = "Marked Present: 0"
-            setTextColor(0xFFD8B4FE.toInt())
+            setTextColor(0xFF5EEAD4.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -102,7 +102,7 @@ class ContinuousScanActivity : ComponentActivity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             background = GradientDrawable().apply {
-                setColor(0xFF7C3AED.toInt())
+                setColor(0xFF0F6B5D.toInt())
                 cornerRadius = dp(20).toFloat()
             }
             setPadding(dp(18), dp(6), dp(18), dp(6))
@@ -123,15 +123,15 @@ class ContinuousScanActivity : ComponentActivity() {
         // Bottom Live Feedback Banner
         statusBanner = TextView(this).apply {
             text = "Ready — Hold ID cards one by one in front of camera"
-            setTextColor(0xFFFAF8FF.toInt())
+            setTextColor(0xFFF6F6F3.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(14), dp(16), dp(14))
             background = GradientDrawable().apply {
-                setColor(0xE64C1D95.toInt())
+                setColor(0xE6162420.toInt())
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), 0xFF7C3AED.toInt())
+                setStroke(dp(1), 0xFF0F6B5D.toInt())
             }
         }
         val bannerLp = FrameLayout.LayoutParams(

@@ -51,8 +51,8 @@ export default function ViewModeToggle({ viewMode, setViewMode, dark = false, co
     <div
       className={`view-toggle-track relative inline-grid grid-cols-3 p-1 rounded-full border shrink-0 select-none ${
         dark
-          ? 'bg-[#3B0764] border-[#FAF8FF]/15'
-          : 'bg-[#F3E8FF] border-[#4C1D95]/15'
+          ? 'bg-[#1E302B] border-[#F6F6F3]/15'
+          : 'bg-[#E6F3F0] border-[#162420]/15'
       }`}
       role="group"
       aria-label="Layout view mode"
@@ -61,7 +61,7 @@ export default function ViewModeToggle({ viewMode, setViewMode, dark = false, co
       <span
         aria-hidden="true"
         className={`sliding-pill-indicator absolute top-1 bottom-1 left-1 rounded-full pointer-events-none ${
-          dark ? 'bg-[#7C3AED] shadow-pink-pop' : 'bg-[#4C1D95] shadow-sm'
+          dark ? 'bg-[#0F6B5D] shadow-pink-pop' : 'bg-[#162420] shadow-sm'
         }`}
         style={{
           width: 'calc((100% - 8px) / 3)',
@@ -85,13 +85,13 @@ export default function ViewModeToggle({ viewMode, setViewMode, dark = false, co
               active
                 ? dark
                   ? 'text-white'
-                  : 'text-[#FAF8FF]'
+                  : 'text-[#F6F6F3]'
                 : dark
-                  ? 'text-[#FAF8FF]/70 hover:text-white'
-                  : 'text-[#5B4B75] hover:text-[#4C1D95]'
+                  ? 'text-[#F6F6F3]/70 hover:text-white'
+                  : 'text-[#57564F] hover:text-[#162420]'
             }`}
           >
-            <Icon size={compact ? 11 : 12} className={active && !dark ? 'text-[#7C3AED]' : ''} />
+            <Icon size={compact ? 11 : 12} className={active && !dark ? 'text-[#0F6B5D]' : ''} />
             <span>{opt.label}</span>
           </button>
         );

@@ -305,7 +305,7 @@ fun StudentPortalScreen(
                             Text(
                                 text = "${student.studentClass} · Roll #${student.rollNo}",
                                 fontSize = 12.sp,
-                                color = Color(0xFFE9D5FF)
+                                color = Color(0xFFE3E3DA)
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Box(
@@ -670,7 +670,7 @@ fun StudentPortalScreen(
                                             colors = ButtonDefaults.buttonColors(containerColor = palette.forestBg),
                                             modifier = Modifier.height(50.dp)
                                         ) {
-                                            Text("Pay via App", color = Color(0xFFFAF8FF), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                            Text("Pay via App", color = Color(0xFFF6F6F3), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
 
@@ -1098,7 +1098,7 @@ fun StudentPortalScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
                                                 Icon(Icons.Rounded.Link, null, tint = Color(0xFFFBBF24), modifier = Modifier.size(13.dp))
-                                                Text("Open Notes / Video", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFAF8FF))
+                                                Text("Open Notes / Video", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF6F6F3))
                                             }
                                         }
                                     }
@@ -1134,7 +1134,7 @@ fun StudentPortalScreen(
                                     color = if (sel) palette.forestBg else palette.chipBg,
                                     modifier = Modifier.clip(CircleShape).clickable { studentDay = d }
                                 ) {
-                                    Text(d.take(3), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFFAF8FF) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                    Text(d.take(3), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (sel) Color(0xFFF6F6F3) else palette.textSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                 }
                             }
                         }

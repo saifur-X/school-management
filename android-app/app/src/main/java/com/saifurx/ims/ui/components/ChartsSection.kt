@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,13 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.TrendingUp
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -54,193 +48,118 @@ import com.saifurx.ims.ui.theme.LocalImsPalette
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private val LightBarColors = listOf(
-    Color(0xFF7C3AED),
-    Color(0xFF9333EA),
-    Color(0xFF0D9488),
-    Color(0xFF7C3AED),
-    Color(0xFF0284C7),
-    Color(0xFF6D28D9),
-    Color(0xFF059669)
-)
-
-private val DarkBarColors = listOf(
-    Color(0xFF9333EA),
-    Color(0xFFA855F7),
-    Color(0xFF2DD4BF),
-    Color(0xFFA78BFA),
-    Color(0xFF38BDF8),
-    Color(0xFF34D399),
-    Color(0xFF93C5FD)
-)
-
 @Composable
 fun ClassStrengthChartCard(
     data: List<ClassStrengthItem>,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalImsPalette.current
-    val barColors = if (palette.isDark) DarkBarColors else LightBarColors
     var animateBars by remember { mutableStateOf(false) }
     LaunchedEffect(data) { animateBars = true }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border),
-        shadowElevation = 1.dp
+        border = BorderStroke(0.8.dp, palette.border),
+        shadowElevation = 0.dp
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(18.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(palette.pinkTintBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.BarChart,
-                                contentDescription = null,
-                                tint = palette.hotPink,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                        Text(
-                            text = "Class Strength",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.SansSerif,
-                            color = palette.textPrimary
-                        )
-                    }
                     Text(
-                        text = "Active enrollment across classes",
-                        fontSize = 11.sp,
-                        color = palette.textSecondary,
-                        modifier = Modifier.padding(top = 3.dp)
+                        text = "Class enrollment",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.SansSerif,
+                        color = palette.textPrimary
+                    )
+                    Text(
+                        text = "Active students per class",
+                        fontSize = 11.5.sp,
+                        color = palette.textMuted,
+                        modifier = Modifier.padding(top = 1.dp)
                     )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.pinkTintBg)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnimatedCounterText(
-                            targetValue = data.size.toLong(),
-                            formatIndian = false,
-                            color = palette.pinkTintText,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.SansSerif
-                        )
-                        Text(
-                            text = " Classes",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.pinkTintText
-                        )
-                    }
-                }
+                Text(
+                    text = "${data.size} classes",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.textSecondary
+                )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             if (data.isEmpty()) {
                 FloatingEmptyState(
                     icon = Icons.Rounded.BarChart,
-                    title = "No active student data yet.",
-                    subtitle = "Add students to view class-wise distribution."
+                    title = "No student data yet",
+                    subtitle = "Enroll students to see class distribution."
                 )
             } else {
                 val maxCount = max(1, data.maxOf { it.count })
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    // Subtle Stripe-style horizontal reference grid lines
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 24.dp, bottom = 22.dp)
-                            .height(116.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        repeat(4) {
-                            HorizontalDivider(
-                                thickness = 0.6.dp,
-                                color = palette.border.copy(alpha = 0.7f)
-                            )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    data.forEachIndexed { idx, item ->
+                        val ratio = item.count.toFloat() / maxCount.toFloat()
+                        val animatedRatio by animateFloatAsState(
+                            targetValue = if (animateBars) ratio else 0f,
+                            animationSpec = tween(durationMillis = 650, delayMillis = idx * 35, easing = FastOutSlowInEasing),
+                            label = "barHeight_$idx"
+                        )
+                        val isTop = item.count == maxCount
+                        val barColor = when {
+                            isTop -> palette.hotPink
+                            palette.isDark -> Color(0xFF3A4440)
+                            else -> Color(0xFFC8D3CE)
                         }
-                    }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        data.forEachIndexed { idx, item ->
-                            val ratio = item.count.toFloat() / maxCount.toFloat()
-                            val animatedRatio by animateFloatAsState(
-                                targetValue = if (animateBars) ratio else 0f,
-                                animationSpec = tween(
-                                    durationMillis = 700,
-                                    delayMillis = idx * 40,
-                                    easing = FastOutSlowInEasing
-                                ),
-                                label = "barHeight_$idx"
+                        Column(
+                            modifier = Modifier.width(48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = item.count.toString(),
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isTop) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isTop) palette.textPrimary else palette.textSecondary
                             )
-                            val barColor = barColors[idx % barColors.size]
-
-                            Column(
-                                modifier = Modifier.width(48.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .height(112.dp)
+                                    .width(28.dp),
+                                contentAlignment = Alignment.BottomCenter
                             ) {
-                                Text(
-                                    text = item.count.toString(),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = palette.textPrimary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Box(
                                     modifier = Modifier
-                                        .height(116.dp)
-                                        .width(28.dp),
-                                    contentAlignment = Alignment.BottomCenter
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height((116f * animatedRatio).coerceAtLeast(8f).dp)
-                                            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                                            .background(barColor)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = item.className.replace("Class ", "C"),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center
+                                        .fillMaxWidth()
+                                        .height((112f * animatedRatio).coerceAtLeast(6f).dp)
+                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                        .background(barColor)
                                 )
                             }
+                            Spacer(modifier = Modifier.height(7.dp))
+                            Text(
+                                text = item.className.replace("Class ", "C"),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }
@@ -264,88 +183,47 @@ fun FeeCollectionProgressCard(
 
     val sweepProgress by animateFloatAsState(
         targetValue = if (started) (targetPct / 100f).coerceIn(0f, 1f) else 0f,
-        animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing),
         label = "donutSweep"
     )
 
-    val ringTrackColor = if (palette.isDark) Color(0xFF2B1E47) else Color(0xFFF3E8FF)
+    val ringTrackColor = if (palette.isDark) Color(0xFF282825) else Color(0xFFEBEBE4)
 
-    // Clean Stripe/Zoho Light/Dark Card (no duplicate dark hero slab!)
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border),
-        shadowElevation = 1.dp
+        border = BorderStroke(0.8.dp, palette.border),
+        shadowElevation = 0.dp
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(palette.emeraldTintBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.TrendingUp,
-                            contentDescription = null,
-                            tint = palette.emeraldText,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "Collection Analytics",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.SansSerif,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            text = "Revenue vs pending arrears",
-                            fontSize = 11.sp,
-                            color = palette.textSecondary
-                        )
-                    }
-                }
+        Column(modifier = Modifier.padding(18.dp)) {
+            Text(
+                text = "Collection breakdown",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.SansSerif,
+                color = palette.textPrimary
+            )
+            Text(
+                text = "Settled fees vs outstanding balance",
+                fontSize = 11.5.sp,
+                color = palette.textMuted,
+                modifier = Modifier.padding(top = 1.dp)
+            )
 
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.emeraldTintBg)
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "LIVE",
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = palette.emeraldText
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 Box(
-                    modifier = Modifier.size(116.dp),
+                    modifier = Modifier.size(104.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.size(108.dp)) {
-                        val strokePx = 11.dp.toPx()
+                    Canvas(modifier = Modifier.size(96.dp)) {
+                        val strokePx = 9.dp.toPx()
                         val diameter = size.minDimension - strokePx
                         val topLeft = Offset(strokePx / 2f, strokePx / 2f)
 
@@ -359,9 +237,7 @@ fun FeeCollectionProgressCard(
                             style = Stroke(width = strokePx, cap = StrokeCap.Round)
                         )
                         drawArc(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(Color(0xFF7C3AED), Color(0xFFA855F7), Color(0xFFF59E0B), Color(0xFF7C3AED))
-                            ),
+                            color = palette.hotPink,
                             startAngle = -90f,
                             sweepAngle = 360f * sweepProgress,
                             useCenter = false,
@@ -377,15 +253,13 @@ fun FeeCollectionProgressCard(
                             suffix = "%",
                             formatIndian = false,
                             color = palette.textPrimary,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.SansSerif
                         )
                         Text(
-                            text = "PAID",
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
+                            text = "paid",
+                            fontSize = 10.sp,
                             color = palette.textMuted
                         )
                     }
@@ -393,52 +267,52 @@ fun FeeCollectionProgressCard(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(palette.emeraldTintBg)
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
-                    ) {
-                        Text(
-                            text = "Collected Revenue",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.emeraldText
-                        )
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(palette.hotPink)
+                            )
+                            Text("Collected", fontSize = 11.5.sp, color = palette.textSecondary)
+                        }
                         Spacer(modifier = Modifier.height(2.dp))
                         AnimatedCounterText(
                             targetValue = totalCollected,
                             prefix = "₹",
                             color = palette.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.SansSerif
                         )
                     }
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(palette.roseTintBg)
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
-                    ) {
-                        Text(
-                            text = "Pending Arrears",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = palette.roseText
-                        )
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(palette.roseText)
+                            )
+                            Text("Pending", fontSize = 11.5.sp, color = palette.textSecondary)
+                        }
                         Spacer(modifier = Modifier.height(2.dp))
                         AnimatedCounterText(
                             targetValue = totalPending,
                             prefix = "₹",
-                            color = palette.roseText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.textPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.SansSerif
                         )
                     }

@@ -16,12 +16,12 @@ import AnimatedCounter from './AnimatedCounter';
 
 // Editorial Forest Green + Hot Pink Accent Palette (Light & Dark variants)
 const LIGHT_BAR_COLORS = [
-  '#7C3AED', '#6D28D9', '#9333EA', '#A855F7',
-  '#F59E0B', '#5B21B6', '#C084FC', '#4C1D95',
+  '#0F6B5D', '#3E6058', '#6D8A82', '#94ABA4',
+  '#0F6B5D', '#3E6058', '#6D8A82', '#94ABA4',
 ];
 const DARK_BAR_COLORS = [
-  '#A855F7', '#9333EA', '#C084FC', '#FBBF24',
-  '#D8B4FE', '#7C3AED', '#E9D5FF', '#8B5CF6',
+  '#1FA892', '#3F6E65', '#5C827A', '#7A9993',
+  '#1FA892', '#3F6E65', '#5C827A', '#7A9993',
 ];
 
 export default function DashboardCharts({
@@ -44,13 +44,13 @@ export default function DashboardCharts({
       >
         <div className="flex items-center justify-between mb-5 gap-3">
           <div>
-            <h3 className="text-lg font-sans tracking-tight font-bold text-[#4C1D95] flex items-center gap-2">
-              <BarChart3 size={18} className="text-[#7C3AED]" />
+            <h3 className="text-lg font-sans tracking-tight font-bold text-[#162420] flex items-center gap-2">
+              <BarChart3 size={18} className="text-[#0F6B5D]" />
               Class-wise Student Strength
             </h3>
-            <p className="text-xs text-[#5B4B75] mt-0.5">Active student distribution across classes</p>
+            <p className="text-xs text-[#57564F] mt-0.5">Active student distribution across classes</p>
           </div>
-          <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#F3E8FF] text-[#6D28D9] border border-[#7C3AED]/30 shrink-0">
+          <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#E6F3F0] text-[#0B4F45] border border-[#0F6B5D]/30 shrink-0">
             <AnimatedCounter value={classData.length} duration={800} /> Active Classes
           </span>
         </div>
@@ -59,32 +59,32 @@ export default function DashboardCharts({
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={classData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "rgba(233, 213, 255, 0.1)" : "rgba(76, 29, 149, 0.1)"} vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "rgba(227, 227, 218, 0.1)" : "rgba(22, 36, 32, 0.1)"} vertical={false} />
                 <XAxis
                   dataKey="name"
-                  tick={{ fill: isDark ? '#C4B5FD' : '#5B4B75', fontSize: 11, fontWeight: 600 }}
-                  axisLine={{ stroke: isDark ? 'rgba(233, 213, 255, 0.15)' : 'rgba(76, 29, 149, 0.15)' }}
+                  tick={{ fill: isDark ? '#A3A39B' : '#57564F', fontSize: 11, fontWeight: 600 }}
+                  axisLine={{ stroke: isDark ? 'rgba(227, 227, 218, 0.15)' : 'rgba(22, 36, 32, 0.15)' }}
                   tickLine={false}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fill: isDark ? '#C4B5FD' : '#5B4B75', fontSize: 11, fontWeight: 600 }}
+                  tick={{ fill: isDark ? '#A3A39B' : '#57564F', fontSize: 11, fontWeight: 600 }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
-                  cursor={{ fill: isDark ? 'rgba(233, 213, 255, 0.06)' : 'rgba(76, 29, 149, 0.05)' }}
+                  cursor={{ fill: isDark ? 'rgba(227, 227, 218, 0.06)' : 'rgba(22, 36, 32, 0.05)' }}
                   contentStyle={{
-                    backgroundColor: '#4C1D95',
-                    border: '1px solid rgba(124, 58, 237, 0.45)',
+                    backgroundColor: '#162420',
+                    border: '1px solid rgba(15, 107, 93, 0.45)',
                     borderRadius: '14px',
                     fontSize: '12px',
                     color: '#FFFFFF',
-                    boxShadow: '0 14px 28px -8px rgba(76, 29, 149, 0.45)',
+                    boxShadow: '0 14px 28px -8px rgba(22, 36, 32, 0.45)',
                     padding: '10px 14px',
                   }}
                   labelStyle={{
-                    color: '#FAF8FF',
+                    color: '#F6F6F3',
                     fontWeight: 700,
                     marginBottom: '4px',
                   }}
@@ -102,13 +102,13 @@ export default function DashboardCharts({
             </ResponsiveContainer>
           </div>
         ) : (
-          <div className="h-52 flex flex-col items-center justify-center gap-3 text-center px-4 text-xs text-[#7E6E99] border border-dashed border-[#4C1D95]/20 rounded-2xl bg-[#F5F3FF] empty-breathe-box">
-            <div className="w-12 h-12 rounded-2xl bg-[#F3E8FF] text-[#7C3AED] flex items-center justify-center shadow-sm empty-float-icon">
+          <div className="h-52 flex flex-col items-center justify-center gap-3 text-center px-4 text-xs text-[#8A887E] border border-dashed border-[#162420]/20 rounded-2xl bg-[#F1F1EC] empty-breathe-box">
+            <div className="w-12 h-12 rounded-2xl bg-[#E6F3F0] text-[#0F6B5D] flex items-center justify-center shadow-sm empty-float-icon">
               <BarChart3 size={22} />
             </div>
             <div>
-              <p className="font-semibold text-[#5B4B75]">No active student data to visualize yet.</p>
-              <p className="text-[11px] text-[#7E6E99] mt-0.5">Add students to see class-wise strength live.</p>
+              <p className="font-semibold text-[#57564F]">No active student data to visualize yet.</p>
+              <p className="text-[11px] text-[#8A887E] mt-0.5">Add students to see class-wise strength live.</p>
             </div>
           </div>
         )}
@@ -121,19 +121,19 @@ export default function DashboardCharts({
           style={{ '--stagger': 7 }}
         >
           {/* Subtle decorative sparkle */}
-          <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-[#7C3AED]/20 blur-2xl pointer-events-none" />
+          <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-[#0F6B5D]/20 blur-2xl pointer-events-none" />
 
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-lg font-sans tracking-tight font-bold text-[#FAF8FF] flex items-center gap-2">
-                <TrendingUp size={18} className="text-[#7C3AED]" />
+              <h3 className="text-lg font-sans tracking-tight font-bold text-[#F6F6F3] flex items-center gap-2">
+                <TrendingUp size={18} className="text-[#0F6B5D]" />
                 Fee Collection
               </h3>
-              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#7C3AED] text-white">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#0F6B5D] text-white">
                 Live
               </span>
             </div>
-            <p className="text-xs text-[#FAF8FF]/70 mt-0.5">Collected revenue vs pending dues</p>
+            <p className="text-xs text-[#F6F6F3]/70 mt-0.5">Collected revenue vs pending dues</p>
           </div>
 
           <div className="my-5 flex flex-col items-center relative z-10">
@@ -144,7 +144,7 @@ export default function DashboardCharts({
                   cy="60"
                   r="50"
                   fill="none"
-                  stroke="rgba(233, 213, 255, 0.14)"
+                  stroke="rgba(227, 227, 218, 0.14)"
                   strokeWidth="12"
                 />
                 <circle
@@ -160,8 +160,8 @@ export default function DashboardCharts({
                 />
                 <defs>
                   <linearGradient id="pinkFeeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#7C3AED" />
-                    <stop offset="100%" stopColor="#FAF8FF" />
+                    <stop offset="0%" stopColor="#0F6B5D" />
+                    <stop offset="100%" stopColor="#F6F6F3" />
                   </linearGradient>
                 </defs>
               </svg>
@@ -169,15 +169,15 @@ export default function DashboardCharts({
                 <span className="text-3xl font-sans tracking-tight font-extrabold text-[#FFFFFF] tabular-nums">
                   <AnimatedCounter value={collectionPct} suffix="%" duration={800} formatIndian={false} />
                 </span>
-                <span className="text-[10px] uppercase tracking-widest text-[#FAF8FF]/70 font-semibold">Collected</span>
+                <span className="text-[10px] uppercase tracking-widest text-[#F6F6F3]/70 font-semibold">Collected</span>
               </div>
             </div>
           </div>
 
-          <div className="space-y-2.5 pt-4 border-t border-[#FAF8FF]/15 text-xs relative z-10">
+          <div className="space-y-2.5 pt-4 border-t border-[#F6F6F3]/15 text-xs relative z-10">
             <div className="flex justify-between items-center">
-              <span className="flex items-center gap-2 text-[#FAF8FF]/80">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#7C3AED]"></span>
+              <span className="flex items-center gap-2 text-[#F6F6F3]/80">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#0F6B5D]"></span>
                 Collected Revenue
               </span>
               <span className="font-bold text-[#FFFFFF] tabular-nums">
@@ -185,11 +185,11 @@ export default function DashboardCharts({
               </span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="flex items-center gap-2 text-[#FAF8FF]/80">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#FAF8FF]/50"></span>
+              <span className="flex items-center gap-2 text-[#F6F6F3]/80">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#F6F6F3]/50"></span>
                 Pending Arrears
               </span>
-              <span className="font-bold text-[#D8B4FE] tabular-nums">
+              <span className="font-bold text-[#5EEAD4] tabular-nums">
                 <AnimatedCounter value={totalPending} prefix="₹" duration={800} />
               </span>
             </div>
