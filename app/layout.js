@@ -26,7 +26,7 @@ const bengali = Noto_Sans_Bengali({
 
 export const metadata = {
   title: 'i MS — School Management Portal',
-  description: 'i MS — Editorial modern school ERP, attendance, fees, and academic portal',
+  description: 'Modern cloud school ERP for admissions, smart attendance, billing, marksheets, and academic operations.',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
@@ -44,8 +44,8 @@ export const metadata = {
 
 export const viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#162420' },
-    { media: '(prefers-color-scheme: dark)', color: '#111110' },
+    { media: '(prefers-color-scheme: light)', color: '#0F1F1D' },
+    { media: '(prefers-color-scheme: dark)', color: '#0B1110' },
   ],
 };
 
@@ -69,7 +69,7 @@ export default function RootLayout({ children }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className="bg-[#F6F6F3] text-[#162420] min-h-screen font-sans antialiased selection:bg-[#0F6B5D]/20 selection:text-[#162420] transition-colors duration-200">
+      <body className="min-h-screen font-sans antialiased transition-colors duration-200">
         <PwaRegister />
         {children}
       </body>

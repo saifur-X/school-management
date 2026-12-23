@@ -7,20 +7,21 @@
   <meta name="theme-color" content="#162420" />
   <style>
     :root {
-      --bg: #F6F6F3;
+      --bg: #F3F5F7;
       --card: #FFFFFF;
-      --text: #162420;
-      --muted: #57564F;
-      --border: rgba(22, 56, 43, 0.15);
-      --pink: #0F6B5D;
+      --text: #0F172A;
+      --muted: #475569;
+      --border: rgba(15, 23, 42, 0.09);
+      --accent: #0D6E5E;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #111110;
-        --card: #1A1A18;
-        --text: #F1F1EC;
-        --muted: #A3A39B;
-        --border: rgba(227, 227, 218, 0.14);
+        --bg: #0A100F;
+        --card: #121B19;
+        --text: #F1F5F9;
+        --muted: #A6B4B1;
+        --border: rgba(226, 232, 240, 0.1);
+        --accent: #149A84;
       }
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -39,29 +40,30 @@
       max-width: 390px;
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 26px;
+      border-radius: 20px;
       padding: 32px 24px;
       text-align: center;
-      box-shadow: 0 20px 44px -16px rgba(0, 0, 0, 0.18);
+      box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.14);
     }
     .badge {
-      width: 64px;
-      height: 64px;
-      border-radius: 20px;
-      background: #162420;
-      color: #F6F6F3;
+      width: 60px;
+      height: 60px;
+      border-radius: 16px;
+      background: #0E1F1C;
+      color: #F8FAFC;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       margin-bottom: 18px;
-      border: 2px solid var(--pink);
+      border: 2px solid var(--accent);
       font-weight: 800;
-      font-size: 20px;
-      letter-spacing: 1px;
+      font-size: 18px;
+      letter-spacing: 0.5px;
     }
     h1 {
-      font-size: 21px;
-      font-weight: 800;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
       margin-bottom: 8px;
     }
     p {
@@ -72,17 +74,17 @@
     }
     button {
       width: 100%;
-      background: var(--pink);
+      background: var(--accent);
       color: #ffffff;
       border: none;
-      border-radius: 9999px;
-      padding: 13px 20px;
+      border-radius: 12px;
+      padding: 12px 20px;
       font-size: 14px;
-      font-weight: 700;
+      font-weight: 600;
       cursor: pointer;
-      box-shadow: 0 10px 24px -6px rgba(255, 62, 165, 0.45);
+      box-shadow: 0 6px 18px -6px rgba(13, 110, 94, 0.45);
     }
-    button:active { transform: scale(0.97); }
+    button:active { transform: scale(0.98); }
   </style>
 </head>
 <body>

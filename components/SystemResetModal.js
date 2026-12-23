@@ -45,6 +45,15 @@ export default function SystemResetModal({
     }
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !isResetting) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, isResetting, onClose]);
+
   if (!isOpen) return null;
 
   const items = [
@@ -233,8 +242,16 @@ export default function SystemResetModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-[#162420]/75 backdrop-blur-md z-[80] flex items-center justify-center p-3 sm:p-4">
-      <div className="editorial-panel rounded-3xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden relative border-rose-300">
+    <div
+      className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-[80] flex items-center justify-center p-3 sm:p-4"
+      onClick={() => {
+        if (!isResetting) onClose();
+      }}
+    >
+      <div
+        className="editorial-panel rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden relative border-rose-300 animate-fade-in"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Pinned Header */}
         <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 border-b border-rose-200 bg-rose-50/80 shrink-0">
           <div className="flex items-center gap-3">
@@ -281,7 +298,7 @@ export default function SystemResetModal({
                 <button
                   type="button"
                   onClick={selectTestDataOnly}
-                  className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#E6F3F0] hover:bg-[#E3E3DA] text-[#162420] transition"
+                  className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#E6F4F1] hover:bg-[#E3E3DA] text-[#162420] transition"
                 >
                   Test Data Only
                 </button>
@@ -305,7 +322,7 @@ export default function SystemResetModal({
                     className={`flex items-start gap-3 p-3 rounded-2xl border cursor-pointer transition ${
                       checked
                         ? 'bg-rose-50/70 border-rose-300'
-                        : 'bg-[#F1F1EC] border-[#162420]/15 opacity-80'
+                        : 'bg-[#F6F8FA] border-[#162420]/15 opacity-80'
                     }`}
                   >
                     <input
@@ -320,7 +337,7 @@ export default function SystemResetModal({
                         {item.badge && (
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
                             item.badge === 'Optional'
-                              ? 'bg-[#E6F3F0] text-[#57564F]'
+                              ? 'bg-[#E6F4F1] text-[#57564F]'
                               : 'bg-rose-100 text-rose-700'
                           }`}>
                             {item.badge}
@@ -386,8 +403,8 @@ export default function SystemResetModal({
               )}
 
               {progressText && (
-                <div className="bg-[#F1F1EC] border border-[#162420]/15 text-[#162420] px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
-                  <Loader2 size={14} className="animate-spin text-[#0F6B5D] shrink-0" />
+                <div className="bg-[#F6F8FA] border border-[#162420]/15 text-[#162420] px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+                  <Loader2 size={14} className="animate-spin text-[#0D6E5E] shrink-0" />
                   <span>{progressText}</span>
                 </div>
               )}

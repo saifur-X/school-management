@@ -101,6 +101,12 @@ export default function Dashboard() {
     );
   };
 
+  const formatDateSafe = (val) => {
+    if (!val) return '-';
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? String(val).slice(0, 10) : d.toLocaleDateString('en-IN');
+  };
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const savedDen = localStorage.getItem('ims_table_density');
@@ -139,6 +145,7 @@ export default function Dashboard() {
   };
 
   const shiftAttendanceDate = (deltaDays) => {
+    if (!attendanceDate) return;
     const dt = new Date(attendanceDate + 'T00:00:00');
     if (Number.isNaN(dt.getTime())) return;
     dt.setDate(dt.getDate() + deltaDays);
@@ -411,6 +418,44 @@ export default function Dashboard() {
       setActiveTab('dashboard');
     }
   }, [teacherSession, activeTab]);
+
+  // Clear stale bulk selection whenever student filter or status tab changes
+  useEffect(() => {
+    setSelectedStudentIds([]);
+  }, [studentStatusTab, selectedClassFilter]);
+
+  // Always stop live camera stream when leaving attendance tab or unmounting
+  useEffect(() => {
+    if (activeTab !== 'attendance' && isCameraScanOpen) {
+      stopWebCameraScanner();
+    }
+    return () => {
+      if (cameraLoopRef.current) {
+        cancelAnimationFrame(cameraLoopRef.current);
+        cameraLoopRef.current = null;
+      }
+      if (cameraStreamRef.current) {
+        cameraStreamRef.current.getTracks().forEach((t) => t.stop());
+        cameraStreamRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  // Escape key closes inline modals cleanly
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (previewUpiScreenshot) setPreviewUpiScreenshot(null);
+      else if (isCameraScanOpen) stopWebCameraScanner();
+      else if (isAdmissionModalOpen) resetStudentForm();
+      else if (isStaffModalOpen) setIsStaffModalOpen(false);
+      else if (isNoticeModalOpen) setIsNoticeModalOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewUpiScreenshot, isCameraScanOpen, isAdmissionModalOpen, isStaffModalOpen, isNoticeModalOpen]);
 
   const fetchStudentSpecificData = async (studentId) => {
     const [{ data: marks }, { data: tx }, { data: att }] = await Promise.all([
@@ -930,9 +975,9 @@ export default function Dashboard() {
         supabase.from('marksheets').delete().eq('student_id', id),
       ]);
       await supabase.from('students').delete().eq('id', id);
-      const remaining = students.filter(
-        (s) => isSameClass(s.student_class, className) && s.id !== id && isStudentActive(s)
-      );
+      const remaining = students
+        .filter((s) => isSameClass(s.student_class, className) && s.id !== id && isStudentActive(s))
+        .sort((a, b) => (Number(a.roll_no) || 0) - (Number(b.roll_no) || 0));
       await Promise.all(
         remaining.map((st, idx) => supabase.from('students').update({ roll_no: idx + 1 }).eq('id', st.id))
       );
@@ -1063,10 +1108,11 @@ export default function Dashboard() {
   const handleExportCSV = () => {
     const dataToExport = getFilteredStudents();
     if (dataToExport.length === 0) return showToast('এক্সপোর্ট করার মতো কোনো ডাটা নেই!', 'error');
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const headers = ['Unique ID', 'Roll No', 'Student Name', 'Class', 'DOB', 'Father Name', 'Phone', 'Address', 'Status'];
     const csvRows = dataToExport.map((st) => [
-      st.unique_id || 'N/A', st.roll_no || '', `"${st.name || ''}"`, st.student_class || '',
-      st.dob || '', `"${st.father_name || ''}"`, st.phone || '', `"${st.address || ''}"`, st.status || 'Active',
+      st.unique_id || 'N/A', st.roll_no || '', esc(st.name), esc(st.student_class),
+      st.dob || '', esc(st.father_name), esc(st.phone), esc(st.address), st.status || 'Active',
     ]);
     const csvContent = [headers.join(','), ...csvRows.map((e) => e.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -1077,7 +1123,32 @@ export default function Dashboard() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast('ডাটা সফলভাবে এক্সপোর্ট হয়েছে!');
+  };
+
+  const parseCsvLine = (line) => {
+    const cols = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === ',' && !inQuotes) {
+        cols.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    cols.push(current.trim());
+    return cols;
   };
 
   const handleImportCSV = (event) => {
@@ -1086,38 +1157,45 @@ export default function Dashboard() {
     const reader = new FileReader();
     reader.onload = async (e) => {
       setIsProcessing(true);
-      const rows = String(e.target.result || '').split('\n').slice(1);
-      let count = 0;
-      let nextUid = await getNextUniqueId();
-      const classOffsets = {};
-      for (const row of rows) {
-        if (!row.trim()) continue;
-        const cols = row.split(',').map((col) => col.replace(/(^"|"$)/g, '').trim());
-        if (cols.length >= 3) {
-          const cls = cols[1] || 'Class 1';
-          const offset = classOffsets[cls] || 0;
-          const roll = getNextRollForClass(cls) + offset;
-          classOffsets[cls] = offset + 1;
-          await supabase.from('students').insert([
-            {
-              name: cols[0],
-              student_class: cls,
-              dob: cols[2] || '2010-01-01',
-              father_name: cols[3] || '',
-              phone: cols[4] || '',
-              roll_no: roll,
-              unique_id: nextUid,
-              status: 'Active',
-            },
-          ]);
-          nextUid -= 1;
-          count++;
+      try {
+        const rows = String(e.target.result || '').split(/\r?\n/).slice(1);
+        let count = 0;
+        let nextUid = await getNextUniqueId();
+        const classOffsets = {};
+        for (const row of rows) {
+          if (!row.trim()) continue;
+          const cols = parseCsvLine(row);
+          if (cols.length >= 2 && cols[0]) {
+            const cls = cols[1] || 'Class 1';
+            const offset = classOffsets[cls] || 0;
+            const roll = getNextRollForClass(cls) + offset;
+            classOffsets[cls] = offset + 1;
+            const { error } = await supabase.from('students').insert([
+              {
+                name: cols[0],
+                student_class: cls,
+                dob: cols[2] || '2010-01-01',
+                father_name: cols[3] || '',
+                phone: cols[4] || '',
+                roll_no: roll,
+                unique_id: nextUid,
+                status: 'Active',
+              },
+            ]);
+            if (!error) {
+              nextUid -= 1;
+              count++;
+            }
+          }
         }
+        showToast(`${count} Students Imported Successfully!`);
+        await fetchData();
+      } catch (err) {
+        showToast('CSV Import failed: ' + (err?.message || 'Invalid file'), 'error');
+      } finally {
+        setIsProcessing(false);
+        event.target.value = '';
       }
-      showToast(`${count} Students Imported Successfully!`);
-      fetchData();
-      setIsProcessing(false);
-      event.target.value = '';
     };
     reader.readAsText(file);
   };
@@ -1207,7 +1285,7 @@ export default function Dashboard() {
     selectedTypes.forEach((feeType) => {
       const payable = getExpectedAmountForFee(feeType, configData, aMonthly, aAdmission);
       const alreadyPaid = studentTx
-        .filter((tx) => tx.fee_type === feeType)
+        .filter((tx) => String(tx.fee_type || '').toLowerCase() === feeType.toLowerCase())
         .reduce((s, tx) => s + getSettledAmount(tx), 0);
       totalDue += Math.max(0, payable - alreadyPaid);
     });
@@ -1232,92 +1310,107 @@ export default function Dashboard() {
   };
 
   const handleCreateInvoice = async () => {
-    const paidVal = Number(erpPaidAmount) || 0;
-    const discVal = Number(erpDiscount) || 0;
+    const paidVal = Math.max(0, Number(erpPaidAmount) || 0);
+    const discVal = Math.max(0, Number(erpDiscount) || 0);
     if (!erpStudent || erpSelectedFeeTypes.length === 0 || (paidVal <= 0 && discVal <= 0)) {
       return showToast('সঠিক অ্যামাউন্ট বা ডিসকাউন্ট দিন!', 'error');
     }
     setIsProcessing(true);
-    const transactionsToInsert = [];
-    const receiptItems = [];
-    let discountApplied = false;
-    let remainingPayment = paidVal;
+    try {
+      const transactionsToInsert = [];
+      const receiptItems = [];
+      let discountApplied = false;
+      let remainingPayment = paidVal;
 
-    for (let i = 0; i < erpSelectedFeeTypes.length; i++) {
-      const feeType = erpSelectedFeeTypes[i];
-      const payable = getExpectedAmountForFee(feeType, erpClassConfig, agreedFees.monthly, agreedFees.admission);
-      const alreadyPaid = erpTransactions
-        .filter((tx) => tx.fee_type === feeType)
-        .reduce((s, tx) => s + getSettledAmount(tx), 0);
-      const due = Math.max(0, payable - alreadyPaid);
-      const allocateAmount =
-        feeType === 'Tuition Fee' || i === erpSelectedFeeTypes.length - 1
-          ? remainingPayment
-          : Math.min(remainingPayment, due);
+      for (let i = 0; i < erpSelectedFeeTypes.length; i++) {
+        const feeType = erpSelectedFeeTypes[i];
+        const payable = getExpectedAmountForFee(feeType, erpClassConfig, agreedFees.monthly, agreedFees.admission);
+        const alreadyPaid = erpTransactions
+          .filter((tx) => String(tx.fee_type || '').toLowerCase() === feeType.toLowerCase())
+          .reduce((s, tx) => s + getSettledAmount(tx), 0);
+        const due = Math.max(0, payable - alreadyPaid);
+        // Allocate each fee head up to its due; place any excess advance on the final selected fee head
+        const allocateAmount =
+          i === erpSelectedFeeTypes.length - 1
+            ? remainingPayment
+            : Math.min(remainingPayment, due);
 
-      if (allocateAmount > 0 || (!discountApplied && discVal > 0)) {
-        const appliedDisc = !discountApplied && discVal > 0 ? discVal : 0;
-        if (appliedDisc > 0) discountApplied = true;
-        const netPayable = Math.max(0, payable - appliedDisc);
-        const newTotal = alreadyPaid + allocateAmount;
-        const pending = Math.max(0, netPayable - newTotal);
-        transactionsToInsert.push({
-          student_id: erpStudent.id,
-          fee_type: feeType,
-          amount: payable,
-          discount: appliedDisc,
-          final_amount: netPayable,
-          paid_amount: allocateAmount,
-          pending_amount: pending,
-          status: newTotal >= netPayable ? 'Paid' : 'Pending',
-        });
-        receiptItems.push({ feeType, base: payable, discount: appliedDisc, net: netPayable, paid: allocateAmount });
-        remainingPayment = Math.max(0, remainingPayment - allocateAmount);
+        if (allocateAmount > 0 || (!discountApplied && discVal > 0)) {
+          const appliedDisc = !discountApplied && discVal > 0 ? discVal : 0;
+          if (appliedDisc > 0) discountApplied = true;
+          const netPayable = Math.max(0, payable - appliedDisc);
+          const newTotal = alreadyPaid + allocateAmount;
+          const pending = Math.max(0, netPayable - newTotal);
+          transactionsToInsert.push({
+            student_id: erpStudent.id,
+            fee_type: feeType,
+            amount: payable,
+            discount: appliedDisc,
+            final_amount: netPayable,
+            paid_amount: allocateAmount,
+            pending_amount: pending,
+            status: newTotal >= netPayable ? 'Paid' : 'Pending',
+          });
+          receiptItems.push({ feeType, base: payable, discount: appliedDisc, net: netPayable, paid: allocateAmount });
+          remainingPayment = Math.max(0, remainingPayment - allocateAmount);
+        }
       }
-    }
 
-    const { error } = await supabase.from('erp_transactions').insert(transactionsToInsert);
-    if (!error) {
-      setReceiptData({
-        invoiceNo: 'INV-' + Math.floor(100000 + Math.random() * 900000),
-        date: new Date().toLocaleDateString('en-IN'),
-        student: erpStudent,
-        items: receiptItems,
-        totalPaid: paidVal,
-      });
-      showToast('অফিসিয়াল রসিদ তৈরি হয়েছে!');
-      await handleSelectErpStudent(erpStudent);
-      fetchData();
-      setErpPaidAmount(0);
-      setErpDiscount(0);
-    } else showToast('Transaction error: ' + error.message, 'error');
-    setIsProcessing(false);
+      if (transactionsToInsert.length === 0) {
+        showToast('No valid fee allocation to record.', 'error');
+        return;
+      }
+
+      const { error } = await supabase.from('erp_transactions').insert(transactionsToInsert);
+      if (!error) {
+        setReceiptData({
+          invoiceNo: 'INV-' + Math.floor(100000 + Math.random() * 900000),
+          date: new Date().toLocaleDateString('en-IN'),
+          student: erpStudent,
+          items: receiptItems,
+          totalPaid: paidVal,
+        });
+        showToast('অফিসিয়াল রসিদ তৈরি হয়েছে!');
+        await handleSelectErpStudent(erpStudent);
+        fetchData();
+        setErpPaidAmount(0);
+        setErpDiscount(0);
+      } else showToast('Transaction error: ' + error.message, 'error');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const handleUpdateTx = async () => {
+    if (!editingTx) return;
+    const amountVal = Math.max(0, Number(editingTx.amount) || 0);
+    const discountVal = Math.max(0, Number(editingTx.discount) || 0);
+    const actualPaid = Math.max(0, Number(editingTx.paid_amount) || 0);
     setIsProcessing(true);
-    const net = Math.max(0, Number(editingTx.amount) - Number(editingTx.discount));
-    const actualPaid = Number(editingTx.paid_amount);
-    const pend = Math.max(0, net - actualPaid);
-    const stat = pend <= 0 ? 'Paid' : 'Pending';
-    const { error } = await supabase
-      .from('erp_transactions')
-      .update({
-        amount: Number(editingTx.amount),
-        paid_amount: actualPaid,
-        discount: Number(editingTx.discount),
-        final_amount: net,
-        pending_amount: pend,
-        status: stat,
-      })
-      .eq('id', editingTx.id);
-    if (!error) {
-      showToast('পেমেন্ট সফলভাবে আপডেট হয়েছে!');
-      setEditingTx(null);
-      await fetchData();
-      if (erpStudent) handleSelectErpStudent(erpStudent);
-    } else showToast('Update failed: ' + error.message, 'error');
-    setIsProcessing(false);
+    try {
+      const net = Math.max(0, amountVal - discountVal);
+      const pend = Math.max(0, net - actualPaid);
+      const stat = pend <= 0 ? 'Paid' : 'Pending';
+      const { error } = await supabase
+        .from('erp_transactions')
+        .update({
+          amount: amountVal,
+          paid_amount: actualPaid,
+          discount: discountVal,
+          final_amount: net,
+          pending_amount: pend,
+          status: stat,
+        })
+        .eq('id', editingTx.id);
+      if (!error) {
+        showToast('পেমেন্ট সফলভাবে আপডেট হয়েছে!');
+        setEditingTx(null);
+        await fetchData();
+        if (erpStudent) handleSelectErpStudent(erpStudent);
+      } else showToast('Update failed: ' + error.message, 'error');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const saveAgreedFeesToDB = async () => {
@@ -1353,7 +1446,7 @@ export default function Dashboard() {
     const paidAmt = getPaidAmount(tx);
     setReceiptData({
       invoiceNo: tx.id ? String(tx.id).substring(0, 8).toUpperCase() : 'INV-HIST',
-      date: new Date(tx.created_at).toLocaleDateString('en-IN'),
+      date: formatDateSafe(tx.created_at),
       student: erpStudent,
       items: [{ feeType: tx.fee_type, base: tx.amount, discount: tx.discount, net: tx.final_amount, paid: paidAmt }],
       totalPaid: paidAmt,
@@ -1368,7 +1461,7 @@ export default function Dashboard() {
     const currentMonth = new Date().getMonth();
     const startM = (config?.start_month || 1) - 1;
     if (monthIndex < startM) {
-      return { label: 'N/A', bg: 'bg-[#E6F3F0]/50', text: 'text-[#8A887E]', border: 'border-[#162420]/10', badgeBg: 'bg-[#E3E3DA]/60' };
+      return { label: 'N/A', bg: 'bg-[#E6F4F1]/50', text: 'text-[#8A887E]', border: 'border-[#162420]/10', badgeBg: 'bg-[#E3E3DA]/60' };
     }
     const totalTuitionPaid = tx.filter((t) => t.fee_type === 'Tuition Fee').reduce((s, t) => s + getSettledAmount(t), 0);
     const feePerMonth =
@@ -1376,7 +1469,7 @@ export default function Dashboard() {
         ? Number(st.agreed_monthly_fee)
         : Number(config?.tuition_fee || 0);
     if (feePerMonth <= 0) {
-      return { label: 'N/A', bg: 'bg-[#E6F3F0]/50', text: 'text-[#8A887E]', border: 'border-[#162420]/10', badgeBg: 'bg-[#E3E3DA]/60' };
+      return { label: 'N/A', bg: 'bg-[#E6F4F1]/50', text: 'text-[#8A887E]', border: 'border-[#162420]/10', badgeBg: 'bg-[#E3E3DA]/60' };
     }
     const availableForThisMonth = Math.max(0, totalTuitionPaid - (monthIndex - startM) * feePerMonth);
     if (availableForThisMonth >= feePerMonth) {
@@ -1386,9 +1479,9 @@ export default function Dashboard() {
       return { label: 'Partial', subText: `Paid ₹${availableForThisMonth}`, bg: 'bg-amber-50', text: 'text-amber-800', border: 'border-amber-300', badgeBg: 'bg-amber-200/70' };
     }
     if (monthIndex <= currentMonth) {
-      return { label: 'Due', subText: `Due ₹${feePerMonth}`, bg: 'bg-[#E6F3F0]', text: 'text-[#0B4F45]', border: 'border-[#0F6B5D]/40', badgeBg: 'bg-[#0F6B5D]/15' };
+      return { label: 'Due', subText: `Due ₹${feePerMonth}`, bg: 'bg-[#E6F4F1]', text: 'text-[#0A5A4D]', border: 'border-[#0D6E5E]/40', badgeBg: 'bg-[#0D6E5E]/15' };
     }
-    return { label: 'Upcoming', bg: 'bg-[#F1F1EC]', text: 'text-[#57564F]', border: 'border-[#162420]/15', badgeBg: 'bg-[#E6F3F0]' };
+    return { label: 'Upcoming', bg: 'bg-[#F6F8FA]', text: 'text-[#57564F]', border: 'border-[#162420]/15', badgeBg: 'bg-[#E6F4F1]' };
   };
 
   const handleSystemResetComplete = async (clearedFlags) => {
@@ -1408,7 +1501,7 @@ export default function Dashboard() {
     if (clearedFlags?.school_settings) {
       setSchool({
         school_name: '', address: '', phone: '', email: '', logo_url: '', cover_url: '',
-        estd_year: '', reg_no: '', principal_name: '', website: '', alternate_phone: '', board: '', medium: '',
+        estd_year: '', reg_no: '', principal_name: '', website: '', alternate_phone: '', board: '', medium: '', upi_id: '',
       });
     }
     if (clearedFlags?.class_configs) {
@@ -1454,7 +1547,7 @@ export default function Dashboard() {
   if (!session && !studentSession && !teacherSession) {
     return (
       <div className="min-h-screen cream-canvas flex items-center justify-center text-[#162420] font-semibold">
-        <Loader2 className="animate-spin mr-2.5 text-[#0F6B5D]" size={22} /> Loading i MS...
+        <Loader2 className="animate-spin mr-2.5 text-[#0D6E5E]" size={22} /> Loading i MS...
       </div>
     );
   }
@@ -1511,12 +1604,12 @@ export default function Dashboard() {
             </div>
 
             {/* Header */}
-            <div className={`editorial-panel rounded-3xl ${isMobileView ? 'p-4' : 'p-6'} flex ${isMobileView ? 'flex-col gap-3' : 'flex-row justify-between items-center gap-5'} stagger-item`} style={{ '--stagger': 1 }}>
+            <div className={`editorial-panel rounded-2xl ${isMobileView ? 'p-4' : 'p-6'} flex ${isMobileView ? 'flex-col gap-3' : 'flex-row justify-between items-center gap-5'} stagger-item`} style={{ '--stagger': 1 }}>
               <div className="flex items-center gap-3.5 min-w-0">
                 {school.logo_url ? (
                   <img src={normalizeImageUrl(school.logo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className={`${isMobileView ? 'w-11 h-11' : 'w-14 h-14'} rounded-2xl bg-white object-contain p-1 border border-[#162420]/15 shrink-0`} />
                 ) : (
-                  <div className={`${isMobileView ? 'w-11 h-11' : 'w-14 h-14'} rounded-2xl bg-[#162420] text-[#F6F6F3] flex items-center justify-center shrink-0`}>
+                  <div className={`${isMobileView ? 'w-11 h-11' : 'w-14 h-14'} rounded-2xl bg-[#162420] text-[#F3F5F7] flex items-center justify-center shrink-0`}>
                     <School size={isMobileView ? 22 : 28} />
                   </div>
                 )}
@@ -1525,15 +1618,15 @@ export default function Dashboard() {
                     {schoolLoaded ? (school.school_name || 'Student Portal') : '...'}
                   </h1>
                   <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-[#57564F]">
-                    {school.address && <span className="flex items-center gap-1 truncate"><MapPin size={11} className="text-[#0F6B5D] shrink-0" /> {school.address}</span>}
+                    {school.address && <span className="flex items-center gap-1 truncate"><MapPin size={11} className="text-[#0D6E5E] shrink-0" /> {school.address}</span>}
                     {!isMobileView && school.phone && <span className="flex items-center gap-1 font-mono"><PhoneCall size={11} className="text-[#162420]" /> {school.phone}</span>}
                   </div>
                 </div>
               </div>
 
               <div className={`flex items-center gap-2.5 ${isMobileView ? 'w-full justify-between pt-2 border-t border-[#162420]/10' : 'justify-end'}`}>
-                <span className="px-3 py-1 rounded-full bg-[#E6F3F0] text-[#0B4F45] border border-[#0F6B5D]/30 text-[11px] font-bold flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#0F6B5D] live-dot"></span>
+                <span className="px-3 py-1 rounded-full bg-[#E6F4F1] text-[#0A5A4D] border border-[#0D6E5E]/30 text-[11px] font-bold flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#0D6E5E] live-dot"></span>
                   Student Portal
                 </span>
                 <button onClick={handleLogout} disabled={isLoggingOut} className="btn-outline-forest px-3.5 py-1.5 text-xs flex items-center gap-1.5">
@@ -1545,12 +1638,12 @@ export default function Dashboard() {
 
             {/* KPI Cards */}
             <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : 'grid-cols-4 gap-5'}`}>
-              <div className={`forest-panel rounded-3xl ${isMobileView ? 'col-span-2 p-4' : 'p-5'} flex items-center gap-4 stagger-item stat-card-interactive`} style={{ '--stagger': 2 }}>
-                <img src={getPhotoSrc(studentSession.photo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(studentSession.photo_url)} alt={studentSession.name} className="w-16 h-16 rounded-2xl border-2 border-[#0F6B5D] object-cover shrink-0 bg-[#1E302B]" />
+              <div className={`forest-panel rounded-2xl ${isMobileView ? 'col-span-2 p-4' : 'p-5'} flex items-center gap-4 stagger-item stat-card-interactive`} style={{ '--stagger': 2 }}>
+                <img src={getPhotoSrc(studentSession.photo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(studentSession.photo_url)} alt={studentSession.name} className="w-16 h-16 rounded-2xl border-2 border-[#0D6E5E] object-cover shrink-0 bg-[#1E302B]" />
                 <div className="min-w-0">
                   <h2 className="text-base font-sans tracking-tight font-bold text-[#FFFFFF] truncate">{studentSession.name}</h2>
-                  <p className="text-xs text-[#F6F6F3]/80 mt-0.5">{studentSession.student_class} · Roll #{studentSession.roll_no}</p>
-                  <span className="inline-block text-[10px] font-mono font-bold bg-[#0F6B5D] text-white px-2.5 py-0.5 rounded-full mt-1.5">
+                  <p className="text-xs text-[#F3F5F7]/80 mt-0.5">{studentSession.student_class} · Roll #{studentSession.roll_no}</p>
+                  <span className="inline-block text-[10px] font-mono font-bold bg-[#0D6E5E] text-white px-2.5 py-0.5 rounded-full mt-1.5">
                     ID: {studentSession.unique_id}
                   </span>
                 </div>
@@ -1558,7 +1651,7 @@ export default function Dashboard() {
 
               <div className="editorial-card stat-card-interactive stat-glow-emerald rounded-3xl p-5 stagger-item" style={{ '--stagger': 3 }}>
                 <p className="text-[11px] text-[#57564F] uppercase tracking-wider font-bold">Attendance Rate</p>
-                <h3 className={`text-3xl font-sans tracking-tight font-extrabold mt-2 tabular-nums ${attendancePct >= 75 ? 'text-[#162420]' : 'text-[#0B4F45]'}`}>
+                <h3 className={`text-3xl font-sans tracking-tight font-extrabold mt-2 tabular-nums ${attendancePct >= 75 ? 'text-[#162420]' : 'text-[#0A5A4D]'}`}>
                   <AnimatedCounter value={attendancePct} suffix="%" duration={800} formatIndian={false} />
                 </h3>
                 <p className="text-xs text-[#8A887E] mt-1">{presents} / {totalWorkingDays} days present</p>
@@ -1574,7 +1667,7 @@ export default function Dashboard() {
 
               <div className="editorial-card stat-card-interactive stat-glow-pink rounded-3xl p-5 stagger-item" style={{ '--stagger': 5 }}>
                 <p className="text-[11px] text-[#57564F] uppercase tracking-wider font-bold">Current Dues</p>
-                <h3 className="text-3xl font-sans tracking-tight font-extrabold text-[#0B4F45] mt-2 tabular-nums">
+                <h3 className="text-3xl font-sans tracking-tight font-extrabold text-[#0A5A4D] mt-2 tabular-nums">
                   <AnimatedCounter value={totalDue} prefix="₹" duration={800} />
                 </h3>
                 <p className="text-xs text-[#8A887E] mt-1">{totalDue === 0 ? 'All dues cleared' : 'Payable at school office'}</p>
@@ -1582,18 +1675,18 @@ export default function Dashboard() {
             </div>
 
             {/* Notices */}
-            <div className="editorial-panel rounded-3xl p-6 space-y-4">
+            <div className="editorial-panel rounded-2xl p-6 space-y-4">
               <h3 className="text-lg font-sans tracking-tight font-bold text-[#162420] flex items-center gap-2">
-                <Megaphone size={18} className="text-[#0F6B5D]" /> Official Notice Board
+                <Megaphone size={18} className="text-[#0D6E5E]" /> Official Notice Board
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {studentNotices.length > 0 ? (
                   studentNotices.map((n) => (
-                    <div key={n.id} className="bg-[#F1F1EC] border border-[#162420]/15 rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[#0F6B5D]/50 transition">
+                    <div key={n.id} className="bg-[#F6F8FA] border border-[#162420]/15 rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[#0D6E5E]/50 transition">
                       <div>
                         <div className="flex justify-between items-start gap-2">
                           <h4 className="font-bold text-[#162420] text-sm">{n.title}</h4>
-                          <span className="bg-[#E6F3F0] text-[#0B4F45] px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0">
+                          <span className="bg-[#E6F4F1] text-[#0A5A4D] px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0">
                             {n.publish_date}
                           </span>
                         </div>
@@ -1606,7 +1699,7 @@ export default function Dashboard() {
                   ))
                 ) : (
                   <div className="col-span-2 flex flex-col items-center justify-center gap-2.5 text-center p-8 text-[#8A887E] border border-dashed border-[#162420]/20 rounded-2xl text-xs empty-breathe-box">
-                    <div className="w-11 h-11 rounded-2xl bg-[#E6F3F0] text-[#0F6B5D] flex items-center justify-center empty-float-icon">
+                    <div className="w-11 h-11 rounded-2xl bg-[#E6F4F1] text-[#0D6E5E] flex items-center justify-center empty-float-icon">
                       <Megaphone size={19} />
                     </div>
                     <span>কোনো নোটিশ এখনো প্রকাশিত হয়নি।</span>
@@ -1620,9 +1713,9 @@ export default function Dashboard() {
 
             {/* Fee Tracker & Exam Results */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="editorial-panel rounded-3xl p-6">
+              <div className="editorial-panel rounded-2xl p-6">
                 <h3 className="text-lg font-sans tracking-tight font-bold text-[#162420] mb-5 flex items-center gap-2">
-                  <Calendar className="text-[#0F6B5D]" size={18} /> Month-wise Fee Status
+                  <Calendar className="text-[#0D6E5E]" size={18} /> Month-wise Fee Status
                 </h3>
                 <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
                   {MONTHS_NAME.map((m, idx) => {
@@ -1639,14 +1732,14 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              <div className="editorial-panel rounded-3xl p-6">
+              <div className="editorial-panel rounded-2xl p-6">
                 <h3 className="text-lg font-sans tracking-tight font-bold text-[#162420] mb-5 flex items-center gap-2">
-                  <FileText className="text-[#0F6B5D]" size={18} /> Academic Results
+                  <FileText className="text-[#0D6E5E]" size={18} /> Academic Results
                 </h3>
                 {studentPortalData.marks.length > 0 ? (
                   <div className="space-y-4">
                     {studentPortalData.marks.map((mRecord, i) => (
-                      <div key={i} className="bg-[#F1F1EC] border border-[#162420]/15 p-4 rounded-2xl">
+                      <div key={i} className="bg-[#F6F8FA] border border-[#162420]/15 p-4 rounded-2xl">
                         <p className="text-sm font-bold text-[#162420] mb-3">{mRecord.exam_name}</p>
                         <div className="space-y-2">
                           {Object.keys(mRecord.marks_data || {})
@@ -1658,7 +1751,7 @@ export default function Dashboard() {
                               return (
                                 <div key={subName} className="flex justify-between items-center text-xs border-b border-[#162420]/10 pb-2 last:border-0">
                                   <span className="text-[#57564F] font-semibold">{subName}</span>
-                                  <span className="font-extrabold text-[#162420] bg-[#E6F3F0] px-2.5 py-1 rounded-full tabular-nums">
+                                  <span className="font-extrabold text-[#162420] bg-[#E6F4F1] px-2.5 py-1 rounded-full tabular-nums">
                                     {theory + oral}
                                   </span>
                                 </div>
@@ -1670,7 +1763,7 @@ export default function Dashboard() {
                   </div>
                 ) : (
                   <div className="flex flex-col items-center justify-center gap-2.5 text-center p-10 border border-dashed border-[#162420]/20 rounded-2xl text-[#8A887E] empty-breathe-box">
-                    <div className="w-11 h-11 rounded-2xl bg-[#E6F3F0] text-[#162420] flex items-center justify-center empty-float-icon">
+                    <div className="w-11 h-11 rounded-2xl bg-[#E6F4F1] text-[#162420] flex items-center justify-center empty-float-icon">
                       <File size={20} />
                     </div>
                     <p className="text-xs font-medium">No exam results published yet.</p>
@@ -1749,17 +1842,17 @@ export default function Dashboard() {
   }));
 
   const allNavItems = [
-    { id: 'dashboard', label: teacherSession ? 'Overview & Notices' : 'Overview', icon: LayoutDashboard, perm: null },
-    { id: 'students', label: 'Students Directory', icon: Users, perm: 'students' },
-    { id: 'attendance', label: 'Smart Attendance', icon: CalendarCheck, perm: 'attendance' },
-    { id: 'staff', label: 'Staff & Teachers', icon: Briefcase, perm: 'staff' },
-    { id: 'class_mgmt', label: 'Class & Fee Config', icon: Settings, perm: 'class_mgmt' },
-    { id: 'erp', label: 'ERP Billing & Fees', icon: DollarSign, perm: 'erp' },
-    { id: 'admit_card', label: 'Exam Admit Cards', icon: FileText, perm: 'admit_card' },
-    { id: 'idcard', label: 'PVC ID Cards', icon: CreditCard, perm: 'idcard' },
-    { id: 'classroom', label: 'Homework & Timetable', icon: BookOpen, perm: 'classroom' },
-    { id: 'accounts', label: 'Accounts & Payroll', icon: PieChart, perm: 'erp' },
-    { id: 'profile', label: 'School Profile', icon: Building, perm: 'profile' },
+    { id: 'dashboard', label: teacherSession ? 'Overview & Notices' : 'Overview', icon: LayoutDashboard, perm: null, group: 'Core' },
+    { id: 'students', label: 'Students', icon: Users, perm: 'students', group: 'Core' },
+    { id: 'attendance', label: 'Attendance', icon: CalendarCheck, perm: 'attendance', group: 'Core' },
+    { id: 'classroom', label: 'Homework & Timetable', icon: BookOpen, perm: 'classroom', group: 'Academics' },
+    { id: 'admit_card', label: 'Exam Admit Cards', icon: FileText, perm: 'admit_card', group: 'Academics' },
+    { id: 'idcard', label: 'PVC ID Cards', icon: CreditCard, perm: 'idcard', group: 'Academics' },
+    { id: 'erp', label: 'Billing & Fees', icon: DollarSign, perm: 'erp', group: 'Finance' },
+    { id: 'accounts', label: 'Accounts & Payroll', icon: PieChart, perm: 'erp', group: 'Finance' },
+    { id: 'staff', label: 'Staff & Teachers', icon: Briefcase, perm: 'staff', group: 'Administration' },
+    { id: 'class_mgmt', label: 'Class & Fee Config', icon: Settings, perm: 'class_mgmt', group: 'Administration' },
+    { id: 'profile', label: 'School Profile', icon: Building, perm: 'profile', group: 'Administration' },
   ];
   const navItems = allNavItems.filter((item) => {
     if (!item.perm) return true;
@@ -1768,10 +1861,14 @@ export default function Dashboard() {
     return can(item.perm);
   });
 
-  const presentCount = Object.values(attendanceRecords).filter((v) => v === 'Present').length;
-  const absentCount = Object.values(attendanceRecords).filter((v) => v === 'Absent').length;
-  const lateCount = Object.values(attendanceRecords).filter((v) => v === 'Late').length;
-  const leaveCount = Object.values(attendanceRecords).filter((v) => v === 'Leave').length;
+  const targetIdSet = new Set(currentAttendanceTargetList.map((item) => String(item.id)));
+  const activeAttStatuses = Object.entries(attendanceRecords)
+    .filter(([id]) => targetIdSet.has(String(id)))
+    .map(([, status]) => status);
+  const presentCount = activeAttStatuses.filter((v) => v === 'Present').length;
+  const absentCount = activeAttStatuses.filter((v) => v === 'Absent').length;
+  const lateCount = activeAttStatuses.filter((v) => v === 'Late').length;
+  const leaveCount = activeAttStatuses.filter((v) => v === 'Leave').length;
   const attendanceRate =
     currentAttendanceTargetList.length > 0
       ? Math.round(((presentCount + lateCount) / currentAttendanceTargetList.length) * 100)
@@ -1859,22 +1956,22 @@ export default function Dashboard() {
         {/* WEB CAMERA BARCODE SCANNER MODAL */}
         {isCameraScanOpen && (
           <div className="fixed inset-0 bg-[#111110]/85 backdrop-blur-md z-[95] flex items-center justify-center p-4">
-            <div className="editorial-panel rounded-3xl max-w-md w-full overflow-hidden">
-              <div className="bg-[#162420] text-[#F6F6F3] px-5 py-3.5 flex items-center justify-between">
+            <div className="editorial-panel rounded-2xl max-w-md w-full overflow-hidden">
+              <div className="bg-[#162420] text-[#F3F5F7] px-5 py-3.5 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Barcode size={18} className="text-[#0F6B5D]" />
+                  <Barcode size={18} className="text-[#0D6E5E]" />
                   <span className="font-sans tracking-tight font-bold text-sm">
                     {continuousWebScan ? `Rapid-Fire Scan (${webScanCount} scanned)` : 'Scan ID Card Barcode'}
                   </span>
                 </div>
-                <button type="button" onClick={stopWebCameraScanner} className="p-1.5 rounded-full bg-[#1E302B] text-[#F6F6F3]">
+                <button type="button" onClick={stopWebCameraScanner} className="p-1.5 rounded-full bg-[#1E302B] text-[#F3F5F7]">
                   <X size={16} />
                 </button>
               </div>
               <div className="p-4 space-y-3">
-                <div className="relative rounded-2xl overflow-hidden bg-black aspect-[4/3] border-2 border-[#0F6B5D]">
+                <div className="relative rounded-2xl overflow-hidden bg-black aspect-[4/3] border-2 border-[#0D6E5E]">
                   <video ref={cameraVideoRef} playsInline muted className="w-full h-full object-cover" />
-                  <div className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-16 border-2 border-[#0F6B5D] rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+                  <div className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-16 border-2 border-[#0D6E5E] rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
                 </div>
                 <p className="text-center text-xs text-[#57564F] font-semibold">
                   Point camera at the student ID card barcode to mark Present automatically.
@@ -1893,15 +1990,6 @@ export default function Dashboard() {
           upiRequests={upiRequests}
           notices={notices}
           can={can}
-          isDark={typeof document !== 'undefined' && document.documentElement.classList.contains('dark')}
-          onToggleTheme={() => {
-            if (typeof document !== 'undefined') {
-              const nextDark = !document.documentElement.classList.contains('dark');
-              document.documentElement.classList.toggle('dark', nextDark);
-              try { localStorage.setItem('ui_theme', nextDark ? 'dark' : 'light'); } catch (_) {}
-              window.dispatchEvent(new Event('school-theme-change'));
-            }
-          }}
           density={tableDensity}
           onToggleDensity={toggleTableDensity}
           onRefresh={() => { fetchData(); fetchNotices(); if (can('staff')) fetchStaff(); }}
@@ -1933,7 +2021,7 @@ export default function Dashboard() {
               const paidAmt = getPaidAmount(tx);
               setReceiptData({
                 invoiceNo: tx.id ? String(tx.id).substring(0, 8).toUpperCase() : 'INV-HIST',
-                date: new Date(tx.created_at).toLocaleDateString('en-IN'),
+                date: formatDateSafe(tx.created_at),
                 student: st,
                 items: [{ feeType: tx.fee_type, base: tx.amount, discount: tx.discount, net: tx.final_amount, paid: paidAmt }],
                 totalPaid: paidAmt,
@@ -1957,7 +2045,7 @@ export default function Dashboard() {
         {/* Toast with Optional Undo Action */}
         {toast.show && (
           <div className={`fixed bottom-5 right-5 z-[100] px-4 py-3 rounded-2xl shadow-xl flex items-center gap-3 font-semibold text-xs animate-fade-in ${
-            toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-[#162420] text-[#F6F6F3] border border-[#2DD4BF]/40'
+            toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-[#162420] text-[#F3F5F7] border border-[#2DD4BF]/40'
           }`}>
             {toast.type === 'error' ? <AlertCircle size={17} /> : <CheckCircle size={17} className="text-[#5EEAD4]" />}
             <span>{toast.message}</span>
@@ -1985,18 +2073,18 @@ export default function Dashboard() {
 
         {/* ADMISSION MODAL (Pinned Header + Safe Mobile Scroll) */}
         {isAdmissionModalOpen && (
-          <div className="fixed inset-0 bg-[#162420]/65 backdrop-blur-md z-[60] flex items-center justify-center p-3 sm:p-4">
-            <div className="editorial-panel rounded-3xl w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden relative">
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[60] flex items-center justify-center p-3 sm:p-4">
+            <div className="editorial-panel rounded-2xl w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden relative">
               <div className="flex items-center justify-between gap-3 px-5 sm:px-7 py-4 border-b border-[#162420]/15 bg-[#FFFFFF] shrink-0">
                 <h3 className="text-lg sm:text-xl font-sans tracking-tight font-bold flex items-center gap-2.5 text-[#162420]">
-                  <span className="p-2 rounded-full bg-[#E6F3F0] text-[#0F6B5D] shrink-0"><Plus size={17} /></span>
+                  <span className="p-2 rounded-full bg-[#E6F4F1] text-[#0D6E5E] shrink-0"><Plus size={17} /></span>
                   <span>{isEditingStudent ? 'Update Student Profile' : 'New Student Admission'}</span>
                 </h3>
                 <button
                   type="button"
                   onClick={resetStudentForm}
                   aria-label="Close modal"
-                  className="text-[#57564F] hover:text-[#162420] bg-[#E6F3F0] p-2 rounded-full transition shrink-0"
+                  className="text-[#57564F] hover:text-[#162420] bg-[#E6F4F1] p-2 rounded-full transition shrink-0"
                 >
                   <X size={18} />
                 </button>
@@ -2006,7 +2094,7 @@ export default function Dashboard() {
               <form onSubmit={handleSaveStudent} className="space-y-5 pb-3">
                 <div>
                   <label className="text-xs font-bold text-[#162420] mb-2 flex items-center gap-1.5">
-                    <BookOpen size={14} className="text-[#0F6B5D]" /> Select Class *
+                    <BookOpen size={14} className="text-[#0D6E5E]" /> Select Class *
                   </label>
                   <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide">
                     {classList.map((cls) => (
@@ -2016,8 +2104,8 @@ export default function Dashboard() {
                         onClick={() => handleClassChangeInForm({ target: { value: cls } })}
                         className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
                           formData.studentClass === cls
-                            ? 'bg-[#162420] text-[#F6F6F3] shadow-sm'
-                            : 'bg-[#F1F1EC] text-[#57564F] border border-[#162420]/15 hover:text-[#162420]'
+                            ? 'bg-[#162420] text-[#F3F5F7] shadow-sm'
+                            : 'bg-[#F6F8FA] text-[#57564F] border border-[#162420]/15 hover:text-[#162420]'
                         }`}
                       >
                         {cls}
@@ -2027,7 +2115,7 @@ export default function Dashboard() {
                       type="button"
                       onClick={() => handleClassChangeInForm({ target: { value: 'CUSTOM' } })}
                       className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
-                        isAddingCustomClass ? 'bg-[#0F6B5D] text-white' : 'bg-[#E6F3F0] text-[#0B4F45] border border-[#0F6B5D]/30'
+                        isAddingCustomClass ? 'bg-[#0D6E5E] text-white' : 'bg-[#E6F4F1] text-[#0A5A4D] border border-[#0D6E5E]/30'
                       }`}
                     >
                       + Custom
@@ -2044,7 +2132,7 @@ export default function Dashboard() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <div>
                     <label className="text-xs text-[#57564F] font-semibold mb-1 block">Roll Number</label>
-                    <input type="text" value={`#${formData.rollNo || getNextRollForClass(formData.studentClass)}`} disabled className="input-editorial text-[#0F6B5D] font-extrabold opacity-85" />
+                    <input type="text" value={`#${formData.rollNo || getNextRollForClass(formData.studentClass)}`} disabled className="input-editorial text-[#0D6E5E] font-extrabold opacity-85" />
                   </div>
                   <div>
                     <label className="text-xs text-[#162420] font-semibold mb-1 block">Student Name *</label>
@@ -2101,7 +2189,7 @@ export default function Dashboard() {
                   <div>
                     <label className="text-xs text-[#162420] font-semibold mb-1 flex items-center justify-between gap-1">
                       <span className="flex items-center gap-1">
-                        <ImageIcon size={12} className="text-[#0F6B5D]" /> Student Photo (Google Drive / URL)
+                        <ImageIcon size={12} className="text-[#0D6E5E]" /> Student Photo (Google Drive / URL)
                       </span>
                       {isGoogleDriveUrl(formData.photoUrl) && (
                         <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
@@ -2124,7 +2212,7 @@ export default function Dashboard() {
                           referrerPolicy="no-referrer"
                           onError={handleImgError(formData.photoUrl)}
                           alt="Preview"
-                          className="w-10 h-10 rounded-xl object-cover border border-[#162420]/20 shrink-0 bg-[#E6F3F0]"
+                          className="w-10 h-10 rounded-xl object-cover border border-[#162420]/20 shrink-0 bg-[#E6F4F1]"
                         />
                       )}
                     </div>
@@ -2150,17 +2238,17 @@ export default function Dashboard() {
 
         {/* STAFF MODAL WITH ACCESS TOGGLES */}
         {!teacherSession && isStaffModalOpen && (
-          <div className="fixed inset-0 bg-[#162420]/65 backdrop-blur-md z-[60] flex items-center justify-center p-3 sm:p-4">
-            <div className="editorial-panel rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden relative">
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[60] flex items-center justify-center p-3 sm:p-4">
+            <div className="editorial-panel rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden relative">
               <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 border-b border-[#162420]/15 bg-[#FFFFFF] shrink-0">
                 <div>
                   <h3 className="text-lg sm:text-xl font-sans tracking-tight font-bold text-[#162420] flex items-center gap-2">
-                    <Briefcase size={18} className="text-[#0F6B5D]" />
+                    <Briefcase size={18} className="text-[#0D6E5E]" />
                     {staffData.id ? 'Edit Staff Profile' : 'Add New Teacher / Staff'}
                   </h3>
                   <p className="text-[11px] text-[#57564F] mt-0.5">শিক্ষকরা মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।</p>
                 </div>
-                <button type="button" onClick={() => setIsStaffModalOpen(false)} className="text-[#57564F] hover:text-[#162420] bg-[#E6F3F0] p-2 rounded-full shrink-0">
+                <button type="button" onClick={() => setIsStaffModalOpen(false)} className="text-[#57564F] hover:text-[#162420] bg-[#E6F4F1] p-2 rounded-full shrink-0">
                   <X size={16} />
                 </button>
               </div>
@@ -2204,7 +2292,7 @@ export default function Dashboard() {
                   </div>
                   <div>
                     <label className="text-xs text-[#162420] block mb-1 font-bold flex items-center gap-1.5">
-                      <Lock size={13} className="text-[#0F6B5D]" /> Login Password *
+                      <Lock size={13} className="text-[#0D6E5E]" /> Login Password *
                     </label>
                     <input type="text" value={staffData.password} onChange={(e) => setStaffData({ ...staffData, password: e.target.value })} className="input-editorial font-mono font-bold" required />
                   </div>
@@ -2214,9 +2302,9 @@ export default function Dashboard() {
                 <div className="pt-3 border-t border-[#162420]/15 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#162420] flex items-center gap-1.5">
-                      <Shield size={14} className="text-[#0F6B5D]" /> Module Access Permissions
+                      <Shield size={14} className="text-[#0D6E5E]" /> Module Access Permissions
                     </span>
-                    <span className="text-[10px] font-bold text-[#0B4F45] bg-[#E6F3F0] px-2.5 py-0.5 rounded-full">
+                    <span className="text-[10px] font-bold text-[#0A5A4D] bg-[#E6F4F1] px-2.5 py-0.5 rounded-full">
                       {PERMISSION_MODULES.filter((m) => (staffData.permissions || {})[m.key]).length}/{PERMISSION_MODULES.length} ON
                     </span>
                   </div>
@@ -2239,13 +2327,13 @@ export default function Dashboard() {
                           className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition ${
                             active
                               ? 'bg-[#FFFFFF] border-[#162420]/25 text-[#162420]'
-                              : 'bg-[#F1F1EC] border-[#162420]/10 text-[#8A887E]'
+                              : 'bg-[#F6F8FA] border-[#162420]/10 text-[#8A887E]'
                           }`}
                         >
                           <span className="text-[11px] font-bold truncate">{mod.label}</span>
                           <span
                             className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${
-                              active ? 'bg-[#0F6B5D]' : 'bg-[#162420]/20'
+                              active ? 'bg-[#0D6E5E]' : 'bg-[#162420]/20'
                             }`}
                           >
                             <span
@@ -2272,16 +2360,16 @@ export default function Dashboard() {
 
         {/* NOTICE MODAL */}
         {isNoticeModalOpen && (
-          <div className="fixed inset-0 bg-[#162420]/65 backdrop-blur-md z-[60] flex items-center justify-center p-3 sm:p-4">
-            <div className="editorial-panel rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden relative">
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-[60] flex items-center justify-center p-3 sm:p-4">
+            <div className="editorial-panel rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden relative">
               <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 border-b border-[#162420]/15 bg-[#FFFFFF] shrink-0">
                 <div>
                   <h3 className="text-lg sm:text-xl font-sans tracking-tight font-bold text-[#162420] flex items-center gap-2">
-                    <Megaphone size={18} className="text-[#0F6B5D]" /> Publish Official Notice
+                    <Megaphone size={18} className="text-[#0D6E5E]" /> Publish Official Notice
                   </h3>
                   <p className="text-[11px] text-[#57564F] mt-0.5">নোটিশটি স্টুডেন্ট পোর্টালে দেখা যাবে এবং লেটারহেড PDF প্রিন্ট করা যাবে।</p>
                 </div>
-                <button type="button" onClick={() => setIsNoticeModalOpen(false)} className="text-[#57564F] hover:text-[#162420] bg-[#E6F3F0] p-2 rounded-full shrink-0">
+                <button type="button" onClick={() => setIsNoticeModalOpen(false)} className="text-[#57564F] hover:text-[#162420] bg-[#E6F4F1] p-2 rounded-full shrink-0">
                   <X size={16} />
                 </button>
               </div>
@@ -2318,126 +2406,210 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* 30% FOREST GREEN ADAPTIVE & SCROLLABLE SIDEBAR */}
-        <aside className={`${
-          isMobileView
-            ? `fixed top-0 left-0 z-50 w-72 ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`
-            : `sticky top-0 left-0 z-30 translate-x-0 ${sidebarCollapsed ? 'w-[78px]' : 'w-64'}`
-        } h-[100dvh] max-h-[100dvh] bg-[#162420] text-[#F6F6F3] border-r border-[#1E302B] ${sidebarCollapsed && !isMobileView ? 'p-3' : 'p-5'} pb-8 flex flex-col overflow-y-auto overscroll-contain sidebar-transition shrink-0`}>
-          <div className="flex flex-col flex-1 min-h-0">
-            <div className="flex items-center justify-between mb-5 shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                {school.logo_url ? (
-                  <img src={normalizeImageUrl(school.logo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-10 h-10 rounded-xl object-contain bg-[#FFFFFF] p-1 shrink-0" />
+        {/* INSTITUTIONAL ADAPTIVE & COLLAPSIBLE SIDEBAR */}
+        {(() => {
+          const isCollapsed = sidebarCollapsed && !isMobileView;
+          const groups = ['Core', 'Academics', 'Finance', 'Administration'];
+          return (
+            <aside
+              className={`${
+                isMobileView
+                  ? `fixed top-0 left-0 z-50 w-72 ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}`
+                  : `sticky top-0 left-0 z-30 translate-x-0 ${isCollapsed ? 'w-[74px]' : 'w-64'}`
+              } h-[100dvh] max-h-[100dvh] bg-[#0E1F1C] text-slate-100 border-r border-white/[0.08] ${
+                isCollapsed ? 'px-2.5 py-4' : 'px-4 py-5'
+              } flex flex-col overflow-y-auto overscroll-contain sidebar-transition shrink-0`}
+            >
+              {/* Brand Header */}
+              <div className={`flex items-center ${isCollapsed ? 'flex-col gap-3' : 'justify-between gap-2'} mb-5 shrink-0`}>
+                <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-3 min-w-0'}`}>
+                  {school.logo_url ? (
+                    <img
+                      src={normalizeImageUrl(school.logo_url, 400)}
+                      referrerPolicy="no-referrer"
+                      onError={handleImgError(school.logo_url, false)}
+                      alt="Logo"
+                      className="w-9 h-9 rounded-xl object-contain bg-white p-1 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-xl bg-teal-500/15 border border-teal-400/25 text-teal-300 flex items-center justify-center shrink-0">
+                      <School size={18} />
+                    </div>
+                  )}
+                  {!isCollapsed && (
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-bold tracking-tight text-white truncate">
+                        {schoolLoaded ? (school.school_name || 'i MS Portal') : 'Loading...'}
+                      </p>
+                      <p className="text-[10px] text-slate-400 font-medium flex items-center gap-1.5 mt-0.5 truncate">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot shrink-0" />
+                        <span className="truncate">{teacherSession ? teacherSession.name : 'Administrator'}</span>
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {isMobileView ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    aria-label="Close navigation menu"
+                    className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition"
+                  >
+                    <X size={18} />
+                  </button>
                 ) : (
-                  <div className="w-10 h-10 rounded-xl bg-[#F6F6F3] text-[#162420] flex items-center justify-center shrink-0">
-                    <School size={20} />
+                  <button
+                    type="button"
+                    onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                    title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                    aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                    className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition shrink-0"
+                  >
+                    {isCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+                  </button>
+                )}
+              </div>
+
+              {/* Grouped Navigation */}
+              <nav className="flex-1 min-h-0 overflow-y-auto scrollbar-hide space-y-4 pb-4">
+                {groups.map((grp) => {
+                  const items = navItems.filter((n) => n.group === grp);
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={grp} className="space-y-1">
+                      {!isCollapsed && (
+                        <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                          {grp}
+                        </p>
+                      )}
+                      {items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = activeTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleNavClick(item.id)}
+                            title={isCollapsed ? item.label : undefined}
+                            aria-current={isActive ? 'page' : undefined}
+                            className={`relative w-full flex items-center ${
+                              isCollapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
+                            } rounded-xl text-[13px] font-medium transition-all duration-150 ${
+                              isActive
+                                ? 'bg-teal-500/15 text-white font-semibold'
+                                : 'text-slate-300/80 hover:bg-white/[0.06] hover:text-white'
+                            }`}
+                          >
+                            {isActive && !isCollapsed && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-teal-400"
+                              />
+                            )}
+                            <Icon
+                              size={17}
+                              className={`shrink-0 ${isActive ? 'text-teal-300' : 'text-slate-400'}`}
+                            />
+                            {!isCollapsed && <span className="truncate">{item.label}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+
+                {can('mark_entry') && (
+                  <div className="pt-3 border-t border-white/[0.08]">
+                    <Link
+                      href="/mark-entry"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      title={isCollapsed ? 'Mark Entry & Transcripts' : undefined}
+                      className={`w-full flex items-center ${
+                        isCollapsed ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2.5'
+                      } rounded-xl text-[13px] font-semibold text-white bg-[#0D6E5E] hover:bg-[#0F826F] transition shadow-sm`}
+                    >
+                      <FileSpreadsheet size={17} className="shrink-0" />
+                      {!isCollapsed && <span className="truncate">Mark Entry &amp; Results</span>}
+                    </Link>
                   </div>
                 )}
-                <div className="min-w-0">
-                  <h1 className="text-sm font-sans tracking-tight font-bold text-[#FFFFFF] truncate">
-                    {schoolLoaded ? (school.school_name || 'i MS') : '...'}
-                  </h1>
-                  <p className="text-[10px] text-[#F6F6F3]/75 font-bold uppercase tracking-wider flex items-center gap-1.5 mt-0.5 truncate">
-                    <span className="w-2 h-2 rounded-full bg-[#0F6B5D] live-dot shrink-0"></span>
-                    {teacherSession ? teacherSession.name : 'Administrator'}
-                  </p>
-                </div>
-              </div>
-              {isMobileView ? (
-                <button onClick={() => setIsMobileMenuOpen(false)} className="text-[#F6F6F3]/75 hover:text-white p-1.5">
-                  <X size={18} />
-                </button>
-              ) : (
+              </nav>
+
+              {/* Footer Controls */}
+              <div className="shrink-0 pt-3 border-t border-white/[0.08] space-y-1">
+                {!teacherSession && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => { setIsPasswordModalOpen(true); setIsMobileMenuOpen(false); }}
+                      title={isCollapsed ? 'Change Password' : undefined}
+                      className={`w-full flex items-center ${
+                        isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
+                      } rounded-xl text-xs font-medium text-slate-300/80 hover:bg-white/[0.06] hover:text-white transition`}
+                    >
+                      <Key size={15} className="shrink-0 text-slate-400" />
+                      {!isCollapsed && <span>Change Password</span>}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setIsResetModalOpen(true); setIsMobileMenuOpen(false); }}
+                      title={isCollapsed ? 'System Reset' : undefined}
+                      className={`w-full flex items-center ${
+                        isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
+                      } rounded-xl text-xs font-medium text-amber-200/85 hover:bg-rose-600/90 hover:text-white transition`}
+                    >
+                      <RotateCcw size={15} className="shrink-0" />
+                      {!isCollapsed && <span>System Reset</span>}
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
-                  onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-                  title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                  className="text-[#F6F6F3]/70 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition shrink-0"
+                  onClick={handleLogout}
+                  disabled={isLoggingOut}
+                  title={isCollapsed ? 'Logout' : undefined}
+                  className={`w-full flex items-center ${
+                    isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
+                  } rounded-xl text-xs font-semibold text-teal-300 bg-white/[0.04] hover:bg-[#0D6E5E] hover:text-white border border-white/[0.08] transition disabled:opacity-60`}
                 >
-                  {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+                  {isLoggingOut ? (
+                    <Loader2 className="animate-spin shrink-0" size={15} />
+                  ) : (
+                    <LogOut size={15} className="shrink-0" />
+                  )}
+                  {!isCollapsed && <span>{isLoggingOut ? 'Signing out...' : 'Sign Out'}</span>}
                 </button>
-              )}
-            </div>
+              </div>
+            </aside>
+          );
+        })()}
 
-            <nav className="flex-1 min-h-0 space-y-1.5 overflow-y-auto pr-1 pb-4">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => handleNavClick(item.id)}
-                    className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-[13px] font-semibold transition-all duration-200 ${
-                      isActive
-                        ? 'bg-[#F6F6F3] text-[#162420] font-bold shadow-sm'
-                        : 'text-[#F6F6F3]/80 hover:bg-[#1E302B] hover:text-[#FFFFFF]'
-                    }`}
-                  >
-                    <Icon size={17} className={isActive ? 'text-[#0F6B5D]' : 'text-[#F6F6F3]/65'} />
-                    {item.label}
-                  </button>
-                );
-              })}
-
-              {can('mark_entry') && (
-                <div className="pt-3 mt-3 border-t border-[#F6F6F3]/15">
-                  <Link
-                    href="/mark-entry"
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-[13px] font-bold text-white bg-[#0F6B5D] hover:bg-[#0B4F45] shadow-pink-pop transition"
-                  >
-                    <FileSpreadsheet size={17} />
-                    Mark Entry & Transcripts
-                  </Link>
-                </div>
-              )}
-            </nav>
-          </div>
-
-          <div className="shrink-0 pt-4 pb-6 lg:pb-1 border-t border-[#F6F6F3]/15 space-y-1.5 mt-2">
-            {!teacherSession && (
-              <>
-                <button
-                  onClick={() => { setIsPasswordModalOpen(true); setIsMobileMenuOpen(false); }}
-                  className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs font-semibold text-[#F6F6F3]/80 hover:bg-[#1E302B] hover:text-white transition"
-                >
-                  <Key size={15} /> Change Password
-                </button>
-                <button
-                  onClick={() => { setIsResetModalOpen(true); setIsMobileMenuOpen(false); }}
-                  className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs font-semibold text-amber-200 hover:bg-rose-600 hover:text-white transition"
-                >
-                  <RotateCcw size={15} /> System Reset
-                </button>
-              </>
-            )}
-            <button
-              onClick={handleLogout}
-              disabled={isLoggingOut}
-              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs font-bold text-[#5EEAD4] bg-[#1E302B]/70 hover:bg-[#0F6B5D] hover:text-white border border-[#0F6B5D]/30 transition disabled:opacity-60"
-            >
-              {isLoggingOut ? <Loader2 className="animate-spin" size={15} /> : <LogOut size={15} />}
-              {isLoggingOut ? 'Logging out...' : 'Logout Securely'}
-            </button>
-          </div>
-        </aside>
-
-        {/* MAIN CONTENT (60% BUTTER CREAM CANVAS) */}
+        {/* MAIN CONTENT WORKSPACE */}
         <div className="flex-1 flex flex-col min-w-0">
-          {/* Mobile Compact Sticky Top Bar */}
+          {/* Mobile Compact Sticky Header */}
           {isMobileView && (
-            <header className="sticky top-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-xl border-b border-[#162420]/15 px-3.5 py-2.5 flex items-center justify-between gap-2">
-              <button onClick={() => setIsMobileMenuOpen(true)} className="p-2 rounded-full bg-[#E6F3F0] text-[#162420] shrink-0" aria-label="Open menu">
+            <header className="sticky top-0 z-30 bg-surface/95 backdrop-blur-md border-b border-line-subtle px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen(true)}
+                className="p-2 rounded-xl bg-surface-muted text-ink border border-line-subtle shrink-0"
+                aria-label="Open menu"
+              >
                 <Menu size={18} />
               </button>
               <div className="min-w-0 flex-1 text-center">
-                <span className="font-sans tracking-tight font-bold text-sm text-[#162420] block truncate">
-                  {schoolLoaded ? (school.school_name || 'i MS') : '...'}
+                <span className="font-bold tracking-tight text-sm text-ink block truncate">
+                  {schoolLoaded ? (school.school_name || 'i MS Portal') : '...'}
                 </span>
               </div>
               {can('students') ? (
-                <button onClick={() => setIsAdmissionModalOpen(true)} className="p-2 rounded-full bg-[#0F6B5D] text-white shadow-pink-pop shrink-0" aria-label="New admission">
+                <button
+                  type="button"
+                  onClick={() => setIsAdmissionModalOpen(true)}
+                  className="p-2 rounded-xl bg-accent text-white shadow-sm shrink-0"
+                  aria-label="New admission"
+                >
                   <Plus size={17} />
                 </button>
               ) : (
@@ -2446,56 +2618,66 @@ export default function Dashboard() {
             </header>
           )}
 
+          {/* Desktop Clean Sticky Top Header */}
+          {!isMobileView && (
+            <header className="sticky top-0 z-20 h-16 bg-surface/90 backdrop-blur-md border-b border-line-subtle px-6 lg:px-8 flex items-center justify-between gap-4">
+              <div className="min-w-0 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('dashboard')}
+                  className="text-xs font-medium text-ink-muted hover:text-ink transition truncate"
+                >
+                  {schoolLoaded ? (school.school_name || 'i MS Portal') : '...'}
+                </button>
+                <span className="text-ink-muted/60 text-xs">/</span>
+                <span className="text-xs font-semibold text-ink capitalize truncate">
+                  {navItems.find((n) => n.id === activeTab)?.label || activeTab.replace('_', ' ')}
+                </span>
+                <SyncStatusPill
+                  lastSyncedAt={lastSyncedAt}
+                  isLoading={loading}
+                  onRefresh={() => { fetchData(); fetchNotices(); if (can('staff')) fetchStaff(); }}
+                />
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsCommandOpen(true)}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-muted hover:bg-surface-hover border border-line-subtle text-xs text-ink-secondary transition"
+                >
+                  <Search size={13} className="text-accent" />
+                  <span className="hidden xl:inline">Quick search...</span>
+                  <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-surface border border-line-subtle rounded text-ink-muted">
+                    Ctrl K
+                  </kbd>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleTableDensity}
+                  title={`Table density: ${tableDensity}`}
+                  aria-label={`Switch table density from ${tableDensity}`}
+                  className={`p-2 rounded-xl border text-xs transition ${
+                    tableDensity === 'compact'
+                      ? 'bg-accent-soft border-accent/30 text-accent-text'
+                      : 'bg-surface-muted hover:bg-surface-hover border-line-subtle text-ink-secondary'
+                  }`}
+                >
+                  <AlignJustify size={14} />
+                </button>
+                <ThemeToggle />
+                <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} />
+              </div>
+            </header>
+          )}
+
           <main className={`flex-1 w-full mx-auto ${isMobileView ? 'p-3.5 pb-24 space-y-5' : 'p-6 lg:p-8 max-w-[1440px] space-y-6'}`}>
-            {/* Compact Utility Bar (Mobile) vs Full School Header Bar (Desktop) */}
-            {isMobileView ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 stagger-item" style={{ '--stagger': 0 }}>
+            {isMobileView && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <LiveClock />
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <ThemeToggle compact />
                   <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact />
-                </div>
-              </div>
-            ) : (
-              <div className="editorial-panel rounded-2xl px-5 py-3 flex justify-between items-center gap-4 stagger-item" style={{ '--stagger': 0 }}>
-                <div className="min-w-0 flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('dashboard')}
-                    className="text-xs font-semibold text-[#8A887E] hover:text-[#162420] transition shrink-0"
-                  >
-                    {schoolLoaded ? (school.school_name || 'i MS') : '...'}
-                  </button>
-                  <span className="text-[#8A887E]">/</span>
-                  <span className="text-xs font-bold text-[#141413] capitalize truncate">
-                    {activeTab.replace('_', ' ')}
-                  </span>
-                  <SyncStatusPill
-                    lastSyncedAt={lastSyncedAt}
-                    isLoading={loading}
-                    onRefresh={() => { fetchData(); fetchNotices(); if (can('staff')) fetchStaff(); }}
-                  />
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setIsCommandOpen(true)}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F1F1EC] hover:bg-[#EAEAE3] border border-[#162420]/15 text-xs text-[#57564F] transition"
-                  >
-                    <Search size={13} className="text-[#0F6B5D]" />
-                    <span>Search...</span>
-                    <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-white border border-[#162420]/10 rounded">Ctrl K</kbd>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={toggleTableDensity}
-                    title={`Table view: ${tableDensity}`}
-                    className={`p-2 rounded-xl border text-xs transition ${tableDensity === 'compact' ? 'bg-[#E6F3F0] border-[#0F6B5D]/35 text-[#0B4F45]' : 'bg-[#F1F1EC] border-[#162420]/15 text-[#57564F]'}`}
-                  >
-                    <AlignJustify size={14} />
-                  </button>
-                  <ThemeToggle />
-                  <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} />
                 </div>
               </div>
             )}
@@ -2505,21 +2687,32 @@ export default function Dashboard() {
               <div className={`${isMobileView ? 'space-y-5' : 'space-y-6'}`}>
                 <div
                   className={`flex ${isMobileView ? 'flex-col gap-3' : 'flex-row justify-between items-end gap-4'} stagger-item`}
-                  style={{ '--stagger': 1 }}
+                  style={{ '--stagger': 0 }}
                 >
                   <div>
-                    <h3 className={`font-sans tracking-tight ${isMobileView ? 'text-2xl' : 'text-3xl'} font-bold text-[#162420] tracking-tight`}>
-                      Dashboard <span className="italic text-[#0F6B5D]">Overview</span>
-                    </h3>
+                    <h1 className={`${isMobileView ? 'text-2xl' : 'text-[28px]'} font-bold tracking-tight text-ink leading-tight`}>
+                      Dashboard Overview
+                    </h1>
+                    <p className="text-xs text-ink-muted mt-1">
+                      Welcome back, {teacherSession ? teacherSession.name : 'Administrator'}. Here&apos;s what needs your attention today.
+                    </p>
                   </div>
                   <div className="flex gap-2 flex-wrap">
                     {can('notices') && (
-                      <button onClick={() => setIsNoticeModalOpen(true)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
-                        <Megaphone size={14} /> Notice
+                      <button
+                        type="button"
+                        onClick={() => setIsNoticeModalOpen(true)}
+                        className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"
+                      >
+                        <Megaphone size={14} className="text-accent" /> Publish Notice
                       </button>
                     )}
                     {can('students') && (
-                      <button onClick={() => setIsAdmissionModalOpen(true)} className="btn-pink btn-cta-shimmer px-4 py-2 text-xs flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setIsAdmissionModalOpen(true)}
+                        className="btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
+                      >
                         <Plus size={14} /> New Admission
                       </button>
                     )}
@@ -2530,97 +2723,131 @@ export default function Dashboard() {
                   <DashboardSkeleton />
                 ) : (
                 <>
-                {/* Action Required Live Triage Rail */}
+                {/* Action Required Alert Strip */}
                 {(() => {
                   const unmarked = activeClasses.filter((cls) => !todayMarkedClasses.some((c) => isSameClass(c, cls)));
                   const upiPend = upiRequests.filter((u) => String(u.status || '').toLowerCase() === 'pending').length;
                   const rows = [
-                    can('erp') && upiPend > 0 && { key: 'upi', title: `${upiPend} UPI payment screenshot(s) pending review`, sub: 'Auto-deletes screenshot after verification', badge: 'Review', fn: () => openErpMode('upi') },
-                    can('attendance') && unmarked.length > 0 && { key: 'att', title: unmarked.length === 1 ? `${unmarked[0]} attendance unmarked today` : `${unmarked.length} classes unmarked today`, sub: `Click to open ${unmarked[0]} sheet`, badge: 'Mark', fn: () => { setAttendanceClass(unmarked[0]); setActiveTab('attendance'); } },
-                    can('erp') && pendingTransactionsList.length > 0 && { key: 'def', title: `${pendingTransactionsList.length} pending fee account(s)`, sub: 'Sorted highest due first with WhatsApp reminders', badge: `₹${totalPendingDue.toLocaleString('en-IN')}`, fn: () => openErpMode('defaulters') },
+                    can('erp') && upiPend > 0 && {
+                      key: 'upi',
+                      dot: 'bg-amber-500',
+                      title: `${upiPend} UPI payment screenshot(s) awaiting review`,
+                      sub: 'Verify UTR to auto-mark paid and purge screenshot',
+                      badge: 'Review Queue',
+                      fn: () => openErpMode('upi'),
+                    },
+                    can('attendance') && unmarked.length > 0 && {
+                      key: 'att',
+                      dot: 'bg-sky-500',
+                      title: unmarked.length === 1 ? `${unmarked[0]} attendance not marked today` : `${unmarked.length} classes awaiting attendance today`,
+                      sub: `Open ${unmarked[0]} daily sheet to mark present/absent`,
+                      badge: 'Mark Attendance',
+                      fn: () => { setAttendanceClass(unmarked[0]); setActiveTab('attendance'); },
+                    },
+                    can('erp') && pendingTransactionsList.length > 0 && {
+                      key: 'def',
+                      dot: 'bg-rose-500',
+                      title: `${pendingTransactionsList.length} pending fee account(s)`,
+                      sub: 'Sorted highest due first with WhatsApp reminders',
+                      badge: `₹${totalPendingDue.toLocaleString('en-IN')}`,
+                      fn: () => openErpMode('defaulters'),
+                    },
                   ].filter(Boolean);
                   if (rows.length === 0) return null;
                   return (
-                    <div className="editorial-panel rounded-2xl divide-y divide-[#162420]/10 overflow-hidden">
+                    <div className="editorial-panel rounded-2xl divide-y divide-line-subtle overflow-hidden stagger-item" style={{ '--stagger': 1 }}>
                       {rows.map((r) => (
-                        <button key={r.key} type="button" onClick={r.fn} className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[#F1F1EC] transition">
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-[#141413] truncate">{r.title}</p>
-                            <p className="text-[11px] text-[#8A887E] truncate">{r.sub}</p>
+                        <button
+                          key={r.key}
+                          type="button"
+                          onClick={r.fn}
+                          className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-muted transition"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${r.dot}`} />
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-ink truncate">{r.title}</p>
+                              <p className="text-[11px] text-ink-muted truncate">{r.sub}</p>
+                            </div>
                           </div>
-                          <span className="px-2.5 py-1 rounded-full bg-[#E6F3F0] text-[#0B4F45] text-[10px] font-bold tnum shrink-0">{r.badge} →</span>
+                          <span className="px-2.5 py-1 rounded-lg bg-accent-soft text-accent-text text-[11px] font-semibold tnum shrink-0">
+                            {r.badge} →
+                          </span>
                         </button>
                       ))}
                     </div>
                   );
                 })()}
 
-                {/* Interactive KPI Grid */}
-                <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : can('erp') ? 'grid-cols-4 gap-5' : 'grid-cols-3 gap-5'}`}>
-                  <div
+                {/* Unified 4-Column Executive KPI Grid */}
+                <div className={`grid ${isMobileView ? 'grid-cols-2 gap-3' : can('erp') ? 'grid-cols-4 gap-4' : 'grid-cols-3 gap-4'}`}>
+                  <button
+                    type="button"
                     onClick={() => can('students') && setActiveTab('students')}
-                    className={`cursor-pointer group editorial-card stat-card-interactive stat-glow-emerald stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-2xl p-5'} flex items-center gap-3`}
+                    className={`text-left editorial-card stat-card-interactive rounded-2xl ${isMobileView ? 'p-4' : 'p-5'} flex items-center gap-3.5 stagger-item`}
+                    style={{ '--stagger': 1 }}
+                  >
+                    <div className={`${isMobileView ? 'p-2.5' : 'p-3'} rounded-xl bg-accent-soft text-accent-text shrink-0`}>
+                      <Users size={isMobileView ? 18 : 20} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-ink-muted font-medium truncate">Active Students</p>
+                      <p className={`${isMobileView ? 'text-xl' : 'text-2xl'} font-bold tracking-tight text-ink tnum mt-0.5`}>
+                        <AnimatedCounter value={activeStudentsList.length} duration={650} />
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => can('staff') && setActiveTab('staff')}
+                    className={`text-left editorial-card stat-card-interactive rounded-2xl ${isMobileView ? 'p-4' : 'p-5'} flex items-center gap-3.5 stagger-item`}
                     style={{ '--stagger': 2 }}
                   >
-                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#E6F3F0] text-[#162420] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
-                      <Users size={isMobileView ? 18 : 22} />
+                    <div className={`${isMobileView ? 'p-2.5' : 'p-3'} rounded-xl bg-surface-muted text-ink-secondary border border-line-subtle shrink-0`}>
+                      <Briefcase size={isMobileView ? 18 : 20} />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[10px] text-[#57564F] font-bold uppercase tracking-wider truncate">Students</p>
-                      <h4 className={`${isMobileView ? 'text-xl' : 'text-3xl'} font-sans tracking-tight font-extrabold text-[#162420] tabular-nums`}>
-                        <AnimatedCounter value={activeStudentsList.length} duration={800} />
-                      </h4>
-                    </div>
-                  </div>
-
-                  <div
-                    onClick={() => can('staff') && setActiveTab('staff')}
-                    className={`cursor-pointer group editorial-card stat-card-interactive stat-glow-pink stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-2xl p-5'} flex items-center gap-3`}
-                    style={{ '--stagger': 3 }}
-                  >
-                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#E6F3F0] text-[#0F6B5D] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
-                      <Briefcase size={isMobileView ? 18 : 22} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[10px] text-[#57564F] font-bold uppercase tracking-wider truncate">
-                        {teacherSession ? 'Role' : 'Staff'}
+                      <p className="text-[11px] text-ink-muted font-medium truncate">
+                        {teacherSession ? 'Your Role' : 'Staff & Faculty'}
                       </p>
-                      <h4 className={`${isMobileView ? 'text-lg' : 'text-2xl'} font-sans tracking-tight font-extrabold text-[#162420] truncate tabular-nums`}>
-                        {teacherSession ? teacherSession.role : <AnimatedCounter value={staffList.length} duration={800} />}
-                      </h4>
+                      <p className={`${isMobileView ? 'text-lg' : 'text-2xl'} font-bold tracking-tight text-ink truncate tnum mt-0.5`}>
+                        {teacherSession ? teacherSession.role : <AnimatedCounter value={staffList.length} duration={650} />}
+                      </p>
                     </div>
-                  </div>
+                  </button>
 
                   {can('erp') && (
-                    <div
+                    <button
+                      type="button"
                       onClick={() => openErpMode('paid')}
-                      className={`cursor-pointer group editorial-card stat-card-interactive stat-glow-emerald stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-2xl p-5'} flex items-center gap-3`}
-                      style={{ '--stagger': 4 }}
+                      className={`text-left editorial-card stat-card-interactive rounded-2xl ${isMobileView ? 'p-4' : 'p-5'} flex items-center gap-3.5 stagger-item`}
+                      style={{ '--stagger': 3 }}
                     >
-                      <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#162420] text-[#F6F6F3] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
-                        <DollarSign size={isMobileView ? 18 : 22} />
+                      <div className={`${isMobileView ? 'p-2.5' : 'p-3'} rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0`}>
+                        <DollarSign size={isMobileView ? 18 : 20} />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[10px] text-[#57564F] font-bold uppercase tracking-wider truncate">Collected</p>
-                        <h4 className={`${isMobileView ? 'text-lg' : 'text-2xl'} font-sans tracking-tight font-extrabold text-emerald-700 truncate tabular-nums`}>
-                          <AnimatedCounter value={totalCollectedRevenue} prefix="₹" duration={800} />
-                        </h4>
+                        <p className="text-[11px] text-ink-muted font-medium truncate">Fees Collected</p>
+                        <p className={`${isMobileView ? 'text-lg' : 'text-2xl'} font-bold tracking-tight text-emerald-700 truncate tnum mt-0.5`}>
+                          <AnimatedCounter value={totalCollectedRevenue} prefix="₹" duration={650} />
+                        </p>
                       </div>
-                    </div>
+                    </button>
                   )}
 
                   <div
-                    className={`group editorial-card stat-card-interactive stat-glow-pink stagger-item ${isMobileView ? 'rounded-2xl p-3.5' : 'rounded-3xl p-5'} flex items-center gap-3`}
-                    style={{ '--stagger': can('erp') ? 5 : 4 }}
+                    className={`editorial-card rounded-2xl ${isMobileView ? 'p-4' : 'p-5'} flex items-center gap-3.5 stagger-item`}
+                    style={{ '--stagger': can('erp') ? 4 : 3 }}
                   >
-                    <div className={`${isMobileView ? 'p-2.5 rounded-xl' : 'p-3.5 rounded-2xl'} bg-[#E6F3F0] text-[#0F6B5D] shrink-0 transition-transform duration-200 group-hover:scale-105`}>
-                      <Megaphone size={isMobileView ? 18 : 22} />
+                    <div className={`${isMobileView ? 'p-2.5' : 'p-3'} rounded-xl bg-amber-50 text-amber-700 border border-amber-300 shrink-0`}>
+                      <Megaphone size={isMobileView ? 18 : 20} />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[10px] text-[#57564F] font-bold uppercase tracking-wider truncate">Notices</p>
-                      <h4 className={`${isMobileView ? 'text-xl' : 'text-3xl'} font-sans tracking-tight font-extrabold text-[#162420] tabular-nums`}>
-                        <AnimatedCounter value={notices.length} duration={800} />
-                      </h4>
+                      <p className="text-[11px] text-ink-muted font-medium truncate">Published Notices</p>
+                      <p className={`${isMobileView ? 'text-xl' : 'text-2xl'} font-bold tracking-tight text-ink tnum mt-0.5`}>
+                        <AnimatedCounter value={notices.length} duration={650} />
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -2644,13 +2871,13 @@ export default function Dashboard() {
                 )}
 
                 {/* Notice Board */}
-                <div className="editorial-panel rounded-3xl p-6 space-y-4 stagger-item" style={{ '--stagger': 8 }}>
+                <div className="editorial-panel rounded-2xl p-6 space-y-4 stagger-item" style={{ '--stagger': 8 }}>
                   <div className="flex justify-between items-center border-b border-[#162420]/15 pb-3.5">
                     <h3 className="text-lg font-sans tracking-tight font-bold text-[#162420] flex items-center gap-2">
-                      <Megaphone size={18} className="text-[#0F6B5D]" /> School Notice Board
+                      <Megaphone size={18} className="text-[#0D6E5E]" /> School Notice Board
                     </h3>
                     {can('notices') && (
-                      <button onClick={() => setIsNoticeModalOpen(true)} className="text-xs font-bold text-[#0F6B5D] hover:underline">
+                      <button onClick={() => setIsNoticeModalOpen(true)} className="text-xs font-bold text-[#0D6E5E] hover:underline">
                         + Create Notice
                       </button>
                     )}
@@ -2659,7 +2886,7 @@ export default function Dashboard() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {notices.length > 0 ? (
                       notices.map((n) => (
-                        <div key={n.id} className="bg-[#F1F1EC] border border-[#162420]/15 rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[#0F6B5D]/50 transition">
+                        <div key={n.id} className="bg-[#F6F8FA] border border-[#162420]/15 rounded-2xl p-5 flex flex-col justify-between gap-3 hover:border-[#0D6E5E]/50 transition">
                           <div>
                             <div className="flex justify-between items-start gap-2">
                               <h4 className="font-bold text-[#162420] text-sm">{n.title}</h4>
@@ -2690,7 +2917,7 @@ export default function Dashboard() {
                       ))
                     ) : (
                       <div className="col-span-2 flex flex-col items-center justify-center gap-3 text-center p-10 text-[#8A887E] border border-dashed border-[#162420]/20 rounded-2xl text-xs empty-breathe-box">
-                        <div className="w-12 h-12 rounded-2xl bg-[#E6F3F0] text-[#0F6B5D] flex items-center justify-center shadow-sm empty-float-icon">
+                        <div className="w-12 h-12 rounded-2xl bg-[#E6F4F1] text-[#0D6E5E] flex items-center justify-center shadow-sm empty-float-icon">
                           <Megaphone size={21} />
                         </div>
                         <p className="font-medium text-[#57564F]">কোনো নোটিশ এখনো পাবলিশ করা হয়নি।</p>
@@ -2706,18 +2933,16 @@ export default function Dashboard() {
               <div className="space-y-6 animate-fade-in">
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                   <div>
-                    <h3 className="font-sans tracking-tight text-3xl font-bold text-[#162420] flex items-center gap-2.5">
-                      <CalendarCheck size={24} className="text-[#0F6B5D]" /> Smart <span className="italic text-[#0F6B5D]">Attendance</span>
-                    </h3>
+                    <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink flex items-center gap-2.5"><CalendarCheck size={22} className="text-accent" /> Smart Attendance</h1>
                     <p className="text-xs text-[#57564F] mt-0.5">Barcode scan, day schedule control, and 75% monthly compliance.</p>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    <div className="bg-[#E6F3F0] border border-[#162420]/15 p-1 rounded-full flex gap-1">
+                    <div className="bg-[#E6F4F1] border border-[#162420]/15 p-1 rounded-full flex gap-1">
                       <button
                         onClick={() => setAttendanceMode('students')}
                         className={`px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition ${
-                          attendanceMode === 'students' ? 'bg-[#162420] text-[#F6F6F3]' : 'text-[#57564F] hover:text-[#162420]'
+                          attendanceMode === 'students' ? 'bg-[#162420] text-[#F3F5F7]' : 'text-[#57564F] hover:text-[#162420]'
                         }`}
                       >
                         <GraduationCap size={14} /> Students
@@ -2726,7 +2951,7 @@ export default function Dashboard() {
                         <button
                           onClick={() => setAttendanceMode('staff')}
                           className={`px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition ${
-                            attendanceMode === 'staff' ? 'bg-[#162420] text-[#F6F6F3]' : 'text-[#57564F] hover:text-[#162420]'
+                            attendanceMode === 'staff' ? 'bg-[#162420] text-[#F3F5F7]' : 'text-[#57564F] hover:text-[#162420]'
                           }`}
                         >
                           <Briefcase size={14} /> Staff
@@ -2734,11 +2959,11 @@ export default function Dashboard() {
                       )}
                     </div>
 
-                    <div className="bg-[#E6F3F0] border border-[#162420]/15 p-1 rounded-full flex gap-1">
+                    <div className="bg-[#E6F4F1] border border-[#162420]/15 p-1 rounded-full flex gap-1">
                       <button
                         onClick={() => setAttendanceView('daily')}
                         className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${
-                          attendanceView === 'daily' ? 'bg-[#0F6B5D] text-white' : 'text-[#57564F] hover:text-[#162420]'
+                          attendanceView === 'daily' ? 'bg-[#0D6E5E] text-white' : 'text-[#57564F] hover:text-[#162420]'
                         }`}
                       >
                         Daily Sheet
@@ -2746,7 +2971,7 @@ export default function Dashboard() {
                       <button
                         onClick={() => setAttendanceView('monthly')}
                         className={`px-4 py-1.5 rounded-full text-xs font-bold transition ${
-                          attendanceView === 'monthly' ? 'bg-[#0F6B5D] text-white' : 'text-[#57564F] hover:text-[#162420]'
+                          attendanceView === 'monthly' ? 'bg-[#0D6E5E] text-white' : 'text-[#57564F] hover:text-[#162420]'
                         }`}
                       >
                         Monthly Register
@@ -2756,9 +2981,9 @@ export default function Dashboard() {
                 </div>
 
                 {/* Day Schedule Selector */}
-                <div className="editorial-panel rounded-3xl p-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div className="editorial-panel rounded-2xl p-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                   <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-2xl bg-[#E6F3F0] text-[#0F6B5D]"><Sun size={18} /></div>
+                    <div className="p-2.5 rounded-2xl bg-[#E6F4F1] text-[#0D6E5E]"><Sun size={18} /></div>
                     <div>
                       <p className="text-xs font-bold text-[#162420]">Day Schedule Type</p>
                       <p className="text-[11px] text-[#57564F]">
@@ -2768,10 +2993,10 @@ export default function Dashboard() {
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full md:w-auto">
                     {[
-                      { name: 'Class Day', icon: BookOpen, activeCls: 'bg-[#162420] text-[#F6F6F3]' },
+                      { name: 'Class Day', icon: BookOpen, activeCls: 'bg-[#162420] text-[#F3F5F7]' },
                       { name: 'Exam Day', icon: BookMarked, activeCls: 'bg-amber-600 text-white' },
                       { name: 'Class Off', icon: Coffee, activeCls: 'bg-orange-600 text-white' },
-                      { name: 'Holiday', icon: ShieldAlert, activeCls: 'bg-[#0F6B5D] text-white' },
+                      { name: 'Holiday', icon: ShieldAlert, activeCls: 'bg-[#0D6E5E] text-white' },
                     ].map((opt) => {
                       const Icon = opt.icon;
                       return (
@@ -2780,7 +3005,7 @@ export default function Dashboard() {
                           type="button"
                           onClick={() => handleSelectDayType(opt.name)}
                           className={`px-3.5 py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                            dayType === opt.name ? opt.activeCls : 'bg-[#F1F1EC] text-[#57564F] border border-[#162420]/15 hover:text-[#162420]'
+                            dayType === opt.name ? opt.activeCls : 'bg-[#F6F8FA] text-[#57564F] border border-[#162420]/15 hover:text-[#162420]'
                           }`}
                         >
                           <Icon size={13} /> {opt.name}
@@ -2791,10 +3016,10 @@ export default function Dashboard() {
                 </div>
 
                 {(dayType === 'Holiday' || dayType === 'Class Off') && (
-                  <div className="p-4 rounded-2xl bg-[#E6F3F0] border border-[#0F6B5D]/35 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                  <div className="p-4 rounded-2xl bg-[#E6F4F1] border border-[#0D6E5E]/35 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                     <div className="flex items-center gap-2.5 text-xs text-[#162420]">
-                      <AlertTriangle className="text-[#0B4F45] shrink-0" size={18} />
-                      <span>আজকের দিনটি <strong className="text-[#0B4F45]">{dayType}</strong> হিসেবে চিহ্নিত।</span>
+                      <AlertTriangle className="text-[#0A5A4D] shrink-0" size={18} />
+                      <span>আজকের দিনটি <strong className="text-[#0A5A4D]">{dayType}</strong> হিসেবে চিহ্নিত।</span>
                     </div>
                     <button onClick={() => handleBulkAttendance('Leave')} className="btn-pink px-4 py-1.5 text-xs">
                       Mark All as Leave
@@ -2810,7 +3035,7 @@ export default function Dashboard() {
                       { label: 'Absent', val: absentCount, color: 'text-rose-700' },
                       { label: 'Late', val: lateCount, color: 'text-amber-700' },
                       { label: 'Leave', val: leaveCount, color: 'text-sky-700' },
-                      { label: 'Rate', val: `${attendanceRate}%`, color: attendanceRate >= 75 ? 'text-[#162420]' : 'text-[#0B4F45]' },
+                      { label: 'Rate', val: `${attendanceRate}%`, color: attendanceRate >= 75 ? 'text-[#162420]' : 'text-[#0A5A4D]' },
                     ].map((stat) => (
                       <div key={stat.label} className="editorial-card rounded-2xl p-4">
                         <p className="text-[10px] uppercase tracking-wider font-bold text-[#8A887E]">{stat.label}</p>
@@ -2821,7 +3046,7 @@ export default function Dashboard() {
                 )}
 
                 {/* Controls */}
-                <div className="editorial-panel rounded-3xl p-5 flex flex-col lg:flex-row gap-4 justify-between items-stretch lg:items-end">
+                <div className="editorial-panel rounded-2xl p-5 flex flex-col lg:flex-row gap-4 justify-between items-stretch lg:items-end">
                   <div className="flex flex-wrap gap-3">
                     {attendanceMode === 'students' && (
                       <div>
@@ -2837,11 +3062,11 @@ export default function Dashboard() {
                       </label>
                       {attendanceView === 'daily' ? (
                         <div className="flex items-center gap-1.5">
-                          <button type="button" onClick={() => shiftAttendanceDate(-1)} title="Previous day" className="p-2 rounded-xl bg-[#F1F1EC] hover:bg-[#EAEAE3] border border-[#162420]/15 text-[#141413]">
+                          <button type="button" onClick={() => shiftAttendanceDate(-1)} title="Previous day" className="p-2 rounded-xl bg-[#F6F8FA] hover:bg-[#EAEAE3] border border-[#162420]/15 text-[#141413]">
                             <ChevronLeft size={15} />
                           </button>
                           <input type="date" value={attendanceDate} onChange={(e) => setAttendanceDate(e.target.value)} className="input-editorial font-bold" />
-                          <button type="button" onClick={() => shiftAttendanceDate(1)} title="Next day" className="p-2 rounded-xl bg-[#F1F1EC] hover:bg-[#EAEAE3] border border-[#162420]/15 text-[#141413]">
+                          <button type="button" onClick={() => shiftAttendanceDate(1)} title="Next day" className="p-2 rounded-xl bg-[#F6F8FA] hover:bg-[#EAEAE3] border border-[#162420]/15 text-[#141413]">
                             <ChevronRight size={15} />
                           </button>
                         </div>
@@ -2857,7 +3082,7 @@ export default function Dashboard() {
                         type="button"
                         onClick={() => setContinuousWebScan(!continuousWebScan)}
                         className={`px-3 py-2 rounded-full text-[11px] font-bold border whitespace-nowrap transition ${
-                          continuousWebScan ? 'bg-[#E6F3F0] text-[#0B4F45] border-[#0F6B5D]' : 'bg-[#F1F1EC] text-[#57564F] border-[#162420]/15'
+                          continuousWebScan ? 'bg-[#E6F4F1] text-[#0A5A4D] border-[#0D6E5E]' : 'bg-[#F6F8FA] text-[#57564F] border-[#162420]/15'
                         }`}
                       >
                         {continuousWebScan ? '⚡ Rapid-Fire ON' : 'Single Scan'}
@@ -2868,7 +3093,7 @@ export default function Dashboard() {
                           onClick={startWebCameraScanner}
                           title="Open Camera Barcode Scanner"
                           aria-label="Open Camera Barcode Scanner"
-                          className="absolute left-2 p-1.5 rounded-full bg-[#E6F3F0] text-[#0F6B5D] hover:bg-[#0F6B5D] hover:text-white transition z-10"
+                          className="absolute left-2 p-1.5 rounded-full bg-[#E6F4F1] text-[#0D6E5E] hover:bg-[#0D6E5E] hover:text-white transition z-10"
                         >
                           <Barcode size={15} />
                         </button>
@@ -2883,7 +3108,7 @@ export default function Dashboard() {
                         <button
                           type="button"
                           onClick={startWebCameraScanner}
-                          className="absolute right-2 px-2.5 py-1 rounded-full bg-[#0F6B5D] text-white text-[10px] font-bold hover:bg-[#0B4F45] transition"
+                          className="absolute right-2 px-2.5 py-1 rounded-full bg-[#0D6E5E] text-white text-[10px] font-bold hover:bg-[#0A5A4D] transition"
                         >
                           Scan
                         </button>
@@ -2898,10 +3123,10 @@ export default function Dashboard() {
 
                 {/* Daily Attendance Table */}
                 {attendanceView === 'daily' && (
-                  <div className="editorial-panel rounded-3xl overflow-hidden">
+                  <div className="editorial-panel rounded-2xl overflow-hidden">
                     <div className="overflow-x-auto">
                       <table className="w-full text-left min-w-[680px]">
-                        <thead className="bg-[#E6F3F0] text-[#162420] text-[11px] uppercase tracking-wider border-b border-[#162420]/15">
+                        <thead className="bg-[#E6F4F1] text-[#162420] text-[11px] uppercase tracking-wider border-b border-[#162420]/15">
                           <tr>
                             <th className="p-4">Name & Identity</th>
                             <th className="p-4">Phone</th>
@@ -2915,10 +3140,10 @@ export default function Dashboard() {
                             const curStatus = attendanceRecords[stId] || 'Pending';
                             const waLink = attendanceMode === 'students' ? getWhatsAppLink(person) : null;
                             return (
-                              <tr key={stId} className="hover:bg-[#F1F1EC] transition">
+                              <tr key={stId} className="hover:bg-[#F6F8FA] transition">
                                 <td className="p-4">
                                   <div className="flex items-center gap-3">
-                                    <img src={getPhotoSrc(person.photo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(person.photo_url)} alt="" className="w-9 h-9 rounded-xl object-cover border border-[#162420]/15 bg-[#E6F3F0]" />
+                                    <img src={getPhotoSrc(person.photo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(person.photo_url)} alt="" className="w-9 h-9 rounded-xl object-cover border border-[#162420]/15 bg-[#E6F4F1]" />
                                     <div>
                                       <p className="font-bold text-[#162420] text-sm">{person.name}</p>
                                       <p className="text-xs text-[#8A887E]">
@@ -2929,10 +3154,10 @@ export default function Dashboard() {
                                 </td>
                                 <td className="p-4 text-xs font-mono text-[#57564F]">{person.phone || '-'}</td>
                                 <td className="p-4 text-center">
-                                  <div className="inline-flex bg-[#E6F3F0] p-1 rounded-full border border-[#162420]/10 gap-1">
+                                  <div className="inline-flex bg-[#E6F4F1] p-1 rounded-full border border-[#162420]/10 gap-1">
                                     {[
-                                      { s: 'Present', cls: 'bg-[#162420] text-[#F6F6F3]' },
-                                      { s: 'Absent', cls: 'bg-[#0F6B5D] text-white' },
+                                      { s: 'Present', cls: 'bg-[#162420] text-[#F3F5F7]' },
+                                      { s: 'Absent', cls: 'bg-[#0D6E5E] text-white' },
                                       { s: 'Late', cls: 'bg-amber-600 text-white' },
                                       { s: 'Leave', cls: 'bg-sky-700 text-white' },
                                     ].map((btn) => (
@@ -2978,11 +3203,11 @@ export default function Dashboard() {
 
                 {/* Monthly Register */}
                 {attendanceView === 'monthly' && (
-                  <div className="editorial-panel rounded-3xl p-6 space-y-4">
+                  <div className="editorial-panel rounded-2xl p-6 space-y-4">
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#162420]/15 pb-4">
                       <div>
                         <h4 className="text-base font-sans tracking-tight font-bold text-[#162420] flex items-center gap-2">
-                          <PieChart size={18} className="text-[#0F6B5D]" /> Monthly Register ({attendanceMonth})
+                          <PieChart size={18} className="text-[#0D6E5E]" /> Monthly Register ({attendanceMonth})
                         </h4>
                         <p className="text-xs text-[#57564F]">75% minimum attendance compliance tracker.</p>
                       </div>
@@ -2990,12 +3215,12 @@ export default function Dashboard() {
                         onClick={() => {
                           const headers = ['ID/Roll', 'Name', 'Total Days', 'Presents', 'Absents', 'Percentage', 'Status'];
                           const rows = currentAttendanceTargetList.map((st) => {
-                            const stAtt = monthlyAttendanceData.filter((d) => d.student_id === st.id);
+                            const stAtt = monthlyAttendanceData.filter((d) => String(d.student_id) === String(st.id));
                             const total = stAtt.length;
                             const pres = stAtt.filter((d) => d.status === 'Present' || d.status === 'Late').length;
                             const abs = stAtt.filter((d) => d.status === 'Absent').length;
                             const pct = total > 0 ? Math.round((pres / total) * 100) : 0;
-                            return [st.unique_id || st.roll_no, `"${st.name}"`, total, pres, abs, `${pct}%`, pct >= 75 ? 'Eligible' : 'Shortage'];
+                            return [st.unique_id || st.roll_no, `"${String(st.name || '').replace(/"/g, '""')}"`, total, pres, abs, `${pct}%`, pct >= 75 ? 'Eligible' : 'Shortage'];
                           });
                           const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
                           const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -3006,6 +3231,7 @@ export default function Dashboard() {
                           document.body.appendChild(a);
                           a.click();
                           document.body.removeChild(a);
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
                           showToast('Monthly register exported!');
                         }}
                         className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-2"
@@ -3016,7 +3242,7 @@ export default function Dashboard() {
 
                     <div className="overflow-x-auto rounded-2xl border border-[#162420]/15">
                       <table className="w-full text-left min-w-[650px] text-xs">
-                        <thead className="bg-[#E6F3F0] text-[#162420] uppercase">
+                        <thead className="bg-[#E6F4F1] text-[#162420] uppercase">
                           <tr>
                             <th className="p-3.5">Roll & Name</th>
                             <th className="p-3.5 text-center">Class / Role</th>
@@ -3029,16 +3255,16 @@ export default function Dashboard() {
                         </thead>
                         <tbody className="divide-y divide-[#162420]/10 bg-[#FFFFFF]">
                           {currentAttendanceTargetList.map((st) => {
-                            const stAtt = monthlyAttendanceData.filter((d) => d.student_id === st.id);
+                            const stAtt = monthlyAttendanceData.filter((d) => String(d.student_id) === String(st.id));
                             const totalDays = stAtt.length;
                             const presents = stAtt.filter((d) => d.status === 'Present' || d.status === 'Late').length;
                             const absents = stAtt.filter((d) => d.status === 'Absent').length;
                             const pct = totalDays > 0 ? Math.round((presents / totalDays) * 100) : 0;
                             const isShortage = totalDays > 0 && pct < 75;
                             return (
-                              <tr key={st.id} className="hover:bg-[#F1F1EC]">
+                              <tr key={st.id} className="hover:bg-[#F6F8FA]">
                                 <td className="p-3.5 font-bold text-[#162420]">
-                                  <span className="text-[#0F6B5D] mr-2">#{st.roll_no || st.id}</span>
+                                  <span className="text-[#0D6E5E] mr-2">#{st.roll_no || st.id}</span>
                                   {st.name}
                                 </td>
                                 <td className="p-3.5 text-center text-[#57564F]">{st.student_class || st.role}</td>
@@ -3050,7 +3276,7 @@ export default function Dashboard() {
                                   {totalDays === 0 ? (
                                     <span className="text-[#8A887E]">No Record</span>
                                   ) : isShortage ? (
-                                    <span className="bg-[#E6F3F0] text-[#0B4F45] border border-[#0F6B5D]/35 px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1">
+                                    <span className="bg-[#E6F4F1] text-[#0A5A4D] border border-[#0D6E5E]/35 px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1">
                                       <AlertTriangle size={11} /> Shortage (&lt;75%)
                                     </span>
                                   ) : (
@@ -3074,19 +3300,17 @@ export default function Dashboard() {
             {activeTab === 'students' && can('students') && (
               <div className="space-y-6 animate-fade-in">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                  <h3 className="font-sans tracking-tight text-3xl font-bold text-[#162420]">
-                    Students <span className="italic text-[#0F6B5D]">Directory</span>
-                  </h3>
+                  <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">Students Directory</h1>
                   <button onClick={() => setIsAdmissionModalOpen(true)} className="btn-pink px-5 py-2.5 text-xs flex items-center gap-2">
                     <Plus size={15} /> Add Student
                   </button>
                 </div>
 
-                <div className="flex bg-[#E6F3F0] border border-[#162420]/15 p-1 rounded-full w-fit gap-1">
+                <div className="flex bg-[#E6F4F1] border border-[#162420]/15 p-1 rounded-full w-fit gap-1">
                   {[
-                    { id: 'Active', label: 'Active', activeCls: 'bg-[#162420] text-[#F6F6F3]' },
+                    { id: 'Active', label: 'Active', activeCls: 'bg-[#162420] text-[#F3F5F7]' },
                     { id: 'Passout', label: 'Alumni', activeCls: 'bg-emerald-800 text-white' },
-                    { id: 'Transferred', label: 'Transferred', activeCls: 'bg-[#0F6B5D] text-white' },
+                    { id: 'Transferred', label: 'Transferred', activeCls: 'bg-[#0D6E5E] text-white' },
                   ].map((tab) => (
                     <button
                       key={tab.id}
@@ -3114,7 +3338,7 @@ export default function Dashboard() {
                   <div className="flex gap-2 overflow-x-auto scrollbar-hide">
                     <input type="file" accept=".csv" ref={fileInputRef} onChange={handleImportCSV} className="hidden" />
                     <button onClick={() => fileInputRef.current?.click()} className="btn-soft px-3.5 py-2 text-xs flex items-center gap-1.5 whitespace-nowrap">
-                      <UploadCloud size={15} className="text-[#0F6B5D]" /> Import CSV
+                      <UploadCloud size={15} className="text-[#0D6E5E]" /> Import CSV
                     </button>
                     <button onClick={handleExportCSV} className="btn-soft px-3.5 py-2 text-xs flex items-center gap-1.5 whitespace-nowrap">
                       <FileSpreadsheet size={15} className="text-emerald-700" /> Export CSV
@@ -3132,7 +3356,7 @@ export default function Dashboard() {
                 </div>
 
                 {selectedStudentIds.length > 0 && (
-                  <div className="bg-[#162420] text-[#F6F6F3] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="bg-[#162420] text-[#F3F5F7] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                     <span className="text-xs font-bold tnum">{selectedStudentIds.length} student(s) selected</span>
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -3151,6 +3375,7 @@ export default function Dashboard() {
                           const blob = new Blob([[headers.join(','), ...rows.map((e) => e.join(','))].join('\n')], { type: 'text/csv;charset=utf-8;' });
                           const url = URL.createObjectURL(blob);
                           const a = document.createElement('a'); a.href = url; a.download = 'Selected_Students.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
                           showToast(`Exported ${chosen.length} students!`);
                         }}
                         className="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-bold"
@@ -3164,18 +3389,18 @@ export default function Dashboard() {
                   </div>
                 )}
 
-                <div className="editorial-panel rounded-3xl overflow-hidden">
+                <div className="editorial-panel rounded-2xl overflow-hidden">
                   <div className="overflow-x-auto">
                     {getFilteredStudents().length > 0 ? (
                       <table className="w-full text-left min-w-[700px]">
-                        <thead className="bg-[#E6F3F0] text-[#162420] text-[11px] uppercase tracking-wider border-b border-[#162420]/15">
+                        <thead className="bg-[#E6F4F1] text-[#162420] text-[11px] uppercase tracking-wider border-b border-[#162420]/15">
                           <tr>
                             <th className="p-4 w-10">
                               <input
                                 type="checkbox"
                                 checked={getFilteredStudents().length > 0 && selectedStudentIds.length === getFilteredStudents().length}
                                 onChange={(e) => setSelectedStudentIds(e.target.checked ? getFilteredStudents().map((s) => s.id) : [])}
-                                className="w-4 h-4 accent-[#0F6B5D] rounded"
+                                className="w-4 h-4 accent-[#0D6E5E] rounded"
                               />
                             </th>
                             <th className="p-4">ID & Roll</th>
@@ -3189,30 +3414,30 @@ export default function Dashboard() {
                         </thead>
                         <tbody className="divide-y divide-[#162420]/10 text-sm bg-[#FFFFFF]">
                           {getFilteredStudents().map((st) => (
-                            <tr key={st.id} className={`hover:bg-[#F1F1EC] transition ${selectedStudentIds.includes(st.id) ? 'bg-[#E6F3F0]/60' : ''}`}>
+                            <tr key={st.id} className={`hover:bg-[#F6F8FA] transition ${selectedStudentIds.includes(st.id) ? 'bg-[#E6F4F1]/60' : ''}`}>
                               <td className="p-4">
                                 <input
                                   type="checkbox"
                                   checked={selectedStudentIds.includes(st.id)}
                                   onChange={(e) => setSelectedStudentIds((prev) => e.target.checked ? [...prev, st.id] : prev.filter((x) => x !== st.id))}
-                                  className="w-4 h-4 accent-[#0F6B5D] rounded"
+                                  className="w-4 h-4 accent-[#0D6E5E] rounded"
                                 />
                               </td>
                               <td className="p-4">
                                 <p className="font-mono font-bold text-[#162420] text-xs">ID: {st.unique_id || 'N/A'}</p>
-                                <p className="text-xs text-[#0F6B5D] font-extrabold">Roll #{st.roll_no}</p>
+                                <p className="text-xs text-[#0D6E5E] font-extrabold">Roll #{st.roll_no}</p>
                               </td>
                               <td className="p-4">
                                 <div className="flex items-center gap-3">
-                                  <img src={getPhotoSrc(st.photo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(st.photo_url)} alt="" className="w-9 h-9 rounded-xl object-cover border border-[#162420]/15 bg-[#E6F3F0]" />
+                                  <img src={getPhotoSrc(st.photo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(st.photo_url)} alt="" className="w-9 h-9 rounded-xl object-cover border border-[#162420]/15 bg-[#E6F4F1]" />
                                   <div>
-                                    <button type="button" onClick={() => setInspectedStudent(st)} className="font-bold text-[#162420] hover:text-[#0F6B5D] hover:underline text-left">{st.name}</button>
+                                    <button type="button" onClick={() => setInspectedStudent(st)} className="font-bold text-[#162420] hover:text-[#0D6E5E] hover:underline text-left">{st.name}</button>
                                     <p className="text-[11px] text-[#8A887E]">DOB: {st.dob || 'N/A'}</p>
                                   </div>
                                 </div>
                               </td>
                               <td className="p-4">
-                                <span className="bg-[#E6F3F0] text-[#162420] px-3 py-1 rounded-full text-xs font-bold">
+                                <span className="bg-[#E6F4F1] text-[#162420] px-3 py-1 rounded-full text-xs font-bold">
                                   {st.student_class}
                                 </span>
                               </td>
@@ -3224,20 +3449,20 @@ export default function Dashboard() {
                               )}
                               {studentStatusTab === 'Transferred' && (
                                 <td className="p-4">
-                                  <p className="font-bold text-[#0B4F45] text-xs">{st.transfer_date ? new Date(st.transfer_date).toLocaleDateString('en-IN') : '-'}</p>
+                                  <p className="font-bold text-[#0A5A4D] text-xs">{st.transfer_date ? new Date(st.transfer_date).toLocaleDateString('en-IN') : '-'}</p>
                                   <p className="text-[11px] text-[#8A887E]">{st.tc_reason || 'N/A'}</p>
                                 </td>
                               )}
                               <td className="p-4 flex gap-2 justify-center">
                                 {studentStatusTab === 'Active' ? (
                                   <>
-                                    <button title="Bonafide / Character Certificate" onClick={() => setCertModalStudent(st)} className="bg-[#E6F3F0] hover:bg-[#0F6B5D] text-[#0B4F45] hover:text-white px-2.5 py-1.5 rounded-full text-[10px] font-bold transition">
+                                    <button title="Bonafide / Character Certificate" onClick={() => setCertModalStudent(st)} className="bg-[#E6F4F1] hover:bg-[#0D6E5E] text-[#0A5A4D] hover:text-white px-2.5 py-1.5 rounded-full text-[10px] font-bold transition">
                                       Cert
                                     </button>
-                                    <button title="Transfer / Passout" onClick={() => setStatusModalStudent(st)} className="bg-[#E6F3F0] hover:bg-[#E3E3DA] text-[#162420] p-2 rounded-full transition">
+                                    <button title="Transfer / Passout" onClick={() => setStatusModalStudent(st)} className="bg-[#E6F4F1] hover:bg-[#E3E3DA] text-[#162420] p-2 rounded-full transition">
                                       <FileOutput size={15} />
                                     </button>
-                                    <button title="Edit" onClick={() => handleEditClick(st)} className="bg-[#162420] hover:bg-[#1E302B] text-[#F6F6F3] p-2 rounded-full transition">
+                                    <button title="Edit" onClick={() => handleEditClick(st)} className="bg-[#162420] hover:bg-[#1E302B] text-[#F3F5F7] p-2 rounded-full transition">
                                       <Edit size={15} />
                                     </button>
                                   </>
@@ -3258,7 +3483,7 @@ export default function Dashboard() {
                       </table>
                     ) : (
                       <div className="flex flex-col items-center justify-center gap-3 p-14 text-[#8A887E] empty-breathe-box">
-                        <div className="w-14 h-14 rounded-2xl bg-[#E6F3F0] text-[#162420] flex items-center justify-center empty-float-icon">
+                        <div className="w-14 h-14 rounded-2xl bg-[#E6F4F1] text-[#162420] flex items-center justify-center empty-float-icon">
                           <Users size={26} />
                         </div>
                         <p className="text-xs font-semibold">No students match this filter.</p>
@@ -3278,9 +3503,7 @@ export default function Dashboard() {
               <div className="space-y-6 animate-fade-in">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                   <div>
-                    <h3 className="font-sans tracking-tight text-3xl font-bold text-[#162420]">
-                      Staff & <span className="italic text-[#0F6B5D]">Teachers</span>
-                    </h3>
+                    <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">Staff &amp; Teachers</h1>
                     <p className="text-xs text-[#57564F]">Manage staff profiles, logins, and per-teacher module access toggles.</p>
                   </div>
                   {!teacherSession && (
@@ -3299,10 +3522,10 @@ export default function Dashboard() {
                   )}
                 </div>
 
-                <div className="editorial-panel rounded-3xl overflow-hidden">
+                <div className="editorial-panel rounded-2xl overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left min-w-[760px]">
-                      <thead className="bg-[#E6F3F0] text-[#162420] text-[11px] uppercase tracking-wider border-b border-[#162420]/15">
+                      <thead className="bg-[#E6F4F1] text-[#162420] text-[11px] uppercase tracking-wider border-b border-[#162420]/15">
                         <tr>
                           <th className="p-4">Name & Role</th>
                           <th className="p-4">Login Mobile</th>
@@ -3317,24 +3540,24 @@ export default function Dashboard() {
                           const enabledCount = countEnabledPermissions(stf);
                           const isStaffActive = !stf.status || String(stf.status).trim().toLowerCase() === 'active';
                           return (
-                            <tr key={stf.id} className="hover:bg-[#F1F1EC] transition">
+                            <tr key={stf.id} className="hover:bg-[#F6F8FA] transition">
                               <td className="p-4">
                                 <div className="flex items-center gap-2">
-                                  <button type="button" onClick={() => setInspectedStaff(stf)} className="font-bold text-[#162420] hover:text-[#0F6B5D] hover:underline text-left">{stf.name}</button>
+                                  <button type="button" onClick={() => setInspectedStaff(stf)} className="font-bold text-[#162420] hover:text-[#0D6E5E] hover:underline text-left">{stf.name}</button>
                                   {!isStaffActive && (
                                     <span className="text-[9px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full uppercase">
                                       Paused
                                     </span>
                                   )}
                                 </div>
-                                <span className="text-[10px] text-[#0B4F45] font-bold bg-[#E6F3F0] px-2.5 py-0.5 rounded-full mt-1 inline-block uppercase">
+                                <span className="text-[10px] text-[#0A5A4D] font-bold bg-[#E6F4F1] px-2.5 py-0.5 rounded-full mt-1 inline-block uppercase">
                                   {stf.role}
                                 </span>
                               </td>
                               <td className="p-4 font-mono text-xs text-[#57564F]">{stf.phone || '-'}</td>
                               {!teacherSession && (
                                 <td className="p-4">
-                                  <div className="inline-flex items-center gap-2 bg-[#F1F1EC] border border-[#162420]/15 px-3 py-1.5 rounded-full">
+                                  <div className="inline-flex items-center gap-2 bg-[#F6F8FA] border border-[#162420]/15 px-3 py-1.5 rounded-full">
                                     <span className={`font-mono text-xs font-bold tracking-wider ${visibleStaffPasswords[stf.id] ? 'text-[#162420]' : 'text-[#8A887E]'}`}>
                                       {visibleStaffPasswords[stf.id] ? (stf.password || 'Not set') : '••••••••'}
                                     </span>
@@ -3343,7 +3566,7 @@ export default function Dashboard() {
                                       onClick={() => toggleStaffPasswordVisibility(stf.id)}
                                       aria-label={visibleStaffPasswords[stf.id] ? 'Hide password' : 'Show password'}
                                       title={visibleStaffPasswords[stf.id] ? 'Hide password' : 'Show password'}
-                                      className="text-[#57564F] hover:text-[#0F6B5D] transition p-0.5 rounded"
+                                      className="text-[#57564F] hover:text-[#0D6E5E] transition p-0.5 rounded"
                                     >
                                       {visibleStaffPasswords[stf.id] ? <EyeOff size={14} /> : <Eye size={14} />}
                                     </button>
@@ -3360,9 +3583,9 @@ export default function Dashboard() {
                                     onClick={() => setPermissionModalStaff(stf)}
                                     className="btn-outline-forest px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5 whitespace-nowrap"
                                   >
-                                    <Shield size={13} className="text-[#0F6B5D]" />
+                                    <Shield size={13} className="text-[#0D6E5E]" />
                                     <span>Access</span>
-                                    <span className="bg-[#E6F3F0] text-[#0B4F45] px-1.5 py-0.5 rounded-full text-[10px] font-extrabold">
+                                    <span className="bg-[#E6F4F1] text-[#0A5A4D] px-1.5 py-0.5 rounded-full text-[10px] font-extrabold">
                                       {enabledCount}/{PERMISSION_MODULES.length}
                                     </span>
                                   </button>
@@ -3378,7 +3601,7 @@ export default function Dashboard() {
                                       });
                                       setIsStaffModalOpen(true);
                                     }}
-                                    className="bg-[#162420] hover:bg-[#1E302B] text-[#F6F6F3] p-2 rounded-full"
+                                    className="bg-[#162420] hover:bg-[#1E302B] text-[#F3F5F7] p-2 rounded-full"
                                   >
                                     <Edit size={15} />
                                   </button>
@@ -3409,9 +3632,7 @@ export default function Dashboard() {
             {/* ================= CLASS CONFIG TAB ================= */}
             {can('class_mgmt') && activeTab === 'class_mgmt' && (
               <div className="space-y-6 animate-fade-in">
-                <h3 className="font-sans tracking-tight text-3xl font-bold text-[#162420]">
-                  Academic & <span className="italic text-[#0F6B5D]">Fee Config</span>
-                </h3>
+                <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">Academic &amp; Fee Config</h1>
 
                 <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
                   {classList.map((cls) => (
@@ -3419,7 +3640,7 @@ export default function Dashboard() {
                       key={cls}
                       onClick={() => fetchClassConfigDetails(cls)}
                       className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
-                        selectedConfigClass === cls ? 'bg-[#162420] text-[#F6F6F3] shadow-sm' : 'bg-[#FFFFFF] text-[#57564F] border border-[#162420]/15 hover:text-[#162420]'
+                        selectedConfigClass === cls ? 'bg-[#162420] text-[#F3F5F7] shadow-sm' : 'bg-[#FFFFFF] text-[#57564F] border border-[#162420]/15 hover:text-[#162420]'
                       }`}
                     >
                       {cls}
@@ -3428,9 +3649,9 @@ export default function Dashboard() {
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  <div className="editorial-panel rounded-3xl p-6 space-y-4">
+                  <div className="editorial-panel rounded-2xl p-6 space-y-4">
                     <h4 className="text-base font-sans tracking-tight font-bold text-[#162420] flex items-center gap-2">
-                      <Calendar size={17} className="text-[#0F6B5D]" /> Session & Subjects ({selectedConfigClass})
+                      <Calendar size={17} className="text-[#0D6E5E]" /> Session & Subjects ({selectedConfigClass})
                     </h4>
                     <div className="grid grid-cols-2 gap-3 text-xs">
                       <div>
@@ -3494,7 +3715,7 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  <div className="editorial-panel rounded-3xl p-6 space-y-4">
+                  <div className="editorial-panel rounded-2xl p-6 space-y-4">
                     <h4 className="text-base font-sans tracking-tight font-bold text-[#162420]">Default Fee Structure (₹)</h4>
                     <div className="grid grid-cols-2 gap-4 text-xs">
                       {[
@@ -3529,27 +3750,27 @@ export default function Dashboard() {
             {/* ================= ERP BILLING TAB ================= */}
             {can('erp') && activeTab === 'erp' && (
               <div className="space-y-6 animate-fade-in">
-                <h3 className="font-sans tracking-tight text-3xl font-bold text-[#162420]">
-                  ERP Billing & <span className="italic text-[#0F6B5D]">Fees</span>
-                </h3>
+                <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">
+                  ERP Billing &amp; Fees
+                </h1>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div className="forest-panel rounded-3xl p-6 flex items-center gap-4">
-                    <div className="p-3.5 bg-[#F6F6F3] text-[#162420] rounded-2xl"><DollarSign size={28} /></div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="forest-panel rounded-2xl p-6 flex items-center gap-4">
+                    <div className="p-3.5 bg-white/10 border border-white/15 text-teal-300 rounded-xl"><DollarSign size={24} /></div>
                     <div>
-                      <p className="text-[11px] text-[#F6F6F3]/75 font-bold uppercase tracking-wider">Total Collected</p>
-                      <h4 className="text-3xl font-sans tracking-tight font-extrabold text-[#FFFFFF] mt-0.5 tabular-nums">
+                      <p className="text-[11px] text-slate-300/75 font-semibold uppercase tracking-wider">Total Collected</p>
+                      <h4 className="text-3xl font-bold text-white mt-0.5 tnum">
                         ₹{totalCollectedRevenue.toLocaleString('en-IN')}
                       </h4>
                     </div>
                   </div>
 
-                  <div className="editorial-card rounded-3xl p-6 flex items-center justify-between gap-4">
+                  <div className="editorial-card rounded-2xl p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
-                      <div className="p-3.5 bg-[#E6F3F0] text-[#0F6B5D] rounded-2xl"><AlertCircle size={28} /></div>
+                      <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-600 rounded-xl"><AlertCircle size={24} /></div>
                       <div>
-                        <p className="text-[11px] text-[#57564F] font-bold uppercase tracking-wider">Total Pending Dues</p>
-                        <h4 className="text-3xl font-sans tracking-tight font-extrabold text-[#0B4F45] mt-0.5 tabular-nums">
+                        <p className="text-[11px] text-ink-muted font-semibold uppercase tracking-wider">Total Pending Dues</p>
+                        <h4 className="text-3xl font-bold text-ink mt-0.5 tnum">
                           ₹{totalPendingDue.toLocaleString('en-IN')}
                         </h4>
                       </div>
@@ -3557,21 +3778,21 @@ export default function Dashboard() {
                     <div className="flex flex-wrap gap-2">
                       <button
                         onClick={() => { setShowPaidLedger(!showPaidLedger); setShowUpiQueue(false); setShowOnlyPendingList(false); }}
-                        className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
-                          showPaidLedger ? 'bg-[#162420] text-white' : 'bg-[#F1F1EC] text-[#141413] border border-[#162420]/20'
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+                          showPaidLedger ? 'bg-accent text-white' : 'bg-surface-muted text-ink border border-line-subtle hover:bg-surface-hover'
                         }`}
                       >
                         Paid Ledger ({allErpTransactions.length})
                       </button>
                       <button
                         onClick={() => { setShowUpiQueue(!showUpiQueue); setShowOnlyPendingList(false); setShowPaidLedger(false); }}
-                        className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
-                          showUpiQueue ? 'bg-[#0F6B5D] text-white' : 'bg-[#E6F3F0] text-[#0B4F45] border border-[#0F6B5D]/40'
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+                          showUpiQueue ? 'bg-accent text-white' : 'bg-accent-soft text-accent-text border border-accent/25'
                         }`}
                       >
                         UPI Queue ({upiRequests.filter((u) => u.status === 'Pending').length})
                       </button>
-                      <button onClick={() => { setShowOnlyPendingList(!showOnlyPendingList); setShowUpiQueue(false); setShowPaidLedger(false); }} className="btn-outline-forest px-4 py-2 text-xs whitespace-nowrap">
+                      <button onClick={() => { setShowOnlyPendingList(!showOnlyPendingList); setShowUpiQueue(false); setShowPaidLedger(false); }} className="btn-outline-forest px-3.5 py-1.5 text-xs whitespace-nowrap">
                         {showOnlyPendingList ? 'Back to Billing' : `Defaulters (${pendingTransactionsList.length})`}
                       </button>
                     </div>
@@ -3579,14 +3800,14 @@ export default function Dashboard() {
                 </div>
 
                 {showPaidLedger ? (
-                  <div className="editorial-panel rounded-3xl p-6 space-y-4">
+                  <div className="editorial-panel rounded-2xl p-6 space-y-4">
                     <div className="flex justify-between items-center">
-                      <h4 className="text-base font-sans tracking-tight font-bold text-[#162420]">Paid Fee Ledger ({allErpTransactions.length})</h4>
+                      <h4 className="text-base font-bold tracking-tight text-ink">Paid Fee Ledger ({allErpTransactions.length})</h4>
                       <button onClick={() => setShowPaidLedger(false)} className="btn-outline-forest px-4 py-1.5 text-xs">Close</button>
                     </div>
-                    <div className="overflow-x-auto rounded-2xl border border-[#162420]/15">
+                    <div className="overflow-x-auto rounded-xl border border-line-subtle">
                       <table className="w-full text-left text-xs min-w-[560px]">
-                        <thead className="bg-[#E6F3F0] text-[#162420] uppercase">
+                        <thead className="bg-surface-muted text-ink uppercase border-b border-line-subtle">
                           <tr>
                             <th className="p-3">Date</th>
                             <th className="p-3">Student</th>
@@ -3595,19 +3816,19 @@ export default function Dashboard() {
                             <th className="p-3 text-center">Receipt</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#162420]/10 bg-white">
+                        <tbody className="divide-y divide-line-subtle bg-surface">
                           {allErpTransactions.map((tx) => {
                             const st = students.find((s) => String(s.id) === String(tx.student_id));
                             return (
-                              <tr key={tx.id} className="hover:bg-[#F1F1EC]">
-                                <td className="p-3 font-mono text-[#57564F]">{String(tx.created_at || '').slice(0, 10)}</td>
+                              <tr key={tx.id} className="hover:bg-surface-muted/70 transition">
+                                <td className="p-3 font-mono text-ink-secondary">{String(tx.created_at || '').slice(0, 10) || '-'}</td>
                                 <td className="p-3">
-                                  <button type="button" onClick={() => st && setInspectedStudent(st)} className="font-bold text-[#162420] hover:text-[#0F6B5D] hover:underline">
+                                  <button type="button" onClick={() => st && setInspectedStudent(st)} className="font-semibold text-ink hover:text-accent hover:underline">
                                     {st?.name || 'Student'}
                                   </button>
-                                  <span className="text-[#8A887E] ml-1.5">{st?.student_class || ''}</span>
+                                  <span className="text-ink-muted ml-1.5">{st?.student_class || ''}</span>
                                 </td>
-                                <td className="p-3 font-semibold">{tx.fee_type}</td>
+                                <td className="p-3 font-medium text-ink-secondary">{tx.fee_type}</td>
                                 <td className="p-3 text-right font-bold text-emerald-700 tnum">₹{getPaidAmount(tx).toLocaleString('en-IN')}</td>
                                 <td className="p-3 text-center">
                                   {st && (
@@ -3615,12 +3836,12 @@ export default function Dashboard() {
                                       type="button"
                                       onClick={() => setReceiptData({
                                         invoiceNo: tx.id ? String(tx.id).substring(0, 8).toUpperCase() : 'INV',
-                                        date: new Date(tx.created_at).toLocaleDateString('en-IN'),
+                                        date: formatDateSafe(tx.created_at),
                                         student: st,
                                         items: [{ feeType: tx.fee_type, base: tx.amount, discount: tx.discount, net: tx.final_amount, paid: getPaidAmount(tx) }],
                                         totalPaid: getPaidAmount(tx),
                                       })}
-                                      className="px-2.5 py-1 rounded-full bg-[#E6F3F0] text-[#0B4F45] font-bold text-[10px] inline-flex items-center gap-1"
+                                      className="px-2.5 py-1 rounded-lg bg-accent-soft text-accent-text font-semibold text-[11px] inline-flex items-center gap-1"
                                     >
                                       <Printer size={11} /> PDF
                                     </button>
@@ -3634,7 +3855,7 @@ export default function Dashboard() {
                     </div>
                   </div>
                 ) : showUpiQueue ? (
-                  <div className="editorial-panel rounded-3xl p-6 space-y-4">
+                  <div className="editorial-panel rounded-2xl p-6 space-y-4">
                     <div className="flex justify-between items-center">
                       <h4 className="text-base font-sans tracking-tight font-bold text-[#162420]">UPI Payment Verification Queue</h4>
                       <button onClick={() => setShowUpiQueue(false)} className="btn-outline-forest px-4 py-1.5 text-xs">Close</button>
@@ -3645,10 +3866,10 @@ export default function Dashboard() {
                       <>
                       {previewUpiScreenshot && (
                         <div className="fixed inset-0 bg-[#111110]/85 backdrop-blur-md z-[95] flex items-center justify-center p-4" onClick={() => setPreviewUpiScreenshot(null)}>
-                          <div className="editorial-panel rounded-3xl max-w-md w-full p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+                          <div className="editorial-panel rounded-2xl max-w-md w-full p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
                             <div className="flex justify-between items-center">
                               <p className="text-xs font-bold text-[#162420]">{previewUpiScreenshot.title}</p>
-                              <button type="button" onClick={() => setPreviewUpiScreenshot(null)} className="p-1.5 rounded-full bg-[#E6F3F0] text-[#162420]"><X size={16} /></button>
+                              <button type="button" onClick={() => setPreviewUpiScreenshot(null)} className="p-1.5 rounded-full bg-[#E6F4F1] text-[#162420]"><X size={16} /></button>
                             </div>
                             <img src={previewUpiScreenshot.src} alt="Payment Screenshot" className="w-full max-h-[70vh] object-contain rounded-2xl bg-black" />
                           </div>
@@ -3658,7 +3879,7 @@ export default function Dashboard() {
                         {upiRequests.map((u) => {
                           const ssSrc = u.screenshot_data || u.screenshot_url || '';
                           return (
-                          <div key={u.id} className="bg-[#F1F1EC] border border-[#162420]/15 rounded-2xl p-4 flex flex-wrap justify-between items-center gap-3">
+                          <div key={u.id} className="bg-[#F6F8FA] border border-[#162420]/15 rounded-2xl p-4 flex flex-wrap justify-between items-center gap-3">
                             <div className="flex items-center gap-3">
                               {u.status === 'Pending' && ssSrc && (
                                 <button
@@ -3667,7 +3888,7 @@ export default function Dashboard() {
                                   className="shrink-0 relative group"
                                   title="Click to inspect full screenshot"
                                 >
-                                  <img src={ssSrc} alt="Proof" className="w-14 h-14 rounded-xl object-cover border-2 border-[#0F6B5D]" />
+                                  <img src={ssSrc} alt="Proof" className="w-14 h-14 rounded-xl object-cover border-2 border-[#0D6E5E]" />
                                   <span className="absolute bottom-0 inset-x-0 bg-[#162420]/85 text-[8px] font-bold text-white rounded-b-lg py-0.5 text-center">VIEW</span>
                                 </button>
                               )}
@@ -3740,16 +3961,16 @@ export default function Dashboard() {
                 ) : !showOnlyPendingList ? (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                     <div className="lg:col-span-4 space-y-5">
-                      <div className="editorial-panel rounded-3xl p-5 space-y-5">
+                      <div className="editorial-panel rounded-2xl p-5 space-y-5">
                         <div>
                           <label className="text-[11px] text-[#57564F] block mb-2 font-bold uppercase tracking-wider">1. Select Class</label>
                           <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
                             {activeClasses.map((c) => (
                               <button
                                 key={c}
-                                onClick={() => { setErpSelectedClass(c); setErpStudent(null); }}
+                                onClick={() => { setErpSelectedClass(c); setErpStudent(null); setErpClassConfig(null); setErpTransactions([]); }}
                                 className={`px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
-                                  erpSelectedClass === c ? 'bg-[#162420] text-[#F6F6F3]' : 'bg-[#F1F1EC] text-[#57564F] border border-[#162420]/15'
+                                  erpSelectedClass === c ? 'bg-[#162420] text-[#F3F5F7]' : 'bg-[#F6F8FA] text-[#57564F] border border-[#162420]/15'
                                 }`}
                               >
                                 {c}
@@ -3780,7 +4001,7 @@ export default function Dashboard() {
                         {erpStudent && (
                           <div className="pt-5 border-t border-[#162420]/10 space-y-3">
                             <h5 className="text-xs font-bold text-[#162420] flex items-center gap-1.5">
-                              <Settings size={14} className="text-[#0F6B5D]" /> Custom Fee Override
+                              <Settings size={14} className="text-[#0D6E5E]" /> Custom Fee Override
                             </h5>
                             <div>
                               <label className="text-[11px] text-[#57564F] font-semibold block mb-1">Monthly Tuition (₹)</label>
@@ -3800,10 +4021,10 @@ export default function Dashboard() {
 
                     {erpStudent && erpClassConfig && (
                       <div className="lg:col-span-8 space-y-6">
-                        <div className="editorial-panel rounded-3xl p-5">
+                        <div className="editorial-panel rounded-2xl p-5">
                           <div className="flex flex-wrap justify-between items-center mb-4 gap-2">
                             <h4 className="text-base font-sans tracking-tight font-bold text-[#162420] flex items-center gap-2">
-                              <Calendar size={16} className="text-[#0F6B5D]" /> Fee Status Tracker ({erpClassConfig.academic_year || '2026'})
+                              <Calendar size={16} className="text-[#0D6E5E]" /> Fee Status Tracker ({erpClassConfig.academic_year || '2026'})
                             </h4>
                             {(() => {
                               const admFee = Number(agreedFees.admission || 0);
@@ -3812,7 +4033,7 @@ export default function Dashboard() {
                               const isPaid = admFee > 0 && admDue === 0;
                               return (
                                 <span className={`px-3.5 py-1 rounded-full border text-xs font-bold ${
-                                  isPaid ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-[#E6F3F0] text-[#0B4F45] border-[#0F6B5D]/35'
+                                  isPaid ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-[#E6F4F1] text-[#0A5A4D] border-[#0D6E5E]/35'
                                 }`}>
                                   Admission: {isPaid ? 'PAID' : `DUE ₹${admDue.toLocaleString('en-IN')}`}
                                 </span>
@@ -3828,22 +4049,27 @@ export default function Dashboard() {
                             const tuitionExp = Number(agreedFees.monthly || 0) * activeM;
                             const tuitionSet = erpTransactions.filter((tx) => tx.fee_type === 'Tuition Fee').reduce((s, tx) => s + getSettledAmount(tx), 0);
                             const tuitionDueNow = Math.max(0, tuitionExp - tuitionSet);
-                            const admSet = erpTransactions.filter((tx) => tx.fee_type === 'Admission Fee').reduce((s, tx) => s + getSettledAmount(tx), 0);
+                            const admSet = erpTransactions.filter((tx) => String(tx.fee_type || '').toLowerCase() === 'admission fee').reduce((s, tx) => s + getSettledAmount(tx), 0);
                             const admDueNow = Math.max(0, Number(agreedFees.admission || 0) - admSet);
-                            const studentGrandDue = tuitionDueNow + admDueNow;
+                            const otherFeesDueNow = ['Term 1 Exam Fee', 'Term 2 Exam Fee', 'Term 3 Exam Fee', 'Custom Fee'].reduce((sum, head) => {
+                              const exp = getExpectedAmountForFee(head, erpClassConfig, Number(agreedFees.monthly || 0), Number(agreedFees.admission || 0));
+                              const set = erpTransactions.filter((tx) => String(tx.fee_type || '').toLowerCase() === head.toLowerCase()).reduce((s, tx) => s + getSettledAmount(tx), 0);
+                              return sum + Math.max(0, exp - set);
+                            }, 0);
+                            const studentGrandDue = tuitionDueNow + admDueNow + otherFeesDueNow;
                             return (
                               <div className="grid grid-cols-3 gap-2.5 mb-4">
-                                <div className="bg-[#F1F1EC] border border-[#162420]/15 rounded-2xl p-3">
+                                <div className="bg-[#F6F8FA] border border-[#162420]/15 rounded-2xl p-3">
                                   <p className="text-[10px] font-bold uppercase text-[#8A887E]">Tuition Due</p>
                                   <p className="text-base font-sans tracking-tight font-extrabold text-[#162420] tabular-nums">₹{tuitionDueNow.toLocaleString('en-IN')}</p>
                                 </div>
-                                <div className="bg-[#F1F1EC] border border-[#162420]/15 rounded-2xl p-3">
+                                <div className="bg-[#F6F8FA] border border-[#162420]/15 rounded-2xl p-3">
                                   <p className="text-[10px] font-bold uppercase text-[#8A887E]">Admission Due</p>
                                   <p className="text-base font-sans tracking-tight font-extrabold text-[#162420] tabular-nums">₹{admDueNow.toLocaleString('en-IN')}</p>
                                 </div>
-                                <div className={`rounded-2xl p-3 border ${studentGrandDue > 0 ? 'bg-[#E6F3F0] border-[#0F6B5D]/35' : 'bg-emerald-50 border-emerald-300'}`}>
+                                <div className={`rounded-2xl p-3 border ${studentGrandDue > 0 ? 'bg-[#E6F4F1] border-[#0D6E5E]/35' : 'bg-emerald-50 border-emerald-300'}`}>
                                   <p className="text-[10px] font-bold uppercase text-[#57564F]">Student Total Due</p>
-                                  <p className={`text-base font-sans tracking-tight font-extrabold tabular-nums ${studentGrandDue > 0 ? 'text-[#0B4F45]' : 'text-emerald-800'}`}>
+                                  <p className={`text-base font-sans tracking-tight font-extrabold tabular-nums ${studentGrandDue > 0 ? 'text-[#0A5A4D]' : 'text-emerald-800'}`}>
                                     ₹{studentGrandDue.toLocaleString('en-IN')}
                                   </p>
                                 </div>
@@ -3867,7 +4093,7 @@ export default function Dashboard() {
                           </div>
                         </div>
 
-                        <div className="editorial-panel rounded-3xl p-6 space-y-5">
+                        <div className="editorial-panel rounded-2xl p-6 space-y-5">
                           <h4 className="text-base font-sans tracking-tight font-bold text-[#162420]">Collect Payment</h4>
                           <div className="flex flex-wrap gap-2">
                             {FEE_OPTIONS.map((fee) => {
@@ -3883,10 +4109,10 @@ export default function Dashboard() {
                                   onClick={() => toggleFeeType(fee)}
                                   className={`px-4 py-2 rounded-full text-xs font-bold border transition ${
                                     sel
-                                      ? 'bg-[#162420] text-[#F6F6F3] border-[#162420]'
+                                      ? 'bg-[#162420] text-[#F3F5F7] border-[#162420]'
                                       : isFeePaid
                                         ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                        : 'bg-[#F1F1EC] text-[#57564F] border-[#162420]/15 hover:text-[#162420]'
+                                        : 'bg-[#F6F8FA] text-[#57564F] border-[#162420]/15 hover:text-[#162420]'
                                   }`}
                                 >
                                   {isFeePaid ? `${fee} · ✓ Paid` : dueFee > 0 ? `${fee} · Due ₹${dueFee}` : fee}
@@ -3895,10 +4121,10 @@ export default function Dashboard() {
                             })}
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#F1F1EC] p-4 rounded-2xl border border-[#162420]/15">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#F6F8FA] p-4 rounded-2xl border border-[#162420]/15">
                             <div>
                               <span className="text-[10px] uppercase tracking-wider text-[#57564F] font-bold">Total Arrears</span>
-                              <p className="text-2xl font-sans tracking-tight font-extrabold text-[#0B4F45] mt-1 tabular-nums">₹{erpBaseAmount}</p>
+                              <p className="text-2xl font-sans tracking-tight font-extrabold text-[#0A5A4D] mt-1 tabular-nums">₹{erpBaseAmount}</p>
                             </div>
                             <div>
                               <label className="text-xs text-[#57564F] font-semibold block mb-1">Discount (₹)</label>
@@ -3924,12 +4150,12 @@ export default function Dashboard() {
                           </button>
                         </div>
 
-                        <div className="editorial-panel rounded-3xl p-6 space-y-4">
+                        <div className="editorial-panel rounded-2xl p-6 space-y-4">
                           <h4 className="text-base font-sans tracking-tight font-bold text-[#162420]">Transaction History</h4>
                           {erpTransactions.length > 0 ? (
                             <div className="overflow-x-auto rounded-2xl border border-[#162420]/15">
                               <table className="w-full text-left text-xs min-w-[480px]">
-                                <thead className="bg-[#E6F3F0] text-[#162420]">
+                                <thead className="bg-[#E6F4F1] text-[#162420]">
                                   <tr>
                                     <th className="p-3">Date</th>
                                     <th className="p-3">Particulars</th>
@@ -3939,61 +4165,61 @@ export default function Dashboard() {
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#162420]/10 bg-[#FFFFFF]">
-                                  {erpTransactions.map((tx) => (
-                                    <tr key={tx.id} className="hover:bg-[#F1F1EC]">
-                                      <td className="p-3 text-[#57564F]">{new Date(tx.created_at).toLocaleDateString('en-IN')}</td>
-                                      <td className="p-3 font-bold text-[#162420]">{tx.fee_type}</td>
-                                      <td className="p-3 text-right font-extrabold text-emerald-700 tabular-nums">₹{getPaidAmount(tx)}</td>
-                                      <td className="p-3 text-right font-bold text-[#0B4F45] tabular-nums">{tx.pending_amount > 0 ? `₹${tx.pending_amount}` : '-'}</td>
-                                      <td className="p-3 flex justify-center gap-2">
-                                        <button onClick={() => viewReceiptFromHistory(tx)} className="bg-[#162420] text-[#F6F6F3] p-1.5 rounded-full">
-                                          <Printer size={13} />
-                                        </button>
-                                        <button onClick={() => setEditingTx({ ...tx, paid_amount: getPaidAmount(tx) })} className="bg-[#E6F3F0] text-[#162420] p-1.5 rounded-full">
-                                          <Edit size={13} />
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          ) : (
-                            <p className="text-xs text-[#8A887E] text-center py-6 border border-dashed border-[#162420]/20 rounded-2xl">
-                              No transactions recorded yet.
-                            </p>
-                          )}
+                                    {erpTransactions.map((tx) => (
+                                      <tr key={tx.id} className="hover:bg-[#F6F8FA]">
+                                        <td className="p-3 text-[#57564F]">{formatDateSafe(tx.created_at)}</td>
+                                        <td className="p-3 font-bold text-[#162420]">{tx.fee_type}</td>
+                                        <td className="p-3 text-right font-extrabold text-emerald-700 tabular-nums">₹{getPaidAmount(tx)}</td>
+                                        <td className="p-3 text-right font-bold text-[#0A5A4D] tabular-nums">{tx.pending_amount > 0 ? `₹${tx.pending_amount}` : '-'}</td>
+                                        <td className="p-3 flex justify-center gap-2">
+                                          <button onClick={() => viewReceiptFromHistory(tx)} className="bg-[#162420] text-[#F3F5F7] p-1.5 rounded-full">
+                                            <Printer size={13} />
+                                          </button>
+                                          <button onClick={() => setEditingTx({ ...tx, paid_amount: getPaidAmount(tx) })} className="bg-[#E6F4F1] text-[#162420] p-1.5 rounded-full">
+                                            <Edit size={13} />
+                                          </button>
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            ) : (
+                              <p className="text-xs text-[#8A887E] text-center py-6 border border-dashed border-[#162420]/20 rounded-2xl">
+                                No transactions recorded yet.
+                              </p>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="editorial-panel rounded-3xl p-6 space-y-4">
-                    <div className="flex justify-between items-center">
-                      <h4 className="text-base font-sans tracking-tight font-bold text-[#0B4F45]">Defaulters List</h4>
-                      <button onClick={() => setShowOnlyPendingList(false)} className="btn-outline-forest px-4 py-1.5 text-xs">
-                        Close List
-                      </button>
+                      )}
                     </div>
-                    <div className="overflow-x-auto rounded-2xl border border-[#162420]/15">
-                      <table className="w-full text-left text-xs min-w-[580px]">
-                        <thead className="bg-[#E6F3F0] text-[#162420] uppercase">
-                          <tr>
-                            <th className="p-3.5">Student</th>
-                            <th className="p-3.5">Fee Head</th>
-                            <th className="p-3.5 text-right">Due Amount</th>
-                            <th className="p-3.5 text-center">Contact</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#162420]/10 text-sm bg-[#FFFFFF]">
-                          {[...pendingTransactionsList].sort((a, b) => b.pending_amount - a.pending_amount).map((tx, idx) => (
-                            <tr key={idx} className="hover:bg-[#F1F1EC]">
+                  ) : (
+                    <div className="editorial-panel rounded-2xl p-6 space-y-4">
+                      <div className="flex justify-between items-center">
+                        <h4 className="text-base font-sans tracking-tight font-bold text-[#0A5A4D]">Defaulters List</h4>
+                        <button onClick={() => setShowOnlyPendingList(false)} className="btn-outline-forest px-4 py-1.5 text-xs">
+                          Close List
+                        </button>
+                      </div>
+                      <div className="overflow-x-auto rounded-2xl border border-[#162420]/15">
+                        <table className="w-full text-left text-xs min-w-[580px]">
+                          <thead className="bg-[#E6F4F1] text-[#162420] uppercase">
+                            <tr>
+                              <th className="p-3.5">Student</th>
+                              <th className="p-3.5">Fee Head</th>
+                              <th className="p-3.5 text-right">Due Amount</th>
+                              <th className="p-3.5 text-center">Contact</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#162420]/10 text-sm bg-[#FFFFFF]">
+                            {[...pendingTransactionsList].sort((a, b) => b.pending_amount - a.pending_amount).map((tx, idx) => (
+                              <tr key={tx.id || idx} className="hover:bg-[#F6F8FA]">
                               <td className="p-3.5">
                                 <p className="font-bold text-[#162420]">{tx.students?.name}</p>
                                 <p className="text-xs text-[#8A887E]">{tx.students?.student_class} · Roll #{tx.students?.roll_no}</p>
                               </td>
                               <td className="p-3.5 text-[#57564F] text-xs font-semibold">{tx.fee_type}</td>
-                              <td className="p-3.5 text-right font-extrabold text-[#0B4F45] tabular-nums">₹{tx.pending_amount}</td>
+                              <td className="p-3.5 text-right font-extrabold text-[#0A5A4D] tabular-nums">₹{tx.pending_amount}</td>
                               <td className="p-3.5 text-center">
                                 <div className="inline-flex items-center gap-2 flex-wrap justify-center">
                                   <button
@@ -4073,9 +4299,7 @@ export default function Dashboard() {
                 <div className="space-y-6 animate-fade-in">
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                     <div>
-                      <h3 className="font-sans tracking-tight text-3xl font-bold text-[#162420]">
-                        Exam <span className="italic text-[#0F6B5D]">Admit Cards</span>
-                      </h3>
+                      <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">Exam Admit Cards</h1>
                       <p className="text-xs text-[#57564F] mt-0.5">
                         Generate single or bulk A4 Admit Cards with school logo watermark, student photo, and timetable.
                       </p>
@@ -4086,7 +4310,7 @@ export default function Dashboard() {
                         onClick={() => launchAdmitPrint(admitClassStudents)}
                         className="btn-forest px-5 py-2.5 text-xs flex items-center gap-2 shrink-0"
                       >
-                        <Printer size={15} className="text-[#0F6B5D]" />
+                        <Printer size={15} className="text-[#0D6E5E]" />
                         Bulk Print {effectiveAdmitClass} ({admitClassStudents.length})
                       </button>
                     )}
@@ -4094,7 +4318,7 @@ export default function Dashboard() {
 
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                     {/* Left Config Form */}
-                    <div className="lg:col-span-5 editorial-panel rounded-3xl p-6 space-y-5">
+                    <div className="lg:col-span-5 editorial-panel rounded-2xl p-6 space-y-5">
                       <div>
                         <label className="text-[11px] text-[#57564F] block mb-2 font-bold uppercase tracking-wider">
                           1. Select Class
@@ -4107,8 +4331,8 @@ export default function Dashboard() {
                               onClick={() => selectAdmitClass(c)}
                               className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
                                 isSameClass(effectiveAdmitClass, c)
-                                  ? 'bg-[#162420] text-[#F6F6F3]'
-                                  : 'bg-[#F1F1EC] text-[#57564F] border border-[#162420]/15'
+                                  ? 'bg-[#162420] text-[#F3F5F7]'
+                                  : 'bg-[#F6F8FA] text-[#57564F] border border-[#162420]/15'
                               }`}
                             >
                               {c}
@@ -4129,8 +4353,8 @@ export default function Dashboard() {
                               onClick={() => setAdmitExamName(preset)}
                               className={`px-3 py-1 rounded-full text-[11px] font-bold transition ${
                                 admitExamName === preset
-                                  ? 'bg-[#0F6B5D] text-white'
-                                  : 'bg-[#E6F3F0] text-[#57564F] hover:text-[#162420]'
+                                  ? 'bg-[#0D6E5E] text-white'
+                                  : 'bg-[#E6F4F1] text-[#57564F] hover:text-[#162420]'
                               }`}
                             >
                               {preset}
@@ -4186,7 +4410,7 @@ export default function Dashboard() {
                           <button
                             type="button"
                             onClick={() => setAdmitSchedule([...admitSchedule, { subject: '', date: '', time: '' }])}
-                            className="text-[11px] font-bold text-[#0F6B5D] hover:underline"
+                            className="text-[11px] font-bold text-[#0D6E5E] hover:underline"
                           >
                             + Add Row
                           </button>
@@ -4259,7 +4483,7 @@ export default function Dashboard() {
                     </div>
 
                     {/* Right Live Preview */}
-                    <div className="lg:col-span-7 editorial-panel rounded-3xl p-6 flex flex-col justify-between gap-5">
+                    <div className="lg:col-span-7 editorial-panel rounded-2xl p-6 flex flex-col justify-between gap-5">
                       {previewStudent ? (
                         <>
                           <div className="keep-light relative overflow-hidden bg-white text-slate-900 rounded-2xl border-2 border-[#162420] shadow-md">
@@ -4276,7 +4500,7 @@ export default function Dashboard() {
                               </div>
                             )}
 
-                            <div className="relative z-10 bg-[#F6F6F3] border-b-2 border-[#0F6B5D] px-4 py-3 flex items-center gap-3">
+                            <div className="relative z-10 bg-[#F3F5F7] border-b-2 border-[#0D6E5E] px-4 py-3 flex items-center gap-3">
                               {school.logo_url ? (
                                 <img
                                   src={normalizeImageUrl(school.logo_url, 400)}
@@ -4286,7 +4510,7 @@ export default function Dashboard() {
                                   className="w-11 h-11 rounded-xl bg-white p-1 object-contain border border-[#162420]/15 shrink-0"
                                 />
                               ) : (
-                                <div className="w-11 h-11 rounded-xl bg-[#162420] text-[#F6F6F3] flex items-center justify-center shrink-0">
+                                <div className="w-11 h-11 rounded-xl bg-[#162420] text-[#F3F5F7] flex items-center justify-center shrink-0">
                                   <School size={22} />
                                 </div>
                               )}
@@ -4295,7 +4519,7 @@ export default function Dashboard() {
                                   {school.school_name || 'i MS SCHOOL'}
                                 </h4>
                                 <p className="text-[10px] text-[#57564F] truncate">{school.address || ''}</p>
-                                <span className="inline-block mt-1 bg-[#162420] text-[#F6F6F3] px-3 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider">
+                                <span className="inline-block mt-1 bg-[#162420] text-[#F3F5F7] px-3 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider">
                                   ADMIT CARD — {admitExamName || 'EXAMINATION'}
                                 </span>
                               </div>
@@ -4303,10 +4527,10 @@ export default function Dashboard() {
 
                             <div className="relative z-10 p-4 space-y-3">
                               <div className="flex gap-3 items-start">
-                                <div className="flex-1 grid grid-cols-2 gap-1.5 bg-[#F1F1EC]/90 border border-[#162420]/15 rounded-xl p-3 text-xs">
+                                <div className="flex-1 grid grid-cols-2 gap-1.5 bg-[#F6F8FA]/90 border border-[#162420]/15 rounded-xl p-3 text-xs">
                                   <p className="col-span-2 font-bold text-[#162420] text-sm">{previewStudent.name}</p>
                                   <p><span className="text-slate-500">Class:</span> <strong>{previewStudent.student_class}</strong></p>
-                                  <p><span className="text-slate-500">Roll:</span> <strong className="text-[#0B4F45]">#{previewStudent.roll_no}</strong></p>
+                                  <p><span className="text-slate-500">Roll:</span> <strong className="text-[#0A5A4D]">#{previewStudent.roll_no}</strong></p>
                                   <p><span className="text-slate-500">ID:</span> <strong className="font-mono">{previewStudent.unique_id || 'N/A'}</strong></p>
                                   <p><span className="text-slate-500">DOB:</span> <strong>{previewStudent.dob || 'N/A'}</strong></p>
                                   <p className="col-span-2 text-[11px]"><span className="text-slate-500">Father:</span> <strong>{previewStudent.father_name || 'N/A'}</strong></p>
@@ -4316,7 +4540,7 @@ export default function Dashboard() {
                                     {admitVenue ? ` · ${admitVenue}` : ''}
                                   </p>
                                 </div>
-                                <div className="w-20 h-24 rounded-xl border-2 border-[#162420] bg-[#F1F1EC] overflow-hidden shrink-0">
+                                <div className="w-20 h-24 rounded-xl border-2 border-[#162420] bg-[#F6F8FA] overflow-hidden shrink-0">
                                   <img
                                     src={getPhotoSrc(previewStudent.photo_url, 400)}
                                     referrerPolicy="no-referrer"
@@ -4348,13 +4572,13 @@ export default function Dashboard() {
                               onClick={() => launchAdmitPrint(admitClassStudents)}
                               className="btn-forest flex-1 py-3 px-5 text-xs flex items-center justify-center gap-2"
                             >
-                              <Printer size={15} className="text-[#0F6B5D]" /> Bulk Print Class ({admitClassStudents.length})
+                              <Printer size={15} className="text-[#0D6E5E]" /> Bulk Print Class ({admitClassStudents.length})
                             </button>
                           </div>
                         </>
                       ) : (
                         <div className="flex flex-col items-center justify-center p-12 text-center text-[#8A887E] border border-dashed border-[#162420]/20 rounded-2xl empty-breathe-box">
-                          <FileText size={28} className="mb-2 text-[#0F6B5D] empty-float-icon" />
+                          <FileText size={28} className="mb-2 text-[#0D6E5E] empty-float-icon" />
                           <p className="text-xs font-semibold">Select a class with active students to preview Admit Cards.</p>
                         </div>
                       )}
@@ -4368,9 +4592,7 @@ export default function Dashboard() {
             {activeTab === 'idcard' && can('idcard') && (
               <div className="space-y-6 animate-fade-in">
                 <div className="flex flex-wrap justify-between items-center gap-3">
-                  <h3 className="font-sans tracking-tight text-3xl font-bold text-[#162420]">
-                    PVC ID <span className="italic text-[#0F6B5D]">Cards</span> (ISO CR80)
-                  </h3>
+                  <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">PVC ID Cards <span className="text-sm font-medium text-ink-muted">(ISO CR80)</span></h1>
                   <div className="flex flex-wrap gap-2">
                     {idSelectedClass && (
                       <button
@@ -4378,7 +4600,7 @@ export default function Dashboard() {
                         onClick={() => setBulkIdData({ type: 'students', items: students.filter((s) => isSameClass(s.student_class, idSelectedClass) && isStudentActive(s)) })}
                         className="btn-forest px-4 py-2 text-xs flex items-center gap-1.5"
                       >
-                        <Printer size={14} className="text-[#0F6B5D]" /> Bulk Print {idSelectedClass} (9/A4)
+                        <Printer size={14} className="text-[#0D6E5E]" /> Bulk Print {idSelectedClass} (9/A4)
                       </button>
                     )}
                     {staffList.length > 0 && (
@@ -4387,13 +4609,13 @@ export default function Dashboard() {
                         onClick={() => setBulkIdData({ type: 'staff', items: staffList.filter((s) => !s.status || String(s.status).toLowerCase() === 'active') })}
                         className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"
                       >
-                        <Briefcase size={14} className="text-[#0F6B5D]" /> Print All Staff ID Cards (9/A4)
+                        <Briefcase size={14} className="text-[#0D6E5E]" /> Print All Staff ID Cards (9/A4)
                       </button>
                     )}
                   </div>
                 </div>
 
-                <div className="editorial-panel rounded-3xl p-6 space-y-6">
+                <div className="editorial-panel rounded-2xl p-6 space-y-6">
                   <div>
                     <label className="text-[11px] text-[#57564F] block mb-2 font-bold uppercase tracking-wider">1. Select Class</label>
                     <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
@@ -4402,7 +4624,7 @@ export default function Dashboard() {
                           key={c}
                           onClick={() => { setIdSelectedClass(c); setSelectedIdStudent(null); }}
                           className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
-                            idSelectedClass === c ? 'bg-[#162420] text-[#F6F6F3]' : 'bg-[#F1F1EC] text-[#57564F] border border-[#162420]/15'
+                            idSelectedClass === c ? 'bg-[#162420] text-[#F3F5F7]' : 'bg-[#F6F8FA] text-[#57564F] border border-[#162420]/15'
                           }`}
                         >
                           {c}
@@ -4433,8 +4655,8 @@ export default function Dashboard() {
                   {selectedIdStudent && (
                     <div className="pt-6 border-t border-[#162420]/15 flex flex-col md:flex-row gap-8 items-center md:items-start">
                       {/* Editorial Forest Green + Cream + Hot Pink CR80 Preview */}
-                      <div className="keep-light w-[204px] h-[323px] bg-[#162420] overflow-hidden relative flex flex-col text-[#F6F6F3] rounded-2xl border-2 border-[#162420] shadow-editorial-lg shrink-0">
-                        <div className="w-full bg-[#F6F6F3] text-[#162420] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#0F6B5D] relative flex flex-col items-center">
+                      <div className="keep-light w-[204px] h-[323px] bg-[#162420] overflow-hidden relative flex flex-col text-[#F3F5F7] rounded-2xl border-2 border-[#162420] shadow-editorial-lg shrink-0">
+                        <div className="w-full bg-[#F3F5F7] text-[#162420] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#0D6E5E] relative flex flex-col items-center">
                           <img
                             src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(portalUrl)}`}
                             className="w-5 h-5 rounded bg-white p-0.5 absolute top-1.5 right-1.5 border border-[#162420]/15"
@@ -4449,7 +4671,7 @@ export default function Dashboard() {
                               alt="Logo"
                             />
                           ) : (
-                            <div className="w-6 h-6 rounded-full bg-[#162420] text-[#F6F6F3] flex items-center justify-center mb-1 shrink-0">
+                            <div className="w-6 h-6 rounded-full bg-[#162420] text-[#F3F5F7] flex items-center justify-center mb-1 shrink-0">
                               <School size={13} />
                             </div>
                           )}
@@ -4476,23 +4698,23 @@ export default function Dashboard() {
                         </div>
 
                         <div className="flex justify-center mt-2">
-                          <div className="p-[2px] bg-[#0F6B5D] rounded-full shadow-md">
+                          <div className="p-[2px] bg-[#0D6E5E] rounded-full shadow-md">
                             <img src={getPhotoSrc(selectedIdStudent.photo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(selectedIdStudent.photo_url)} className="w-12 h-12 rounded-full object-cover bg-[#1E302B]" alt="Student" />
                           </div>
                         </div>
 
                         <div className="text-center w-full mt-1 px-2">
                           <h3 className="font-sans tracking-tight font-bold text-[11px] leading-tight text-[#FFFFFF] break-words">{selectedIdStudent.name}</h3>
-                          <span className="inline-block mt-1 bg-[#0F6B5D] text-white font-bold text-[7.5px] px-2.5 py-0.5 rounded-full">
+                          <span className="inline-block mt-1 bg-[#0D6E5E] text-white font-bold text-[7.5px] px-2.5 py-0.5 rounded-full">
                             {selectedIdStudent.student_class} · Roll #{selectedIdStudent.roll_no}
                           </span>
                         </div>
 
-                        <div className="bg-[#1E302B]/80 mx-2.5 rounded-xl px-2 py-1.5 text-[7px] space-y-1 mt-1.5 border border-[#F6F6F3]/15">
-                          <div className="flex justify-between"><span className="text-[#F6F6F3]/65">Student ID:</span><span className="font-black text-[#5EEAD4]">{selectedIdStudent.unique_id}</span></div>
-                          <div className="flex justify-between"><span className="text-[#F6F6F3]/65">DOB:</span><span className="font-bold text-[#F6F6F3]">{selectedIdStudent.dob || 'N/A'}</span></div>
-                          <div className="flex justify-between"><span className="text-[#F6F6F3]/65">Blood Group:</span><span className="font-black text-[#2DD4BF]">{selectedIdStudent.blood_group || 'N/A'}</span></div>
-                          <div className="flex justify-between"><span className="text-[#F6F6F3]/65">Emergency:</span><span className="font-bold text-[#F6F6F3] truncate max-w-[85px]">{selectedIdStudent.phone || 'N/A'}</span></div>
+                        <div className="bg-[#1E302B]/80 mx-2.5 rounded-xl px-2 py-1.5 text-[7px] space-y-1 mt-1.5 border border-[#F3F5F7]/15">
+                          <div className="flex justify-between"><span className="text-[#F3F5F7]/65">Student ID:</span><span className="font-black text-[#5EEAD4]">{selectedIdStudent.unique_id}</span></div>
+                          <div className="flex justify-between"><span className="text-[#F3F5F7]/65">DOB:</span><span className="font-bold text-[#F3F5F7]">{selectedIdStudent.dob || 'N/A'}</span></div>
+                          <div className="flex justify-between"><span className="text-[#F3F5F7]/65">Blood Group:</span><span className="font-black text-[#2DD4BF]">{selectedIdStudent.blood_group || 'N/A'}</span></div>
+                          <div className="flex justify-between"><span className="text-[#F3F5F7]/65">Emergency:</span><span className="font-bold text-[#F3F5F7] truncate max-w-[85px]">{selectedIdStudent.phone || 'N/A'}</span></div>
                         </div>
 
                         {selectedIdStudent.unique_id && (
@@ -4504,7 +4726,7 @@ export default function Dashboard() {
                             />
                           </div>
                         )}
-                        <div className="w-full h-1.5 bg-[#0F6B5D] shrink-0"></div>
+                        <div className="w-full h-1.5 bg-[#0D6E5E] shrink-0"></div>
                       </div>
 
                       <div className="space-y-4">
@@ -4546,16 +4768,14 @@ export default function Dashboard() {
             {can('profile') && activeTab === 'profile' && (
               <div className="space-y-6 animate-fade-in pb-10">
                 <div className="flex justify-between items-center">
-                  <h3 className="font-sans tracking-tight text-3xl font-bold text-[#162420]">
-                    School <span className="italic text-[#0F6B5D]">Profile</span>
-                  </h3>
+                  <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">School Profile</h1>
                   <button onClick={() => setEditSchool(!editSchool)} className="btn-outline-forest px-5 py-2 text-xs flex items-center gap-1.5">
                     {editSchool ? <><X size={15} /> Cancel</> : <><Edit size={15} /> Edit Profile</>}
                   </button>
                 </div>
 
                 {editSchool ? (
-                  <div className="editorial-panel rounded-3xl p-6 sm:p-8">
+                  <div className="editorial-panel rounded-2xl p-6 sm:p-8">
                     <form onSubmit={handleUpdateSchool} className="space-y-6">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
@@ -4613,7 +4833,7 @@ export default function Dashboard() {
                                 referrerPolicy="no-referrer"
                                 onError={handleImgError(school.cover_url, false)}
                                 alt="Banner preview"
-                                className="w-14 h-10 rounded-xl object-cover border border-[#162420]/15 shrink-0 bg-[#E6F3F0]"
+                                className="w-14 h-10 rounded-xl object-cover border border-[#162420]/15 shrink-0 bg-[#E6F4F1]"
                               />
                             )}
                           </div>
@@ -4672,60 +4892,64 @@ export default function Dashboard() {
                     </form>
                   </div>
                 ) : (
-                  <div className="editorial-panel rounded-3xl overflow-hidden">
-                    <div className="h-44 w-full bg-[#162420] relative overflow-hidden">
-                      <img
-                        src={normalizeImageUrl(school.cover_url, 1600) || 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?q=80&w=2070&auto=format&fit=crop'}
-                        referrerPolicy="no-referrer"
-                        onError={handleImgError(school.cover_url, false)}
-                        alt="School Cover"
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#162420]/85 via-[#162420]/35 to-transparent" />
-                      <span className="absolute top-4 right-4 bg-[#0F6B5D] text-white px-3.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-pink-pop">
+                  <div className="editorial-panel rounded-2xl overflow-hidden">
+                    <div className="h-44 w-full bg-[#0E1F1C] relative overflow-hidden">
+                      {school.cover_url ? (
+                        <img
+                          src={normalizeImageUrl(school.cover_url, 1600)}
+                          referrerPolicy="no-referrer"
+                          onError={handleImgError(school.cover_url, false)}
+                          alt="School Cover"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-[#0E1F1C] via-[#13322C] to-[#0D6E5E]/80" />
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#0E1F1C]/85 via-[#0E1F1C]/30 to-transparent" />
+                      <span className="absolute top-4 right-4 bg-[#0D6E5E] text-white px-3 py-1 rounded-lg text-[10px] font-semibold flex items-center gap-1 shadow-sm border border-teal-400/25">
                         <BadgeCheck size={13} /> Verified Campus
                       </span>
                     </div>
 
                     <div className="px-6 sm:px-8 pb-6 -mt-14 relative flex flex-col sm:flex-row gap-5 items-center sm:items-end border-b border-[#162420]/10">
                       <div className="w-28 h-28 rounded-3xl border-4 border-[#FFFFFF] bg-[#162420] shadow-editorial-lg flex items-center justify-center overflow-hidden shrink-0">
-                        {school.logo_url ? <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-full h-full object-contain bg-white p-1" /> : <School className="text-[#F6F6F3]" size={44} />}
+                        {school.logo_url ? <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-full h-full object-contain bg-white p-1" /> : <School className="text-[#F3F5F7]" size={44} />}
                       </div>
                       <div className="text-center sm:text-left pb-1">
                         <h2 className="text-2xl font-sans tracking-tight font-extrabold text-[#162420]">{school.school_name || 'School Name Not Set'}</h2>
                         <p className="text-xs text-[#57564F] mt-1 flex items-center justify-center sm:justify-start gap-1">
-                          <MapPin size={13} className="text-[#0F6B5D]" /> {school.address || 'Address not configured'}
+                          <MapPin size={13} className="text-[#0D6E5E]" /> {school.address || 'Address not configured'}
                         </p>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 p-6 sm:p-8">
-                      <div className="bg-[#F1F1EC] border border-[#162420]/15 p-5 rounded-2xl space-y-3.5 text-xs">
+                      <div className="bg-[#F6F8FA] border border-[#162420]/15 p-5 rounded-2xl space-y-3.5 text-xs">
                         <h4 className="uppercase tracking-widest font-bold text-[#57564F] border-b border-[#162420]/10 pb-2">Contact</h4>
-                        <p className="flex items-center gap-2.5"><PhoneCall size={15} className="text-[#0F6B5D]" /> <strong>{school.phone || 'N/A'}</strong></p>
+                        <p className="flex items-center gap-2.5"><PhoneCall size={15} className="text-[#0D6E5E]" /> <strong>{school.phone || 'N/A'}</strong></p>
                         <p className="flex items-center gap-2.5"><Phone size={15} className="text-[#162420]" /> <span>{school.alternate_phone || 'N/A'}</span></p>
-                        <p className="flex items-center gap-2.5"><Mail size={15} className="text-[#0F6B5D]" /> <span>{school.email || 'N/A'}</span></p>
+                        <p className="flex items-center gap-2.5"><Mail size={15} className="text-[#0D6E5E]" /> <span>{school.email || 'N/A'}</span></p>
                         <p className="flex items-center gap-2.5"><Globe size={15} className="text-[#162420]" /> <span>{school.website || 'N/A'}</span></p>
-                        <p className="flex items-center gap-2.5"><Key size={15} className="text-[#0F6B5D]" /> <span className="font-mono font-bold">{school.upi_id || 'UPI ID not set'}</span></p>
+                        <p className="flex items-center gap-2.5"><Key size={15} className="text-[#0D6E5E]" /> <span className="font-mono font-bold">{school.upi_id || 'UPI ID not set'}</span></p>
                       </div>
 
-                      <div className="bg-[#F1F1EC] border border-[#162420]/15 p-5 rounded-2xl space-y-3.5 text-xs">
+                      <div className="bg-[#F6F8FA] border border-[#162420]/15 p-5 rounded-2xl space-y-3.5 text-xs">
                         <h4 className="uppercase tracking-widest font-bold text-[#57564F] border-b border-[#162420]/10 pb-2">Academic</h4>
-                        <p className="flex items-center gap-2.5"><FileText size={15} className="text-[#0F6B5D]" /> Reg: <strong>{school.reg_no || 'N/A'}</strong></p>
+                        <p className="flex items-center gap-2.5"><FileText size={15} className="text-[#0D6E5E]" /> Reg: <strong>{school.reg_no || 'N/A'}</strong></p>
                         <p className="flex items-center gap-2.5"><BookOpen size={15} className="text-[#162420]" /> Board: <strong>{school.board || 'N/A'}</strong></p>
-                        <p className="flex items-center gap-2.5"><Globe size={15} className="text-[#0F6B5D]" /> Medium: <strong>{school.medium || 'N/A'}</strong></p>
+                        <p className="flex items-center gap-2.5"><Globe size={15} className="text-[#0D6E5E]" /> Medium: <strong>{school.medium || 'N/A'}</strong></p>
                         <p className="flex items-center gap-2.5"><Calendar size={15} className="text-[#162420]" /> Estd: <strong>{school.estd_year || 'N/A'}</strong></p>
                       </div>
 
                       <div className="forest-panel p-5 rounded-2xl flex flex-col justify-between text-xs">
                         <div className="space-y-3">
-                          <h4 className="uppercase tracking-widest font-bold text-[#F6F6F3]/70 border-b border-[#F6F6F3]/15 pb-2">Administration</h4>
-                          <p className="flex items-center gap-2.5"><UserCheck size={15} className="text-[#0F6B5D]" /> Principal: <strong className="text-[#FFFFFF]">{school.principal_name || 'N/A'}</strong></p>
+                          <h4 className="uppercase tracking-widest font-bold text-[#F3F5F7]/70 border-b border-[#F3F5F7]/15 pb-2">Administration</h4>
+                          <p className="flex items-center gap-2.5"><UserCheck size={15} className="text-[#0D6E5E]" /> Principal: <strong className="text-[#FFFFFF]">{school.principal_name || 'N/A'}</strong></p>
                         </div>
-                        <div className="mt-5 p-4 rounded-xl bg-[#1E302B]/70 border border-[#F6F6F3]/15">
+                        <div className="mt-5 p-4 rounded-xl bg-[#1E302B]/70 border border-[#F3F5F7]/15">
                           <p className="text-[10px] uppercase font-bold text-[#5EEAD4]">Campus Snapshot</p>
-                          <p className="text-[#F6F6F3]/90 mt-1">Active Students: <strong className="text-white">{activeStudentsList.length}</strong></p>
-                          <p className="text-[#F6F6F3]/90 mt-0.5">Active Classes: <strong className="text-white">{activeClasses.length}</strong></p>
+                          <p className="text-[#F3F5F7]/90 mt-1">Active Students: <strong className="text-white">{activeStudentsList.length}</strong></p>
+                          <p className="text-[#F3F5F7]/90 mt-0.5">Active Classes: <strong className="text-white">{activeClasses.length}</strong></p>
                         </div>
                       </div>
                     </div>
@@ -4777,12 +5001,12 @@ export default function Dashboard() {
             const pillIndex = isMoreActive ? quickTabs.length : foundIdx;
 
             return (
-              <nav className="fixed bottom-0 left-0 right-0 z-30 bg-[#162420] text-[#F6F6F3] border-t border-[#1E302B] px-2 py-2 shadow-2xl">
+              <nav className="fixed bottom-0 left-0 right-0 z-30 bg-[#0E1F1C] text-slate-100 border-t border-white/10 px-2 py-2 shadow-2xl">
                 <div className="max-w-[440px] mx-auto relative flex items-center">
                   {/* Smooth GPU-accelerated sliding active pill */}
                   <span
                     aria-hidden="true"
-                    className="bottom-nav-pill absolute top-0 bottom-0 left-0 rounded-2xl bg-[#F6F6F3] shadow-sm pointer-events-none"
+                    className="bottom-nav-pill absolute top-0 bottom-0 left-0 rounded-2xl bg-[#F3F5F7] shadow-sm pointer-events-none"
                     style={{
                       width: `${100 / totalSlots}%`,
                       transform: `translate3d(${pillIndex * 100}%, 0, 0)`,
@@ -4799,11 +5023,11 @@ export default function Dashboard() {
                         data-active={active ? 'true' : 'false'}
                         onClick={() => handleNavClick(tab.id)}
                         className={`relative z-10 flex-1 flex flex-col items-center justify-center py-1.5 rounded-2xl transition-colors duration-200 active:scale-[0.94] ${
-                          active ? 'text-[#162420] font-bold' : 'text-[#F6F6F3]/75 hover:text-white'
+                          active ? 'text-[#162420] font-bold' : 'text-[#F3F5F7]/75 hover:text-white'
                         }`}
                       >
                         <span key={active ? `${tab.id}-on` : `${tab.id}-off`} className={active ? 'nav-icon-bounce inline-flex' : 'inline-flex'}>
-                          <Icon size={17} className={active ? 'text-[#0F6B5D]' : ''} />
+                          <Icon size={17} className={active ? 'text-[#0D6E5E]' : ''} />
                         </span>
                         <span className="text-[10px] mt-0.5 leading-none">{tab.label}</span>
                       </button>
@@ -4814,11 +5038,11 @@ export default function Dashboard() {
                     data-active={isMoreActive ? 'true' : 'false'}
                     onClick={() => setIsMobileMenuOpen(true)}
                     className={`relative z-10 flex-1 flex flex-col items-center justify-center py-1.5 rounded-2xl transition-colors duration-200 active:scale-[0.94] ${
-                      isMoreActive ? 'text-[#162420] font-bold' : 'text-[#F6F6F3]/75 hover:text-white'
+                      isMoreActive ? 'text-[#162420] font-bold' : 'text-[#F3F5F7]/75 hover:text-white'
                     }`}
                   >
                     <span key={isMoreActive ? 'more-on' : 'more-off'} className={isMoreActive ? 'nav-icon-bounce inline-flex' : 'inline-flex'}>
-                      <Menu size={17} className={isMoreActive ? 'text-[#0F6B5D]' : ''} />
+                      <Menu size={17} className={isMoreActive ? 'text-[#0D6E5E]' : ''} />
                     </span>
                     <span className="text-[10px] mt-0.5 leading-none">More</span>
                   </button>

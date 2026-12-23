@@ -37,6 +37,14 @@ export function StudentInspectorDrawer({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useEffect(() => {
     if (!student?.id) return;
     setTab('overview');
     setLoading(true);
@@ -106,38 +114,38 @@ export function StudentInspectorDrawer({
   const waNum = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
 
   return (
-    <div className="fixed inset-0 z-[85] flex justify-end bg-[#111110]/50 backdrop-blur-[2px]" onClick={onClose}>
+    <div className="fixed inset-0 z-[85] flex justify-end bg-slate-950/55 backdrop-blur-[2px]" onClick={onClose}>
       <div
-        className="drawer-slide-in w-full max-w-md h-[100dvh] bg-[#FFFFFF] border-l border-[#162420]/15 shadow-2xl flex flex-col overflow-hidden"
+        className="drawer-slide-in w-full max-w-md h-[100dvh] bg-surface border-l border-line-subtle shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-[#162420]/10 flex items-start justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 border-b border-line-subtle flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src={getPhotoSrc(student.photo_url, 400)}
               referrerPolicy="no-referrer"
               onError={handleImgError(student.photo_url)}
               alt=""
-              className="w-12 h-12 rounded-2xl object-cover border border-[#162420]/15 bg-[#EAEAE3] shrink-0"
+              className="w-12 h-12 rounded-xl object-cover border border-line-subtle bg-surface-muted shrink-0"
             />
             <div className="min-w-0">
-              <h3 className="text-base font-bold text-[#141413] truncate">{student.name}</h3>
-              <p className="text-xs text-[#57564F] tnum truncate">
+              <h3 className="text-base font-bold text-ink truncate">{student.name}</h3>
+              <p className="text-xs text-ink-secondary tnum truncate">
                 {student.student_class} · Roll #{student.roll_no} · ID {student.unique_id || 'N/A'}
               </p>
-              <div className="flex gap-1.5 mt-1">
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <div className="flex gap-1.5 mt-1.5">
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
                   {student.status || 'Active'}
                 </span>
                 {can('erp') && (
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full tnum border ${totalDue === 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md tnum border ${totalDue === 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
                     {totalDue === 0 ? 'Fees Clear' : `Due ₹${totalDue.toLocaleString('en-IN')}`}
                   </span>
                 )}
               </div>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-full bg-[#F1F1EC] hover:bg-[#EAEAE3] text-[#57564F]">
+          <button type="button" onClick={onClose} aria-label="Close drawer" className="p-1.5 rounded-lg bg-surface-muted hover:bg-surface-hover text-ink-secondary transition">
             <X size={16} />
           </button>
         </div>
@@ -154,14 +162,14 @@ export function StudentInspectorDrawer({
             </>
           )}
           {can('erp') && (
-            <button type="button" onClick={() => { onClose(); onCollectFee(student); }} className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-[#E6F3F0] text-[#0B4F45] text-xs font-bold border border-[#0F6B5D]/25">
+            <button type="button" onClick={() => { onClose(); onCollectFee(student); }} className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-[#E6F4F1] text-[#0A5A4D] text-xs font-bold border border-[#0D6E5E]/25">
               <CreditCard size={13} /> Collect
             </button>
           )}
         </div>
 
         <div className="px-5 pt-3 pb-2 shrink-0">
-          <div className="grid grid-cols-5 bg-[#F1F1EC] p-1 rounded-xl border border-[#162420]/10 text-[11px] font-bold">
+          <div className="grid grid-cols-5 bg-[#F6F8FA] p-1 rounded-xl border border-[#162420]/10 text-[11px] font-bold">
             {[
               { id: 'overview', label: 'Info' },
               { id: 'attendance', label: 'Attend' },
@@ -184,7 +192,7 @@ export function StudentInspectorDrawer({
         <div className="flex-1 overflow-y-auto px-5 py-3 space-y-3 text-xs">
           {tab === 'overview' && (
             <>
-              <div className="bg-[#F1F1EC] border border-[#162420]/10 rounded-2xl p-4 space-y-2.5">
+              <div className="bg-[#F6F8FA] border border-[#162420]/10 rounded-2xl p-4 space-y-2.5">
                 {[
                   ["Father's Name", student.father_name || '-'],
                   ["Mother's Name", student.mother_name || '-'],
@@ -201,17 +209,17 @@ export function StudentInspectorDrawer({
                 ))}
               </div>
               {can('students') && (
-                <button type="button" onClick={() => { onClose(); onEdit(student); }} className="w-full py-2.5 rounded-xl border border-[#162420]/20 font-bold text-[#141413] flex items-center justify-center gap-2 hover:bg-[#F1F1EC]">
-                  <Edit size={14} className="text-[#0F6B5D]" /> Edit Full Profile
+                <button type="button" onClick={() => { onClose(); onEdit(student); }} className="w-full py-2.5 rounded-xl border border-[#162420]/20 font-bold text-[#141413] flex items-center justify-center gap-2 hover:bg-[#F6F8FA]">
+                  <Edit size={14} className="text-[#0D6E5E]" /> Edit Full Profile
                 </button>
               )}
             </>
           )}
 
           {tab === 'attendance' && (
-            loading ? <div className="py-10 flex justify-center"><Loader2 className="animate-spin text-[#0F6B5D]" size={20} /></div> : (
+            loading ? <div className="py-10 flex justify-center"><Loader2 className="animate-spin text-[#0D6E5E]" size={20} /></div> : (
               <>
-                <div className="bg-[#F1F1EC] rounded-2xl p-4 flex items-center justify-between border border-[#162420]/10">
+                <div className="bg-[#F6F8FA] rounded-2xl p-4 flex items-center justify-between border border-[#162420]/10">
                   <div>
                     <p className="text-[11px] text-[#8A887E]">Attendance Rate</p>
                     <p className={`text-2xl font-bold tnum ${attPct >= 75 ? 'text-emerald-700' : 'text-rose-700'}`}>{attPct}%</p>
@@ -237,7 +245,7 @@ export function StudentInspectorDrawer({
                 )}
                 <div className="space-y-1.5">
                   {attRows.slice(0, 10).map((r) => (
-                    <div key={`${r.date}_${r.id || ''}`} className="flex justify-between px-3 py-2 rounded-xl bg-[#F1F1EC]">
+                    <div key={`${r.date}_${r.id || ''}`} className="flex justify-between px-3 py-2 rounded-xl bg-[#F6F8FA]">
                       <span className="font-mono text-[#141413]">{r.date}</span>
                       <span className={`font-bold ${r.status === 'Present' ? 'text-emerald-700' : r.status === 'Absent' ? 'text-rose-700' : 'text-amber-700'}`}>{r.status}</span>
                     </div>
@@ -261,7 +269,7 @@ export function StudentInspectorDrawer({
                 </div>
               </div>
               {feeStatuses.map((c) => (
-                <div key={c.feeType} className="flex justify-between items-center px-3 py-2.5 rounded-xl bg-[#F1F1EC] border border-[#162420]/10">
+                <div key={c.feeType} className="flex justify-between items-center px-3 py-2.5 rounded-xl bg-[#F6F8FA] border border-[#162420]/10">
                   <span className="font-semibold text-[#141413]">{c.feeType}</span>
                   {c.isPaid ? <span className="text-emerald-700 font-bold">PAID ✓</span> : c.isPending ? <span className="text-amber-700 font-bold">VERIFYING</span> : <span className="text-rose-700 font-bold tnum">Due ₹{c.due.toLocaleString('en-IN')}</span>}
                 </div>
@@ -270,13 +278,13 @@ export function StudentInspectorDrawer({
                 <div className="space-y-1.5 pt-2">
                   <p className="text-[10px] uppercase tracking-wider font-bold text-[#8A887E]">Receipts</p>
                   {studentTx.slice(0, 6).map((tx) => (
-                    <div key={tx.id} className="flex justify-between items-center px-3 py-2 rounded-xl bg-[#F1F1EC]">
+                    <div key={tx.id} className="flex justify-between items-center px-3 py-2 rounded-xl bg-[#F6F8FA]">
                       <div>
                         <p className="font-semibold text-[#141413]">{tx.fee_type}</p>
                         <p className="text-[10px] text-emerald-700 tnum">{String(tx.created_at || '').slice(0, 10)} · ₹{(tx.paid_amount != null ? Number(tx.paid_amount) : Number(tx.final_amount || 0)).toLocaleString('en-IN')}</p>
                       </div>
                       <button type="button" onClick={() => onPrintReceipt(tx, student)} className="px-2.5 py-1 rounded-full bg-white border border-[#162420]/15 text-[10px] font-bold flex items-center gap-1">
-                        <Printer size={11} className="text-[#0F6B5D]" /> PDF
+                        <Printer size={11} className="text-[#0D6E5E]" /> PDF
                       </button>
                     </div>
                   ))}
@@ -286,9 +294,9 @@ export function StudentInspectorDrawer({
           )}
 
           {tab === 'marks' && (
-            loading ? <div className="py-10 flex justify-center"><Loader2 className="animate-spin text-[#0F6B5D]" size={20} /></div> : (
+            loading ? <div className="py-10 flex justify-center"><Loader2 className="animate-spin text-[#0D6E5E]" size={20} /></div> : (
               markRows.length === 0 ? <p className="text-center text-[#8A887E] py-8">No exam marks published yet.</p> : markRows.map((m, i) => (
-                <div key={i} className="bg-[#F1F1EC] border border-[#162420]/10 rounded-2xl p-4 space-y-2">
+                <div key={i} className="bg-[#F6F8FA] border border-[#162420]/10 rounded-2xl p-4 space-y-2">
                   <p className="font-bold text-[#141413]">{m.exam_name}</p>
                   {Object.keys(m.marks_data || {}).filter((k) => k.endsWith('_theory')).map((k) => {
                     const sub = k.replace('_theory', '');
@@ -319,9 +327,9 @@ export function StudentInspectorDrawer({
                     key={d.title}
                     type="button"
                     onClick={() => { onClose(); d.fn(); }}
-                    className="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-[#F1F1EC] hover:bg-[#E6F3F0] border border-[#162420]/10 text-left transition"
+                    className="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-[#F6F8FA] hover:bg-[#E6F4F1] border border-[#162420]/10 text-left transition"
                   >
-                    <span className="p-2 rounded-xl bg-white border border-[#162420]/10 text-[#0F6B5D]"><Icon size={16} /></span>
+                    <span className="p-2 rounded-xl bg-white border border-[#162420]/10 text-[#0D6E5E]"><Icon size={16} /></span>
                     <div className="flex-1">
                       <p className="font-bold text-[#141413]">{d.title}</p>
                       <p className="text-[11px] text-[#8A887E]">{d.sub}</p>
@@ -347,36 +355,46 @@ export function StaffInspectorDrawer({
   onOpenPayroll,
 }) {
   const [showPw, setShowPw] = useState(false);
+
+  useEffect(() => {
+    if (!staff) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [staff, onClose]);
+
   if (!staff) return null;
   const enabledCount = countEnabledPermissions(staff);
 
   return (
-    <div className="fixed inset-0 z-[85] flex justify-end bg-[#111110]/50 backdrop-blur-[2px]" onClick={onClose}>
+    <div className="fixed inset-0 z-[85] flex justify-end bg-slate-950/55 backdrop-blur-[2px]" onClick={onClose}>
       <div
-        className="drawer-slide-in w-full max-w-sm h-[100dvh] bg-[#FFFFFF] border-l border-[#162420]/15 shadow-2xl flex flex-col overflow-hidden"
+        className="drawer-slide-in w-full max-w-sm h-[100dvh] bg-surface border-l border-line-subtle shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 border-b border-[#162420]/10 flex items-center justify-between gap-3">
+        <div className="px-5 py-4 border-b border-line-subtle flex items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-bold text-[#141413]">{staff.name}</h3>
-            <p className="text-xs text-[#57564F]">{staff.role} · ₹{Number(staff.salary || 0).toLocaleString('en-IN')}/mo</p>
+            <h3 className="text-base font-bold text-ink">{staff.name}</h3>
+            <p className="text-xs text-ink-secondary">{staff.role} · ₹{Number(staff.salary || 0).toLocaleString('en-IN')}/mo</p>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-full bg-[#F1F1EC] text-[#57564F]">
+          <button type="button" onClick={onClose} aria-label="Close drawer" className="p-1.5 rounded-lg bg-surface-muted hover:bg-surface-hover text-ink-secondary transition">
             <X size={16} />
           </button>
         </div>
 
         <div className="p-5 space-y-4 text-xs flex-1 overflow-y-auto">
-          <div className="bg-[#F1F1EC] border border-[#162420]/10 rounded-2xl p-4 space-y-2.5">
+          <div className="bg-[#F6F8FA] border border-[#162420]/10 rounded-2xl p-4 space-y-2.5">
             <div className="flex justify-between"><span className="text-[#8A887E]">Mobile (Login ID)</span><span className="font-mono font-bold text-[#141413]">{staff.phone || '-'}</span></div>
             <div className="flex justify-between"><span className="text-[#8A887E]">Status</span><span className="font-bold text-emerald-700">{staff.status || 'Active'}</span></div>
-            <div className="flex justify-between"><span className="text-[#8A887E]">Module Access</span><span className="font-bold text-[#0F6B5D] tnum">{enabledCount} / {PERMISSION_MODULES.length}</span></div>
+            <div className="flex justify-between"><span className="text-[#8A887E]">Module Access</span><span className="font-bold text-[#0D6E5E] tnum">{enabledCount} / {PERMISSION_MODULES.length}</span></div>
             {!isTeacher && (
               <div className="flex justify-between items-center">
                 <span className="text-[#8A887E]">Password</span>
                 <span className="inline-flex items-center gap-1.5 font-mono font-bold text-[#141413]">
                   {showPw ? (staff.password || 'Not set') : '••••••••'}
-                  <button type="button" onClick={() => setShowPw(!showPw)} className="text-[#0F6B5D]">
+                  <button type="button" onClick={() => setShowPw(!showPw)} className="text-[#0D6E5E]">
                     {showPw ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
                 </span>
@@ -392,13 +410,13 @@ export function StaffInspectorDrawer({
             )}
             {!isTeacher && (
               <>
-                <button type="button" onClick={() => { onClose(); onOpenAccess(staff); }} className="py-2.5 rounded-xl bg-[#E6F3F0] text-[#0B4F45] border border-[#0F6B5D]/25 font-bold flex items-center justify-center gap-1.5">
+                <button type="button" onClick={() => { onClose(); onOpenAccess(staff); }} className="py-2.5 rounded-xl bg-[#E6F4F1] text-[#0A5A4D] border border-[#0D6E5E]/25 font-bold flex items-center justify-center gap-1.5">
                   <Shield size={14} /> Access
                 </button>
-                <button type="button" onClick={() => { onClose(); onOpenEdit(staff); }} className="py-2.5 rounded-xl bg-[#F1F1EC] text-[#141413] border border-[#162420]/15 font-bold flex items-center justify-center gap-1.5">
+                <button type="button" onClick={() => { onClose(); onOpenEdit(staff); }} className="py-2.5 rounded-xl bg-[#F6F8FA] text-[#141413] border border-[#162420]/15 font-bold flex items-center justify-center gap-1.5">
                   <Edit size={14} /> Edit
                 </button>
-                <button type="button" onClick={() => { onClose(); onOpenPayroll(); }} className="py-2.5 rounded-xl bg-[#F1F1EC] text-[#141413] border border-[#162420]/15 font-bold flex items-center justify-center gap-1.5">
+                <button type="button" onClick={() => { onClose(); onOpenPayroll(); }} className="py-2.5 rounded-xl bg-[#F6F8FA] text-[#141413] border border-[#162420]/15 font-bold flex items-center justify-center gap-1.5">
                   <CreditCard size={14} /> Payroll
                 </button>
               </>

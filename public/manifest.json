@@ -2,7 +2,7 @@
   "id": "/",
   "name": "i MS",
   "short_name": "i MS",
-  "description": "i MS \u2014 Editorial modern school ERP, attendance, fees, and academic portal",
+  "description": "i MS — Modern cloud school ERP, attendance, fees, and academic portal",
   "dir": "ltr",
   "lang": "en",
   "display": "standalone",
@@ -13,8 +13,8 @@
   "orientation": "any",
   "scope": "/",
   "start_url": "/",
-  "background_color": "#F6F6F3",
-  "theme_color": "#162420",
+  "background_color": "#F3F5F7",
+  "theme_color": "#0E1F1C",
   "categories": [
     "education",
     "productivity"

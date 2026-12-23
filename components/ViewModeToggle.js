@@ -1,11 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Smartphone, Monitor, Sparkles } from 'lucide-react';
+import { Smartphone, Monitor, Layout } from 'lucide-react';
 
 export function useViewMode() {
   const [viewMode, setViewModeState] = useState('auto'); // 'auto' | 'mobile' | 'desktop'
-  const [screenIsMobile, setScreenIsMobile] = useState(true);
+  const [screenIsMobile, setScreenIsMobile] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -37,7 +37,7 @@ export function useViewMode() {
 
 export default function ViewModeToggle({ viewMode, setViewMode, dark = false, compact = false }) {
   const options = [
-    { id: 'auto', label: 'Auto', icon: Sparkles },
+    { id: 'auto', label: 'Auto', icon: Layout },
     { id: 'mobile', label: 'Mobile', icon: Smartphone },
     { id: 'desktop', label: 'Desktop', icon: Monitor },
   ];
@@ -49,22 +49,23 @@ export default function ViewModeToggle({ viewMode, setViewMode, dark = false, co
 
   return (
     <div
-      className={`view-toggle-track relative inline-grid grid-cols-3 p-1 rounded-full border shrink-0 select-none ${
+      className={`view-toggle-track relative inline-grid grid-cols-3 p-0.5 rounded-xl border shrink-0 select-none ${
         dark
-          ? 'bg-[#1E302B] border-[#F6F6F3]/15'
-          : 'bg-[#E6F3F0] border-[#162420]/15'
+          ? 'bg-white/5 border-white/15'
+          : 'bg-surface-muted border-line-subtle'
       }`}
       role="group"
       aria-label="Layout view mode"
     >
-      {/* GPU-accelerated sliding spring pill */}
       <span
         aria-hidden="true"
-        className={`sliding-pill-indicator absolute top-1 bottom-1 left-1 rounded-full pointer-events-none ${
-          dark ? 'bg-[#0F6B5D] shadow-pink-pop' : 'bg-[#162420] shadow-sm'
+        className={`sliding-pill-indicator absolute top-0.5 bottom-0.5 left-0.5 rounded-[10px] pointer-events-none ${
+          dark
+            ? 'bg-accent shadow-sm'
+            : 'bg-surface border border-line-subtle shadow-sm'
         }`}
         style={{
-          width: 'calc((100% - 8px) / 3)',
+          width: 'calc((100% - 4px) / 3)',
           transform: `translate3d(${activeIdx * 100}%, 0, 0)`,
         }}
       />
@@ -79,19 +80,19 @@ export default function ViewModeToggle({ viewMode, setViewMode, dark = false, co
             onClick={() => setViewMode(opt.id)}
             title={`${opt.label} view`}
             aria-pressed={active}
-            className={`relative z-10 inline-flex items-center justify-center gap-1 rounded-full font-bold transition-colors duration-200 active:scale-[0.96] ${
-              compact ? 'px-2.5 py-1 text-[10px]' : 'px-3 py-1.5 text-[11px]'
+            className={`relative z-10 inline-flex items-center justify-center gap-1 rounded-[10px] font-semibold transition-colors duration-150 ${
+              compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-xs'
             } ${
               active
                 ? dark
                   ? 'text-white'
-                  : 'text-[#F6F6F3]'
+                  : 'text-ink'
                 : dark
-                  ? 'text-[#F6F6F3]/70 hover:text-white'
-                  : 'text-[#57564F] hover:text-[#162420]'
+                  ? 'text-white/65 hover:text-white'
+                  : 'text-ink-muted hover:text-ink'
             }`}
           >
-            <Icon size={compact ? 11 : 12} className={active && !dark ? 'text-[#0F6B5D]' : ''} />
+            <Icon size={compact ? 11 : 12} className={active && !dark ? 'text-accent' : ''} />
             <span>{opt.label}</span>
           </button>
         );

@@ -40,7 +40,7 @@ export function useTheme() {
     const handleSystemChange = (e) => {
       try {
         const saved = localStorage.getItem(THEME_STORAGE_KEY);
-        if (saved === 'dark' || saved === 'light') return; // Respect manual user choice
+        if (saved === 'dark' || saved === 'light') return;
       } catch (_) {}
       const next = e.matches ? 'dark' : 'light';
       setThemeState(next);
@@ -90,20 +90,15 @@ export default function ThemeToggle({ compact = false }) {
 
   return (
     <div
-      className="theme-toggle-track relative inline-grid grid-cols-2 p-1 rounded-full border border-[#162420]/15 bg-[#E6F3F0] shrink-0 select-none"
+      className="theme-toggle-track relative inline-grid grid-cols-2 p-0.5 rounded-xl border border-line-subtle bg-surface-muted shrink-0 select-none"
       role="group"
       aria-label="Theme switcher"
     >
-      {/* GPU-accelerated sliding spring pill */}
       <span
         aria-hidden="true"
-        className={`sliding-pill-indicator absolute top-1 bottom-1 left-1 rounded-full pointer-events-none ${
-          isDark
-            ? 'bg-[#0F6B5D] shadow-pink-pop'
-            : 'bg-[#162420] shadow-sm'
-        }`}
+        className="sliding-pill-indicator absolute top-0.5 bottom-0.5 left-0.5 rounded-[10px] bg-surface border border-line-subtle shadow-sm pointer-events-none"
         style={{
-          width: 'calc(50% - 4px)',
+          width: 'calc(50% - 2px)',
           transform: `translate3d(${isDark ? '100%' : '0%'}, 0, 0)`,
         }}
       />
@@ -111,33 +106,25 @@ export default function ThemeToggle({ compact = false }) {
       <button
         type="button"
         onClick={() => setTheme('light')}
-        title="White theme"
+        title="Light theme"
         aria-pressed={!isDark}
-        className={`relative z-10 inline-flex items-center justify-center gap-1 rounded-full font-bold transition-colors duration-200 active:scale-[0.96] ${
-          compact ? 'px-2.5 py-1 text-[10px]' : 'px-3 py-1.5 text-[11px]'
-        } ${
-          !isDark
-            ? 'text-[#F6F6F3]'
-            : 'text-[#57564F] hover:text-[#162420]'
-        }`}
+        className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-[10px] font-semibold transition-colors duration-150 ${
+          compact ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'
+        } ${!isDark ? 'text-ink' : 'text-ink-muted hover:text-ink'}`}
       >
-        <Sun size={compact ? 11 : 12} className={!isDark ? 'text-[#0F6B5D]' : ''} />
-        <span>White</span>
+        <Sun size={compact ? 12 : 13} className={!isDark ? 'text-amber-500' : ''} />
+        <span>Light</span>
       </button>
       <button
         type="button"
         onClick={() => setTheme('dark')}
         title="Dark theme"
         aria-pressed={isDark}
-        className={`relative z-10 inline-flex items-center justify-center gap-1 rounded-full font-bold transition-colors duration-200 active:scale-[0.96] ${
-          compact ? 'px-2.5 py-1 text-[10px]' : 'px-3 py-1.5 text-[11px]'
-        } ${
-          isDark
-            ? 'text-white'
-            : 'text-[#57564F] hover:text-[#162420]'
-        }`}
+        className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-[10px] font-semibold transition-colors duration-150 ${
+          compact ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'
+        } ${isDark ? 'text-ink' : 'text-ink-muted hover:text-ink'}`}
       >
-        <Moon size={compact ? 11 : 12} />
+        <Moon size={compact ? 12 : 13} className={isDark ? 'text-accent-text' : ''} />
         <span>Dark</span>
       </button>
     </div>

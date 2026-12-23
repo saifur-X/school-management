@@ -1,12 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { supabase } from '../../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { normalizeImageUrl, handleImgError } from '../../lib/imageUrl';
 import { useRouter } from 'next/navigation';
 import {
   School, User, Lock, Phone, Mail, Loader2, ShieldCheck,
-  GraduationCap, Briefcase, AlertCircle, Calendar, ArrowRight, Eye, EyeOff, MapPin, PhoneCall,
+  GraduationCap, Briefcase, AlertCircle, ArrowRight, Eye, EyeOff,
+  MapPin, PhoneCall, CheckCircle2,
 } from 'lucide-react';
 import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
 import ThemeToggle from '../../components/ThemeToggle';
@@ -17,7 +18,7 @@ export default function Login() {
 
   const [loginType, setLoginType] = useState('admin');
   const [isLoading, setIsLoading] = useState(false);
-  const [loadingText, setLoadingText] = useState('Logging in...');
+  const [loadingText, setLoadingText] = useState('Signing in...');
   const [errorMsg, setErrorMsg] = useState('');
   const [showPass, setShowPass] = useState(false);
 
@@ -35,11 +36,8 @@ export default function Login() {
 
   useEffect(() => {
     let isMounted = true;
-
-    // Preload Dashboard bundle immediately so post-login redirect is instant
     router.prefetch('/');
 
-    // Instant local session check (0ms redirect if already logged in as Teacher/Student)
     if (typeof window !== 'undefined') {
       const localTeacher = localStorage.getItem('teacher_session');
       const localStudent = localStorage.getItem('student_session');
@@ -48,7 +46,6 @@ export default function Login() {
         return;
       }
 
-      // Instant school branding from local cache while refreshing in background
       try {
         const cachedBrand = localStorage.getItem('school_brand_cache');
         if (cachedBrand) {
@@ -58,7 +55,11 @@ export default function Login() {
       } catch (_) {}
     }
 
-    // Run session check & school brand refresh in parallel (non-blocking)
+    if (!isSupabaseConfigured) {
+      setSchoolLoaded(true);
+      return;
+    }
+
     const checkAdminSession = async () => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
@@ -127,7 +128,6 @@ export default function Login() {
       localStorage.setItem('teacher_session', JSON.stringify(data));
       setLoadingText('Opening Portal...');
       router.replace('/');
-      return;
     } catch (_) {
       setErrorMsg('লগইন প্রক্রিয়ায় সমস্যা হয়েছে। পুনরায় চেষ্টা করুন।');
       setIsLoading(false);
@@ -154,7 +154,6 @@ export default function Login() {
       localStorage.removeItem('student_session');
       setLoadingText('Opening Dashboard...');
       router.replace('/');
-      return;
     } catch (_) {
       setErrorMsg('লগইন সম্পন্ন করা সম্ভব হয়নি।');
       setIsLoading(false);
@@ -191,27 +190,37 @@ export default function Login() {
       localStorage.setItem('student_session', JSON.stringify(data));
       setLoadingText('Opening Portal...');
       router.replace('/');
-      return;
     } catch (_) {
       setErrorMsg('লগইন ব্যর্থ হয়েছে। তথ্য যাচাই করুন।');
       setIsLoading(false);
     }
   };
 
+  const roles = [
+    { id: 'admin', label: 'Admin', icon: ShieldCheck },
+    { id: 'teacher', label: 'Teacher', icon: Briefcase },
+    { id: 'student', label: 'Student', icon: GraduationCap },
+  ];
+  const activeRoleIdx = roles.findIndex((r) => r.id === loginType);
+
   const renderFormContent = () => (
     <div className="w-full">
-      <div className="mb-4 sm:mb-5">
-        <h2 className="font-sans tracking-tight text-xl sm:text-2xl font-bold text-[#162420]">স্বাগতম</h2>
-        <p className="text-xs text-[#57564F] mt-0.5">আপনার রোল সিলেক্ট করে লগইন করুন</p>
+      <div className="mb-5">
+        <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">Sign in to your portal</h2>
+        <p className="text-xs text-ink-muted mt-1">Select your role to continue securely</p>
       </div>
 
-      {/* Role Switcher */}
-      <div className="grid grid-cols-3 bg-[#E6F3F0] p-1 rounded-full mb-4 sm:mb-5 border border-[#162420]/10 gap-1">
-        {[
-          { id: 'admin', label: 'Admin', icon: ShieldCheck },
-          { id: 'teacher', label: 'Teacher', icon: Briefcase },
-          { id: 'student', label: 'Student', icon: GraduationCap },
-        ].map((role) => {
+      {/* Sliding Role Switcher */}
+      <div className="relative grid grid-cols-3 bg-surface-muted p-1 rounded-xl mb-5 border border-line-subtle">
+        <span
+          aria-hidden="true"
+          className="sliding-pill-indicator absolute top-1 bottom-1 left-1 rounded-lg bg-surface border border-line-subtle shadow-sm pointer-events-none"
+          style={{
+            width: 'calc((100% - 8px) / 3)',
+            transform: `translate3d(${activeRoleIdx * 100}%, 0, 0)`,
+          }}
+        />
+        {roles.map((role) => {
           const Icon = role.icon;
           const active = loginType === role.id;
           return (
@@ -223,13 +232,11 @@ export default function Login() {
                 setErrorMsg('');
                 setShowPass(false);
               }}
-              className={`py-2 rounded-full text-xs font-bold transition-all duration-200 flex items-center justify-center gap-1.5 ${
-                active
-                  ? 'bg-[#162420] text-[#FFFFFF] shadow-sm'
-                  : 'text-[#57564F] hover:text-[#162420]'
+              className={`relative z-10 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                active ? 'text-ink' : 'text-ink-muted hover:text-ink'
               }`}
             >
-              <Icon size={13} className={active ? 'text-[#0F6B5D]' : ''} />
+              <Icon size={14} className={active ? 'text-accent' : ''} />
               {role.label}
             </button>
           );
@@ -237,22 +244,28 @@ export default function Login() {
       </div>
 
       {errorMsg && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 rounded-2xl text-xs font-semibold mb-4 flex items-center gap-2">
-          <AlertCircle size={14} className="shrink-0 text-rose-600" />
+        <div
+          role="alert"
+          className="bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 rounded-xl text-xs font-semibold mb-4 flex items-center gap-2"
+        >
+          <AlertCircle size={15} className="shrink-0 text-rose-600" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Admin Form */}
       {loginType === 'admin' && (
-        <form onSubmit={handleAdminLogin} className="space-y-3.5">
+        <form onSubmit={handleAdminLogin} className="space-y-4">
           <div>
-            <label className="text-[11px] font-bold text-[#162420] block mb-1">অ্যাডমিন ইমেইল</label>
+            <label htmlFor="admin-email" className="text-xs font-semibold text-ink-secondary block mb-1.5">
+              Admin Email
+            </label>
             <div className="relative">
-              <Mail className="absolute left-3.5 top-3 text-[#8A887E]" size={15} />
+              <Mail className="absolute left-3.5 top-3 text-ink-muted" size={15} />
               <input
+                id="admin-email"
                 type="email"
-                placeholder="ইমেইল লিখুন"
+                autoComplete="email"
+                placeholder="admin@school.edu"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="input-editorial pl-10"
@@ -261,12 +274,16 @@ export default function Login() {
             </div>
           </div>
           <div>
-            <label className="text-[11px] font-bold text-[#162420] block mb-1">পাসওয়ার্ড</label>
+            <label htmlFor="admin-password" className="text-xs font-semibold text-ink-secondary block mb-1.5">
+              Password
+            </label>
             <div className="relative">
-              <Lock className="absolute left-3.5 top-3 text-[#8A887E]" size={15} />
+              <Lock className="absolute left-3.5 top-3 text-ink-muted" size={15} />
               <input
+                id="admin-password"
                 type={showPass ? 'text' : 'password'}
-                placeholder="পাসওয়ার্ড লিখুন"
+                autoComplete="current-password"
+                placeholder="Enter your password"
                 value={adminPassword}
                 onChange={(e) => setAdminPassword(e.target.value)}
                 className="input-editorial pl-10 pr-10"
@@ -276,28 +293,45 @@ export default function Login() {
                 type="button"
                 onClick={() => setShowPass(!showPass)}
                 aria-label={showPass ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-2.5 text-[#8A887E] hover:text-[#162420] p-0.5"
+                className="absolute right-3 top-2.5 text-ink-muted hover:text-ink p-0.5 transition"
               >
                 {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
             </div>
           </div>
-          <button type="submit" disabled={isLoading} className="btn-pink w-full py-3 text-sm flex justify-center items-center gap-2 mt-1">
-            {isLoading ? <><Loader2 className="animate-spin" size={16} /><span>{loadingText}</span></> : <><span>Admin Login</span><ArrowRight size={15} /></>}
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="btn-primary w-full py-3 text-sm flex justify-center items-center gap-2 mt-2"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="animate-spin" size={16} />
+                <span>{loadingText}</span>
+              </>
+            ) : (
+              <>
+                <span>Continue as Admin</span>
+                <ArrowRight size={15} />
+              </>
+            )}
           </button>
         </form>
       )}
 
-      {/* Teacher Form */}
       {loginType === 'teacher' && (
-        <form onSubmit={handleTeacherLogin} className="space-y-3.5">
+        <form onSubmit={handleTeacherLogin} className="space-y-4">
           <div>
-            <label className="text-[11px] font-bold text-[#162420] block mb-1">মোবাইল নম্বর</label>
+            <label htmlFor="teacher-phone" className="text-xs font-semibold text-ink-secondary block mb-1.5">
+              Registered Mobile Number
+            </label>
             <div className="relative">
-              <Phone className="absolute left-3.5 top-3 text-[#8A887E]" size={15} />
+              <Phone className="absolute left-3.5 top-3 text-ink-muted" size={15} />
               <input
-                type="text"
-                placeholder="রেজিস্টার্ড মোবাইল নম্বর"
+                id="teacher-phone"
+                type="tel"
+                autoComplete="tel"
+                placeholder="10-digit mobile number"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 className="input-editorial pl-10 font-mono"
@@ -306,12 +340,16 @@ export default function Login() {
             </div>
           </div>
           <div>
-            <label className="text-[11px] font-bold text-[#162420] block mb-1">পাসওয়ার্ড</label>
+            <label htmlFor="teacher-password" className="text-xs font-semibold text-ink-secondary block mb-1.5">
+              Password
+            </label>
             <div className="relative">
-              <Lock className="absolute left-3.5 top-3 text-[#8A887E]" size={15} />
+              <Lock className="absolute left-3.5 top-3 text-ink-muted" size={15} />
               <input
+                id="teacher-password"
                 type={showPass ? 'text' : 'password'}
-                placeholder="পাসওয়ার্ড লিখুন"
+                autoComplete="current-password"
+                placeholder="Enter your password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="input-editorial pl-10 pr-10"
@@ -321,28 +359,44 @@ export default function Login() {
                 type="button"
                 onClick={() => setShowPass(!showPass)}
                 aria-label={showPass ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-2.5 text-[#8A887E] hover:text-[#162420] p-0.5"
+                className="absolute right-3 top-2.5 text-ink-muted hover:text-ink p-0.5 transition"
               >
                 {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
             </div>
           </div>
-          <button type="submit" disabled={isLoading} className="btn-pink w-full py-3 text-sm flex justify-center items-center gap-2 mt-1">
-            {isLoading ? <><Loader2 className="animate-spin" size={16} /><span>{loadingText}</span></> : <><span>Teacher Login</span><ArrowRight size={15} /></>}
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="btn-primary w-full py-3 text-sm flex justify-center items-center gap-2 mt-2"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="animate-spin" size={16} />
+                <span>{loadingText}</span>
+              </>
+            ) : (
+              <>
+                <span>Continue as Teacher</span>
+                <ArrowRight size={15} />
+              </>
+            )}
           </button>
         </form>
       )}
 
-      {/* Student Form */}
       {loginType === 'student' && (
-        <form onSubmit={handleStudentLogin} className="space-y-3.5">
+        <form onSubmit={handleStudentLogin} className="space-y-4">
           <div>
-            <label className="text-[11px] font-bold text-[#162420] block mb-1">Student Unique ID</label>
+            <label htmlFor="student-uid" className="text-xs font-semibold text-ink-secondary block mb-1.5">
+              Student Unique ID
+            </label>
             <div className="relative">
-              <User className="absolute left-3.5 top-3 text-[#8A887E]" size={15} />
+              <User className="absolute left-3.5 top-3 text-ink-muted" size={15} />
               <input
+                id="student-uid"
                 type="text"
-                placeholder="ইউনিক আইডি লিখুন"
+                placeholder="e.g. 99998"
                 value={uniqueId}
                 onChange={(e) => setUniqueId(e.target.value)}
                 className="input-editorial pl-10 font-mono"
@@ -351,142 +405,183 @@ export default function Login() {
             </div>
           </div>
           <div>
-            <label className="text-[11px] font-bold text-[#162420] block mb-1">জন্মতারিখ (DOB)</label>
-            <div className="relative">
-              <Calendar className="absolute left-3.5 top-3 text-[#8A887E]" size={15} />
-              <input
-                type="date"
-                value={dob}
-                onChange={(e) => setDob(e.target.value)}
-                className="input-editorial pl-10"
-                required
-              />
-            </div>
+            <label htmlFor="student-dob" className="text-xs font-semibold text-ink-secondary block mb-1.5">
+              Date of Birth
+            </label>
+            <input
+              id="student-dob"
+              type="date"
+              value={dob}
+              onChange={(e) => setDob(e.target.value)}
+              className="input-editorial"
+              required
+            />
           </div>
-          <button type="submit" disabled={isLoading} className="btn-pink w-full py-3 text-sm flex justify-center items-center gap-2 mt-1">
-            {isLoading ? <><Loader2 className="animate-spin" size={16} /><span>{loadingText}</span></> : <><span>Student Login</span><ArrowRight size={15} /></>}
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="btn-primary w-full py-3 text-sm flex justify-center items-center gap-2 mt-2"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="animate-spin" size={16} />
+                <span>{loadingText}</span>
+              </>
+            ) : (
+              <>
+                <span>Continue as Student</span>
+                <ArrowRight size={15} />
+              </>
+            )}
           </button>
         </form>
       )}
 
-      <div className="mt-5 pt-4 border-t border-[#162420]/10 text-center flex items-center justify-center gap-1.5 text-[11px] text-[#8A887E] font-semibold">
-        <ShieldCheck size={13} className="text-[#162420]" />
-        Secure Role-Based Access
+      <div className="mt-6 pt-4 border-t border-line-subtle flex items-center justify-center gap-2 text-[11px] text-ink-muted font-medium">
+        <ShieldCheck size={14} className="text-accent" />
+        <span>Role-based encrypted portal access</span>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-[100dvh] cream-canvas flex flex-col items-center justify-center p-4 font-sans text-[#162420]">
-      {/* Compact Theme & View Mode Switchers */}
-      <div className={`w-full ${isMobileView ? 'max-w-[400px]' : 'max-w-3xl'} flex flex-wrap items-center justify-end gap-2 mb-3`}>
-        <ThemeToggle compact />
-        <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact />
+    <div className="min-h-[100dvh] auth-canvas flex flex-col items-center justify-center p-4 sm:p-6 font-sans text-ink">
+      <div className={`w-full ${isMobileView ? 'max-w-[420px]' : 'max-w-4xl'} flex flex-wrap items-center justify-between gap-2 mb-4`}>
+        <div className="inline-flex items-center gap-2 text-xs font-bold text-ink">
+          <span className="w-7 h-7 rounded-lg bg-[#0E1F1C] text-white flex items-center justify-center">
+            <School size={14} className="text-teal-300" />
+          </span>
+          <span className="tracking-tight">i MS Portal</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <ThemeToggle compact />
+          <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact />
+        </div>
       </div>
 
       {isMobileView ? (
-        /* ==================== MOBILE IDEAL COMPACT CARD ==================== */
-        <div className="w-full max-w-[400px] editorial-panel rounded-3xl overflow-hidden shadow-editorial-lg animate-fade-in">
-          {/* Sleek Compact Forest Green School Header (No giant text bloat!) */}
-          <div className="bg-[#162420] text-[#F6F6F3] px-5 py-4 flex items-center gap-3.5 border-b-2 border-[#0F6B5D]">
+        <div className="w-full max-w-[420px] editorial-panel rounded-2xl overflow-hidden shadow-elevated animate-fade-in">
+          <div className="bg-[#0E1F1C] text-white px-5 py-4 flex items-center gap-3.5 border-b border-teal-500/30">
             {schoolBrand.logo_url ? (
-              <img src={normalizeImageUrl(schoolBrand.logo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(schoolBrand.logo_url, false)} alt="School Logo" className="w-11 h-11 rounded-2xl bg-[#FFFFFF] p-1 object-contain shrink-0" />
+              <img
+                src={normalizeImageUrl(schoolBrand.logo_url, 500)}
+                referrerPolicy="no-referrer"
+                onError={handleImgError(schoolBrand.logo_url, false)}
+                alt="School Logo"
+                className="w-11 h-11 rounded-xl bg-white p-1 object-contain shrink-0"
+              />
             ) : (
-              <div className="w-11 h-11 rounded-2xl bg-[#F6F6F3] text-[#162420] flex items-center justify-center shrink-0">
-                <School size={22} />
+              <div className="w-11 h-11 rounded-xl bg-white/10 border border-white/15 text-teal-300 flex items-center justify-center shrink-0">
+                <School size={21} />
               </div>
             )}
             <div className="min-w-0 flex-1">
               {!schoolLoaded ? (
-                <div className="h-4 w-36 bg-[#F6F6F3]/20 rounded-full animate-pulse" />
+                <div className="h-4 w-36 bg-white/15 rounded animate-pulse" />
               ) : (
-                <h1 className="font-sans tracking-tight font-bold text-base text-[#FFFFFF] truncate">
-                  {schoolBrand.school_name || 'i MS'}
+                <h1 className="font-bold tracking-tight text-base text-white truncate">
+                  {schoolBrand.school_name || 'i MS School Management'}
                 </h1>
               )}
               {schoolBrand.address && (
-                <p className="text-[11px] text-[#F6F6F3]/75 truncate mt-0.5 flex items-center gap-1">
-                  <MapPin size={10} className="text-[#0F6B5D] shrink-0" />
+                <p className="text-[11px] text-slate-300/80 truncate mt-0.5 flex items-center gap-1">
+                  <MapPin size={10} className="text-teal-400 shrink-0" />
                   <span className="truncate">{schoolBrand.address}</span>
                 </p>
               )}
             </div>
           </div>
 
-          {/* Crisp Form fits cleanly in 1 phone screen */}
-          <div className="bg-[#FFFFFF] p-5">
+          <div className="bg-surface p-5 sm:p-6">
             {renderFormContent()}
           </div>
         </div>
       ) : (
-        /* ==================== DESKTOP IDEAL COMPACT SPLIT CARD ==================== */
-        <div className="w-full max-w-3xl overflow-x-auto">
-          <div className="min-w-[660px] grid grid-cols-12 editorial-panel rounded-[1.75rem] overflow-hidden shadow-editorial-lg animate-fade-in">
-            {/* Left Clean School Identity Panel (Only real school data — zero fake promo bloat) */}
-            <div className="col-span-5 bg-[#162420] text-[#F6F6F3] p-8 flex flex-col justify-between relative overflow-hidden">
-              <div className="absolute -bottom-14 -right-14 w-44 h-44 rounded-full bg-[#0F6B5D]/20 blur-3xl pointer-events-none" />
+        <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 editorial-panel rounded-2xl overflow-hidden shadow-elevated animate-fade-in">
+          {/* Left Institutional Identity Panel */}
+          <div className="md:col-span-5 bg-[#0E1F1C] text-white p-8 flex flex-col justify-between relative overflow-hidden">
+            <div className="absolute -top-24 -right-24 w-64 h-64 rounded-full bg-teal-500/10 blur-3xl pointer-events-none" />
+            <div className="absolute -bottom-20 -left-16 w-52 h-52 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
 
-              <div className="relative z-10 space-y-5">
-                {schoolBrand.logo_url ? (
-                  <img src={normalizeImageUrl(schoolBrand.logo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(schoolBrand.logo_url, false)} alt="School Logo" className="w-14 h-14 rounded-2xl bg-[#FFFFFF] p-1.5 object-contain shadow-md" />
+            <div className="relative z-10 space-y-6">
+              {schoolBrand.logo_url ? (
+                <img
+                  src={normalizeImageUrl(schoolBrand.logo_url, 500)}
+                  referrerPolicy="no-referrer"
+                  onError={handleImgError(schoolBrand.logo_url, false)}
+                  alt="School Logo"
+                  className="w-14 h-14 rounded-2xl bg-white p-1.5 object-contain shadow-md"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 text-teal-300 flex items-center justify-center">
+                  <School size={26} />
+                </div>
+              )}
+
+              <div>
+                {!schoolLoaded ? (
+                  <div className="space-y-2">
+                    <div className="h-6 w-48 bg-white/15 rounded-lg animate-pulse" />
+                    <div className="h-3.5 w-32 bg-white/10 rounded-lg animate-pulse" />
+                  </div>
                 ) : (
-                  <div className="w-14 h-14 rounded-2xl bg-[#F6F6F3] text-[#162420] flex items-center justify-center shadow-md">
-                    <School size={28} />
+                  <h1 className="text-2xl font-bold tracking-tight leading-snug text-white">
+                    {schoolBrand.school_name || 'i MS School ERP'}
+                  </h1>
+                )}
+
+                <p className="text-xs text-slate-300/75 mt-2 leading-relaxed">
+                  Unified academic &amp; administrative platform for attendance, billing, exams, and student records.
+                </p>
+
+                {(schoolBrand.board || schoolBrand.estd_year) && (
+                  <div className="flex flex-wrap gap-1.5 mt-4">
+                    {schoolBrand.board && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-md bg-teal-500/20 text-teal-200 border border-teal-400/25">
+                        {schoolBrand.board}
+                      </span>
+                    )}
+                    {schoolBrand.estd_year && (
+                      <span className="text-[10px] font-semibold px-2.5 py-1 rounded-md bg-white/10 text-slate-200">
+                        Estd. {schoolBrand.estd_year}
+                      </span>
+                    )}
                   </div>
                 )}
-
-                <div>
-                  {!schoolLoaded ? (
-                    <div className="space-y-2">
-                      <div className="h-6 w-44 bg-[#F6F6F3]/20 rounded-lg animate-pulse" />
-                      <div className="h-3 w-32 bg-[#F6F6F3]/15 rounded-lg animate-pulse" />
-                    </div>
-                  ) : (
-                    <h1 className="font-sans tracking-tight text-2xl font-bold leading-snug text-[#FFFFFF]">
-                      {schoolBrand.school_name || 'i MS'}
-                    </h1>
-                  )}
-
-                  {(schoolBrand.board || schoolBrand.estd_year) && (
-                    <div className="flex flex-wrap gap-1.5 mt-3">
-                      {schoolBrand.board && (
-                        <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#0F6B5D] text-white">
-                          {schoolBrand.board}
-                        </span>
-                      )}
-                      {schoolBrand.estd_year && (
-                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F6F6F3]/15 text-[#F6F6F3]">
-                          Estd. {schoolBrand.estd_year}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
               </div>
 
-              <div className="relative z-10 pt-6 border-t border-[#F6F6F3]/15 space-y-2 text-xs text-[#F6F6F3]/80">
-                {schoolBrand.address && (
-                  <p className="flex items-start gap-2">
-                    <MapPin size={13} className="text-[#0F6B5D] shrink-0 mt-0.5" />
-                    <span>{schoolBrand.address}</span>
-                  </p>
-                )}
-                {schoolBrand.phone && (
-                  <p className="flex items-center gap-2 font-mono">
-                    <PhoneCall size={13} className="text-[#0F6B5D] shrink-0" />
-                    <span>{schoolBrand.phone}</span>
-                  </p>
-                )}
-                {!schoolBrand.address && !schoolBrand.phone && (
-                  <p className="text-[11px] text-[#F6F6F3]/60">Official School Management Portal</p>
-                )}
-              </div>
+              <ul className="space-y-2 text-xs text-slate-200/85 pt-2">
+                {['Smart Barcode Attendance', 'Fee Receipts & UPI Verification', 'Marksheets, Admit & ID Cards'].map((item) => (
+                  <li key={item} className="flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-teal-400 shrink-0" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
 
-            {/* Right Login Panel */}
-            <div className="col-span-7 bg-[#FFFFFF] p-8 flex items-center">
-              {renderFormContent()}
+            <div className="relative z-10 pt-6 mt-8 border-t border-white/10 space-y-2 text-xs text-slate-300/80">
+              {schoolBrand.address && (
+                <p className="flex items-start gap-2">
+                  <MapPin size={13} className="text-teal-400 shrink-0 mt-0.5" />
+                  <span>{schoolBrand.address}</span>
+                </p>
+              )}
+              {schoolBrand.phone && (
+                <p className="flex items-center gap-2 font-mono">
+                  <PhoneCall size={13} className="text-teal-400 shrink-0" />
+                  <span>{schoolBrand.phone}</span>
+                </p>
+              )}
+              {!schoolBrand.address && !schoolBrand.phone && (
+                <p className="text-[11px] text-slate-400">Official Cloud School Management Portal</p>
+              )}
             </div>
+          </div>
+
+          {/* Right Form Panel */}
+          <div className="md:col-span-7 bg-surface p-7 sm:p-10 flex items-center">
+            {renderFormContent()}
           </div>
         </div>
       )}

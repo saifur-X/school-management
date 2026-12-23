@@ -34,6 +34,15 @@ export default function StaffPermissionsModal({
     setSavedNotice(false);
   }, [staffMember]);
 
+  useEffect(() => {
+    if (!staffMember) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [staffMember, onClose]);
+
   if (!staffMember) return null;
 
   const persistUpdate = async (nextPerms, nextActive, keyLabel) => {
@@ -108,13 +117,13 @@ export default function StaffPermissionsModal({
   const enabledCount = PERMISSION_MODULES.filter((m) => perms[m.key]).length;
 
   return (
-    <div className="fixed inset-0 bg-[#162420]/70 backdrop-blur-md z-[75] flex items-center justify-center p-3 sm:p-4">
-      <div className="editorial-panel rounded-3xl max-w-xl w-full p-5 sm:p-7 relative max-h-[90dvh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 bg-slate-950/65 backdrop-blur-sm z-[75] flex items-center justify-center p-3 sm:p-4" onClick={onClose}>
+      <div className="editorial-panel rounded-2xl max-w-xl w-full p-5 sm:p-6 relative max-h-[90dvh] flex flex-col overflow-hidden animate-fade-in" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#162420]/15 shrink-0">
           <div>
             <div className="flex items-center gap-2">
-              <span className="p-2 rounded-2xl bg-[#E6F3F0] text-[#0F6B5D]">
+              <span className="p-2 rounded-2xl bg-[#E6F4F1] text-[#0D6E5E]">
                 <Shield size={18} />
               </span>
               <div>
@@ -130,22 +139,22 @@ export default function StaffPermissionsModal({
 
           <div className="flex items-center gap-2">
             {savingKey ? (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#57564F] bg-[#E6F3F0] px-2.5 py-1 rounded-full">
-                <Loader2 size={12} className="animate-spin text-[#0F6B5D]" /> Saving...
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#57564F] bg-[#E6F4F1] px-2.5 py-1 rounded-full">
+                <Loader2 size={12} className="animate-spin text-[#0D6E5E]" /> Saving...
               </span>
             ) : savedNotice ? (
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full">
                 <CheckCircle2 size={12} /> Saved
               </span>
             ) : (
-              <span className="text-[11px] font-bold text-[#0B4F45] bg-[#E6F3F0] px-2.5 py-1 rounded-full">
+              <span className="text-[11px] font-bold text-[#0A5A4D] bg-[#E6F4F1] px-2.5 py-1 rounded-full">
                 {enabledCount}/{PERMISSION_MODULES.length} ON
               </span>
             )}
             <button
               type="button"
               onClick={onClose}
-              className="text-[#57564F] hover:text-[#162420] bg-[#E6F3F0] p-2 rounded-full transition"
+              className="text-[#57564F] hover:text-[#162420] bg-[#E6F4F1] p-2 rounded-full transition"
             >
               <X size={16} />
             </button>
@@ -164,12 +173,12 @@ export default function StaffPermissionsModal({
               <p className="text-[11px] text-amber-900">
                 Supabase SQL Editor-e ei 1 line query run kore abar toggle koro:
               </p>
-              <div className="flex items-center gap-2 bg-[#162420] text-[#F6F6F3] p-2.5 rounded-xl font-mono text-[10px]">
+              <div className="flex items-center gap-2 bg-[#162420] text-[#F3F5F7] p-2.5 rounded-xl font-mono text-[10px]">
                 <code className="flex-1 overflow-x-auto">{SETUP_SQL}</code>
                 <button
                   type="button"
                   onClick={handleCopySql}
-                  className="bg-[#0F6B5D] text-white px-2.5 py-1 rounded-lg font-sans font-bold text-[10px] shrink-0 flex items-center gap-1"
+                  className="bg-[#0D6E5E] text-white px-2.5 py-1 rounded-lg font-sans font-bold text-[10px] shrink-0 flex items-center gap-1"
                 >
                   {copiedSql ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy</>}
                 </button>
@@ -178,10 +187,10 @@ export default function StaffPermissionsModal({
           )}
 
           {/* Account Login Active/Paused Master Switch */}
-          <div className="bg-[#162420] text-[#F6F6F3] rounded-2xl p-4 flex items-center justify-between gap-3">
+          <div className="bg-[#162420] text-[#F3F5F7] rounded-2xl p-4 flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-bold text-[#FFFFFF]">Login Account Status</p>
-              <p className="text-[11px] text-[#F6F6F3]/75 mt-0.5">
+              <p className="text-[11px] text-[#F3F5F7]/75 mt-0.5">
                 {isActiveAccount
                   ? 'Active — ei teacher portal-e login korte parbe'
                   : 'Paused — login off kora ache'}
@@ -193,7 +202,7 @@ export default function StaffPermissionsModal({
               aria-checked={isActiveAccount}
               onClick={handleAccountToggle}
               className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
-                isActiveAccount ? 'bg-[#0F6B5D]' : 'bg-[#F6F6F3]/25'
+                isActiveAccount ? 'bg-[#0D6E5E]' : 'bg-[#F3F5F7]/25'
               }`}
             >
               <span
@@ -215,7 +224,7 @@ export default function StaffPermissionsModal({
                   key={presetId}
                   type="button"
                   onClick={() => handleApplyPreset(presetId)}
-                  className="px-3 py-1.5 rounded-full text-[11px] font-bold bg-[#F1F1EC] hover:bg-[#E6F3F0] text-[#162420] border border-[#162420]/15 transition"
+                  className="px-3 py-1.5 rounded-full text-[11px] font-bold bg-[#F6F8FA] hover:bg-[#E6F4F1] text-[#162420] border border-[#162420]/15 transition"
                 >
                   {preset.label}
                 </button>
@@ -237,7 +246,7 @@ export default function StaffPermissionsModal({
                   className={`cursor-pointer rounded-2xl p-3.5 border transition flex items-center justify-between gap-3 ${
                     enabled
                       ? 'bg-[#FFFFFF] border-[#162420]/25 shadow-sm'
-                      : 'bg-[#F1F1EC]/70 border-[#162420]/10 opacity-80'
+                      : 'bg-[#F6F8FA]/70 border-[#162420]/10 opacity-80'
                   }`}
                 >
                   <div className="min-w-0">
@@ -254,7 +263,7 @@ export default function StaffPermissionsModal({
                       handleToggle(mod.key);
                     }}
                     className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
-                      enabled ? 'bg-[#0F6B5D]' : 'bg-[#162420]/20'
+                      enabled ? 'bg-[#0D6E5E]' : 'bg-[#162420]/20'
                     }`}
                   >
                     <span

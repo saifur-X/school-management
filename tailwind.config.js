@@ -9,36 +9,45 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['var(--font-jakarta)', 'var(--font-bengali)', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-jakarta)', 'var(--font-bengali)', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['var(--font-jakarta)', 'var(--font-bengali)', 'system-ui', 'sans-serif'],
         serif: ['var(--font-fraunces)', 'Georgia', 'serif'],
       },
       colors: {
-        cream: {
-          50: '#FFFFFF',
-          100: '#F6F6F3',
-          200: '#E6F3F0',
-          300: '#E3E3DA',
+        canvas: 'var(--bg-canvas)',
+        surface: {
+          DEFAULT: 'var(--bg-surface)',
+          muted: 'var(--bg-surface-muted)',
+          hover: 'var(--bg-surface-hover)',
         },
-        forest: {
-          950: '#1E302B',
-          900: '#162420',
-          800: '#1E302B',
-          700: '#1F3831',
-          600: '#57564F',
-          500: '#8A887E',
+        sidebar: {
+          DEFAULT: 'var(--bg-sidebar)',
+          elevated: 'var(--bg-sidebar-elevated)',
+          border: 'var(--border-sidebar)',
         },
-        hotpink: {
-          400: '#2DD4BF',
-          500: '#0F6B5D',
-          600: '#0B4F45',
-          100: '#E6F3F0',
+        ink: {
+          DEFAULT: 'var(--text-primary)',
+          secondary: 'var(--text-secondary)',
+          muted: 'var(--text-muted)',
+        },
+        accent: {
+          DEFAULT: 'var(--accent)',
+          hover: 'var(--accent-hover)',
+          soft: 'var(--accent-soft)',
+          text: 'var(--accent-text)',
+        },
+        line: {
+          subtle: 'var(--border-subtle)',
+          strong: 'var(--border-strong)',
         },
       },
       boxShadow: {
-        'editorial': '0 10px 30px -12px rgba(22, 36, 32, 0.12)',
-        'editorial-lg': '0 20px 44px -16px rgba(22, 36, 32, 0.18)',
-        'pink-pop': '0 10px 24px -6px rgba(15, 107, 93, 0.48)',
-        'forest-pop': '0 10px 24px -6px rgba(22, 36, 32, 0.35)',
+        'editorial': 'var(--shadow-card)',
+        'editorial-lg': 'var(--shadow-elevated)',
+        'pink-pop': 'var(--shadow-accent)',
+        'forest-pop': 'var(--shadow-strong)',
+        'soft': 'var(--shadow-card)',
+        'elevated': 'var(--shadow-elevated)',
       },
     },
   },
