@@ -2,9 +2,15 @@
 
 import { useState, useEffect } from 'react';
 import {
-  X, AlertTriangle, Lock, Eye, EyeOff, Loader2, RotateCcw, CheckCircle2, ShieldAlert,
+  X, AlertTriangle, Lock, Eye, EyeOff, Loader2, RotateCcw,
+  ShieldAlert, Download, CheckCircle2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import {
+  verifyPasskey,
+  exportFullBackupJson,
+  logDeveloperAudit,
+} from '../lib/developerControl';
 
 const DEFAULT_SELECTION = {
   erp_transactions: true,
@@ -21,6 +27,8 @@ export default function SystemResetModal({
   isOpen,
   onClose,
   adminEmail,
+  schoolName = 'i-MS-School',
+  devConfig = null,
   counts = {},
   onResetComplete,
   showToast,
@@ -29,9 +37,14 @@ export default function SystemResetModal({
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [confirmWord, setConfirmWord] = useState('');
+  const [backupAck, setBackupAck] = useState(false);
+  const [backupDownloaded, setBackupDownloaded] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [progressText, setProgressText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  const hasDevPasskey = Boolean(devConfig?.dev_passkey_hash);
 
   useEffect(() => {
     if (isOpen) {
@@ -39,6 +52,9 @@ export default function SystemResetModal({
       setPassword('');
       setShowPass(false);
       setConfirmWord('');
+      setBackupAck(false);
+      setBackupDownloaded(false);
+      setIsExporting(false);
       setErrorMsg('');
       setProgressText('');
       setIsResetting(false);
@@ -101,8 +117,8 @@ export default function SystemResetModal({
     },
     {
       key: 'school_settings',
-      label: 'School Profile & Branding',
-      desc: 'Optional — tick korle school name, logo, banner ar address clear hobe',
+      label: 'School Profile & Registration',
+      desc: 'Optional — tick korle school name, logo, banner ar reg_no clear hobe (developer_controls safe thakbe)',
       badge: 'Optional',
     },
   ];
@@ -111,7 +127,6 @@ export default function SystemResetModal({
     setSelected((prev) => {
       const nextVal = !prev[key];
       const next = { ...prev, [key]: nextVal };
-      // If students are deleted, dependent student records must also be cleared to avoid FK errors
       if (key === 'students' && nextVal) {
         next.erp_transactions = true;
         next.attendance = true;
@@ -134,10 +149,30 @@ export default function SystemResetModal({
       school_settings: true,
     });
 
+  const handleDownloadPreResetBackup = async () => {
+    setIsExporting(true);
+    setErrorMsg('');
+    try {
+      const res = await exportFullBackupJson({
+        schoolName,
+        actor: devConfig?.dev_support_name || 'Developer',
+        devConfig,
+      });
+      setBackupDownloaded(true);
+      setBackupAck(true);
+      showToast(`Safety backup downloaded (${res.totalRecords} records)!`);
+    } catch (err) {
+      setErrorMsg('Backup download failed: ' + (err?.message || 'Unknown error'));
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const selectedCount = Object.values(selected).filter(Boolean).length;
   const canSubmit =
     !isResetting &&
     selectedCount > 0 &&
+    backupAck &&
     password.trim().length > 0 &&
     confirmWord.trim().toUpperCase() === 'RESET';
 
@@ -145,31 +180,32 @@ export default function SystemResetModal({
     e.preventDefault();
     if (!canSubmit) return;
 
-    if (!adminEmail) {
-      setErrorMsg('Admin session verify kora jacche na. Abar login koro.');
-      return;
-    }
-
     setIsResetting(true);
     setErrorMsg('');
 
     try {
-      // 1. Strictly verify Admin password via Supabase Auth before wiping anything
-      setProgressText('Verifying Admin password...');
-      const { error: authError } = await supabase.auth.signInWithPassword({
-        email: adminEmail,
-        password: password.trim(),
-      });
+      setProgressText(hasDevPasskey ? 'Verifying Developer Master Passkey...' : 'Verifying Developer password...');
+      let verified = false;
 
-      if (authError) {
-        setErrorMsg('Admin password bhul! Sothik login password dao.');
+      if (hasDevPasskey) {
+        verified = await verifyPasskey(password.trim(), devConfig.dev_passkey_hash);
+      }
+      if (!verified && adminEmail) {
+        const { error: authError } = await supabase.auth.signInWithPassword({
+          email: adminEmail,
+          password: password.trim(),
+        });
+        verified = !authError;
+      }
+
+      if (!verified) {
+        setErrorMsg(hasDevPasskey ? 'Developer Master Passkey bhul!' : 'Password bhul! Sothik login password dao.');
         setIsResetting(false);
         setProgressText('');
         return;
       }
 
       const failedSteps = [];
-
       const safeDelete = async (label, table, filterCol) => {
         setProgressText(`Clearing ${label}...`);
         const { error } = await supabase.from(table).delete().not(filterCol, 'is', null);
@@ -178,9 +214,10 @@ export default function SystemResetModal({
         }
       };
 
-      // 2. Delete child/dependent tables first (FK-safe order)
+      // Delete child/dependent tables first (FK-safe order)
       if (selected.erp_transactions || selected.students) {
         await safeDelete('Fee Transactions', 'erp_transactions', 'id');
+        try { await supabase.from('upi_payments').delete().not('id', 'is', null); } catch (_) {}
       }
       if (selected.marksheets || selected.students) {
         await safeDelete('Marksheets', 'marksheets', 'id');
@@ -196,8 +233,6 @@ export default function SystemResetModal({
           });
         }
       }
-
-      // 3. Delete main tables
       if (selected.notices) {
         await safeDelete('Notices', 'notices', 'id');
       }
@@ -220,6 +255,14 @@ export default function SystemResetModal({
         }
         if (typeof window !== 'undefined') localStorage.removeItem('school_brand_cache');
       }
+
+      const clearedNames = Object.keys(selected).filter((k) => selected[k]);
+      await logDeveloperAudit(
+        'SYSTEM_RESET',
+        `Cleared: ${clearedNames.join(', ')}${backupDownloaded ? ' (pre-reset backup taken)' : ''}`,
+        devConfig?.dev_support_name || 'Developer',
+        { cleared: clearedNames, backupDownloaded }
+      );
 
       setProgressText('Refreshing portal...');
       if (onResetComplete) {
@@ -252,7 +295,6 @@ export default function SystemResetModal({
         className="editorial-panel rounded-2xl max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden relative border-rose-300 animate-fade-in"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Pinned Header */}
         <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 border-b border-rose-200 bg-rose-50/80 shrink-0">
           <div className="flex items-center gap-3">
             <span className="p-2.5 rounded-2xl bg-rose-600 text-white shrink-0">
@@ -260,10 +302,10 @@ export default function SystemResetModal({
             </span>
             <div>
               <h3 className="text-lg sm:text-xl font-sans tracking-tight font-bold text-rose-950 leading-tight">
-                System Reset (Admin Only)
+                System Reset (Developer Only)
               </h3>
               <p className="text-[11px] text-rose-800/85 mt-0.5">
-                Password-protected factory reset — test data muche fresh start koro
+                Hidden from School Admin — backup-gated reset with audit logging
               </p>
             </div>
           </div>
@@ -278,27 +320,45 @@ export default function SystemResetModal({
           </button>
         </div>
 
-        {/* Scrollable Body */}
         <div className="overflow-y-auto overscroll-contain flex-1 px-5 sm:px-6 py-4">
           <form onSubmit={handleConfirmReset} className="space-y-4 pb-2">
-            {/* Warning Box */}
-            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-amber-950">
-              <AlertTriangle size={16} className="text-amber-700 shrink-0 mt-0.5" />
-              <p className="leading-relaxed">
-                <strong>Dhyan dao:</strong> Reset korle selected data permanently delete hoye jabe, undo kora jabe na. Default vabe <strong>School Profile</strong> ar <strong>Class Config</strong> safe rakha hoyeche.
-              </p>
+            {/* Step 1: Mandatory Pre-Reset Safety Backup */}
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-950">
+              <div className="flex items-start gap-2.5">
+                {backupDownloaded ? (
+                  <CheckCircle2 size={17} className="text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <Download size={17} className="text-emerald-700 shrink-0 mt-0.5" />
+                )}
+                <div>
+                  <p className="font-bold">
+                    {backupDownloaded ? 'Safety Backup Downloaded!' : 'Step 1: Download Safety Backup First'}
+                  </p>
+                  <p className="text-[11px] text-emerald-800/90 mt-0.5">
+                    Kono data loss jeno na hoi, reset-er age ekta full JSON snapshot save koro.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleDownloadPreResetBackup}
+                className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 shrink-0 transition"
+              >
+                {isExporting ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                <span>{backupDownloaded ? 'Download Again' : 'Backup Now'}</span>
+              </button>
             </div>
 
-            {/* Quick Selectors */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8A887E]">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                 Select Data to Clear ({selectedCount}/{items.length})
               </span>
               <div className="flex gap-1.5">
                 <button
                   type="button"
                   onClick={selectTestDataOnly}
-                  className="px-3 py-1 rounded-full text-[11px] font-bold bg-[#E6F4F1] hover:bg-[#E3E3DA] text-[#162420] transition"
+                  className="px-3 py-1 rounded-full text-[11px] font-bold bg-surface-muted hover:bg-surface-hover text-ink transition"
                 >
                   Test Data Only
                 </button>
@@ -312,7 +372,6 @@ export default function SystemResetModal({
               </div>
             </div>
 
-            {/* Module Checkboxes */}
             <div className="space-y-2">
               {items.map((item) => {
                 const checked = Boolean(selected[item.key]);
@@ -322,7 +381,7 @@ export default function SystemResetModal({
                     className={`flex items-start gap-3 p-3 rounded-2xl border cursor-pointer transition ${
                       checked
                         ? 'bg-rose-50/70 border-rose-300'
-                        : 'bg-[#F6F8FA] border-[#162420]/15 opacity-80'
+                        : 'bg-surface-muted border-line-subtle opacity-80'
                     }`}
                   >
                     <input
@@ -333,32 +392,43 @@ export default function SystemResetModal({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#162420]">{item.label}</span>
+                        <span className="text-xs font-bold text-ink">{item.label}</span>
                         {item.badge && (
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
                             item.badge === 'Optional'
-                              ? 'bg-[#E6F4F1] text-[#57564F]'
+                              ? 'bg-accent-soft text-ink-secondary'
                               : 'bg-rose-100 text-rose-700'
                           }`}>
                             {item.badge}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#8A887E] mt-0.5 leading-snug">{item.desc}</p>
+                      <p className="text-[11px] text-ink-muted mt-0.5 leading-snug">{item.desc}</p>
                     </div>
                   </label>
                 );
               })}
             </div>
 
-            {/* Password & Confirmation Verification */}
-            <div className="pt-3 border-t border-[#162420]/15 space-y-3">
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-300 cursor-pointer text-xs text-amber-950">
+              <input
+                type="checkbox"
+                checked={backupAck}
+                onChange={(e) => setBackupAck(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-amber-700 rounded shrink-0"
+              />
+              <span>
+                Ami backup save korechi ebong bujhte parchi je selected data permanently delete hobe.
+              </span>
+            </label>
+
+            <div className="pt-3 border-t border-line-subtle space-y-3">
               <div>
-                <label className="text-xs font-bold text-[#162420] block mb-1">
-                  Admin Password Verify Koro *
+                <label className="text-xs font-bold text-ink block mb-1">
+                  {hasDevPasskey ? 'Developer Master Passkey Verify Koro *' : 'Developer / Admin Password Verify Koro *'}
                 </label>
                 <div className="relative">
-                  <Lock size={15} className="absolute left-3.5 top-3 text-[#8A887E]" />
+                  <Lock size={15} className="absolute left-3.5 top-3 text-ink-muted" />
                   <input
                     type={showPass ? 'text' : 'password'}
                     value={password}
@@ -366,15 +436,15 @@ export default function SystemResetModal({
                       setPassword(e.target.value);
                       setErrorMsg('');
                     }}
-                    placeholder="Tomar Admin login password likho"
+                    placeholder={hasDevPasskey ? 'Enter Developer Master Passkey' : 'Enter login password'}
                     className="input-editorial pl-10 pr-10"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowPass(!showPass)}
-                    className="absolute right-3 top-2.5 text-[#8A887E] hover:text-[#162420] p-0.5"
-                    aria-label={showPass ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-2.5 text-ink-muted hover:text-ink p-0.5"
+                    aria-label={showPass ? 'Hide secret' : 'Show secret'}
                   >
                     {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
@@ -382,7 +452,7 @@ export default function SystemResetModal({
               </div>
 
               <div>
-                <label className="text-xs font-bold text-[#162420] block mb-1">
+                <label className="text-xs font-bold text-ink block mb-1">
                   Confirm korte <span className="font-mono text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded">RESET</span> likho *
                 </label>
                 <input
@@ -403,8 +473,8 @@ export default function SystemResetModal({
               )}
 
               {progressText && (
-                <div className="bg-[#F6F8FA] border border-[#162420]/15 text-[#162420] px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
-                  <Loader2 size={14} className="animate-spin text-[#0D6E5E] shrink-0" />
+                <div className="bg-surface-muted border border-line-subtle text-ink px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2">
+                  <Loader2 size={14} className="animate-spin text-accent shrink-0" />
                   <span>{progressText}</span>
                 </div>
               )}

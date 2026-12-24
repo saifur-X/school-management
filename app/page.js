@@ -14,6 +14,7 @@ import {
   Lock, Megaphone, Barcode, CheckCheck, MessageCircle, AlertTriangle, PieChart,
   Sun, Coffee, BookMarked, ShieldAlert, Menu, Image as ImageIcon, Eye, EyeOff, Shield, RotateCcw,
   ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen, AlignJustify, RotateCcw as UndoIcon,
+  Terminal, LifeBuoy,
 } from 'lucide-react';
 import LiveClock from '../components/LiveClock';
 import DashboardCharts from '../components/DashboardCharts';
@@ -23,6 +24,8 @@ import ThemeToggle from '../components/ThemeToggle';
 import AnimatedCounter from '../components/AnimatedCounter';
 import StaffPermissionsModal from '../components/StaffPermissionsModal';
 import SystemResetModal from '../components/SystemResetModal';
+import DeveloperConsole from '../components/DeveloperConsole';
+import DeveloperUnlockModal from '../components/DeveloperUnlockModal';
 import CommandPalette from '../components/CommandPalette';
 import { StudentInspectorDrawer, StaffInspectorDrawer } from '../components/EntityInspectorDrawer';
 import { SyncStatusPill, DashboardSkeleton } from '../components/SkeletonLoaders';
@@ -41,6 +44,15 @@ import {
   countEnabledPermissions,
   hasStaffPermission,
 } from '../lib/permissions';
+import {
+  DEFAULT_DEVELOPER_CONTROLS,
+  DEVELOPER_MODULE_CATALOG,
+  getDeveloperSession,
+  clearDeveloperSession,
+  loadDeveloperControls,
+  isModuleLicensed,
+  getEffectiveLicenseStatus,
+} from '../lib/developerControl';
 
 const DEFAULT_CLASSES = [
   'Nursery', 'KG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5',
@@ -60,6 +72,10 @@ export default function Dashboard() {
   const [session, setSession] = useState(null);
   const [studentSession, setStudentSession] = useState(null);
   const [teacherSession, setTeacherSession] = useState(null);
+  const [developerSession, setDeveloperSession] = useState(null);
+  const [devConfig, setDevConfig] = useState(DEFAULT_DEVELOPER_CONTROLS);
+  const [devSchemaReady, setDevSchemaReady] = useState(true);
+  const [isDevUnlockOpen, setIsDevUnlockOpen] = useState(false);
   const [portalUrl, setPortalUrl] = useState('https://eduadmin.vercel.app');
 
   const { viewMode, setViewMode, isMobileView, isDesktopView, screenIsMobile } = useViewMode();
@@ -211,8 +227,13 @@ export default function Dashboard() {
     permissions: { ...DEFAULT_TEACHER_PERMISSIONS },
   });
 
-  // Centralized Permission Checker (Admin always has full access)
-  const can = (permKey) => !teacherSession || hasStaffPermission(teacherSession, permKey);
+  // Centralized Permission Checker (Developer bypasses; school respects license flags + staff permissions)
+  const isDeveloper = Boolean(developerSession?.active);
+  const can = (permKey) => {
+    if (isDeveloper) return true;
+    if (!isModuleLicensed(devConfig, permKey)) return false;
+    return !teacherSession || hasStaffPermission(teacherSession, permKey);
+  };
   const [visibleStaffPasswords, setVisibleStaffPasswords] = useState({});
   const toggleStaffPasswordVisibility = (staffId) => {
     setVisibleStaffPasswords((prev) => ({
@@ -377,6 +398,7 @@ export default function Dashboard() {
               })
               .catch(() => {});
           }
+          fetchDeveloperSettings();
           return;
         } catch {
           localStorage.removeItem('teacher_session');
@@ -387,18 +409,45 @@ export default function Dashboard() {
         try {
           const student = JSON.parse(localStudent);
           setStudentSession(student);
-          Promise.all([fetchSchoolDetails(), loadClassConfigs(), fetchNotices(), fetchStudentSpecificData(student.id)]);
+          Promise.all([fetchSchoolDetails(), fetchDeveloperSettings(), loadClassConfigs(), fetchNotices(), fetchStudentSpecificData(student.id)]);
           return;
         } catch {
           localStorage.removeItem('student_session');
         }
       }
 
+      // Restore active Developer Console session (tab-scoped for safety)
+      const localDev = getDeveloperSession();
+      if (localDev) {
+        setDeveloperSession(localDev);
+        const wantsDevTab =
+          typeof window !== 'undefined' &&
+          new URLSearchParams(window.location.search).get('tab') === 'developer';
+        if (wantsDevTab) setActiveTab('developer');
+      }
+
       // Admin Supabase Auth check
       const { data: { session: adminSession } } = await supabase.auth.getSession();
       if (adminSession) {
         setSession(adminSession);
-        Promise.all([fetchSchoolDetails(), loadClassConfigs(), fetchData(), fetchStaff(), fetchNotices()]);
+        Promise.all([
+          fetchSchoolDetails(),
+          fetchDeveloperSettings(),
+          loadClassConfigs(),
+          fetchData(),
+          fetchStaff(),
+          fetchNotices(),
+        ]);
+      } else if (localDev) {
+        // Standalone Developer Console unlock (even without school admin password!)
+        Promise.all([
+          fetchSchoolDetails(),
+          fetchDeveloperSettings(),
+          loadClassConfigs(),
+          fetchData(),
+          fetchStaff(),
+          fetchNotices(),
+        ]);
       } else {
         router.replace('/login');
       }
@@ -414,10 +463,22 @@ export default function Dashboard() {
 
   // Redirect teacher back to Overview if Admin revokes their current active tab
   useEffect(() => {
-    if (teacherSession && activeTab !== 'dashboard' && !(activeTab === 'admit_card' && (hasStaffPermission(teacherSession, 'mark_entry') || hasStaffPermission(teacherSession, 'idcard'))) && !(activeTab === 'classroom' && (hasStaffPermission(teacherSession, 'attendance') || hasStaffPermission(teacherSession, 'mark_entry'))) && !(activeTab === 'accounts' && hasStaffPermission(teacherSession, 'erp')) && !hasStaffPermission(teacherSession, activeTab)) {
+    if (activeTab === 'developer' && !isDeveloper) {
+      setActiveTab('dashboard');
+      return;
+    }
+    if (
+      teacherSession &&
+      !isDeveloper &&
+      activeTab !== 'dashboard' &&
+      !(activeTab === 'admit_card' && (hasStaffPermission(teacherSession, 'mark_entry') || hasStaffPermission(teacherSession, 'idcard'))) &&
+      !(activeTab === 'classroom' && (hasStaffPermission(teacherSession, 'attendance') || hasStaffPermission(teacherSession, 'mark_entry'))) &&
+      !(activeTab === 'accounts' && hasStaffPermission(teacherSession, 'erp')) &&
+      !hasStaffPermission(teacherSession, activeTab)
+    ) {
       setActiveTab('dashboard');
     }
-  }, [teacherSession, activeTab]);
+  }, [teacherSession, activeTab, isDeveloper]);
 
   // Clear stale bulk selection whenever student filter or status tab changes
   useEffect(() => {
@@ -510,6 +571,14 @@ export default function Dashboard() {
     } finally {
       setSchoolLoaded(true);
     }
+  };
+
+  const fetchDeveloperSettings = async () => {
+    try {
+      const res = await loadDeveloperControls();
+      if (res?.config) setDevConfig(res.config);
+      setDevSchemaReady(Boolean(res?.schemaReady));
+    } catch (_) {}
   };
 
   const loadClassConfigs = async () => {
@@ -1056,29 +1125,57 @@ export default function Dashboard() {
     setIsAdmissionModalOpen(false);
   };
 
+  const handleSaveSchoolByDeveloper = async (schoolDraft = school) => {
+    if (!isDeveloper) {
+      showToast('Locked: Only the Developer can modify school registration & technical branding.', 'error');
+      return false;
+    }
+    setIsProcessing(true);
+    try {
+      const normalizedSchool = {
+        ...schoolDraft,
+        logo_url: normalizeImageUrl(schoolDraft.logo_url, 800),
+        cover_url: normalizeImageUrl(schoolDraft.cover_url, 1600),
+      };
+      setSchool(normalizedSchool);
+
+      let payload = { id: 1, ...normalizedSchool };
+      let { error } = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
+
+      // Non-destructive column fallback if optional migration columns aren't applied yet
+      const optionalCols = ['client_code', 'affiliation_note', 'upi_id'];
+      for (const col of optionalCols) {
+        if (error && String(error.message || '').toLowerCase().includes(col)) {
+          const nextPayload = { ...payload };
+          delete nextPayload[col];
+          payload = nextPayload;
+          const retry = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
+          error = retry.error;
+        }
+      }
+
+      if (!error) {
+        try {
+          localStorage.setItem('school_brand_cache', JSON.stringify(normalizedSchool));
+        } catch (_) {}
+        showToast('Official school registration & branding saved!');
+        setEditSchool(false);
+        return true;
+      }
+      showToast('Update failed: ' + error.message, 'error');
+      return false;
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   const handleUpdateSchool = async (e) => {
     e.preventDefault();
-    setIsProcessing(true);
-    const normalizedSchool = {
-      ...school,
-      logo_url: normalizeImageUrl(school.logo_url, 800),
-      cover_url: normalizeImageUrl(school.cover_url, 1600),
-    };
-    setSchool(normalizedSchool);
-    let { error } = await supabase.from('school_settings').upsert({ id: 1, ...normalizedSchool }, { onConflict: 'id' });
-    if (error && String(error.message || '').toLowerCase().includes('upi_id')) {
-      const { upi_id, ...withoutUpi } = normalizedSchool;
-      const retry = await supabase.from('school_settings').upsert({ id: 1, ...withoutUpi }, { onConflict: 'id' });
-      error = retry.error;
+    if (!isDeveloper) {
+      showToast('Locked: School registration & technical settings can only be changed by the Developer.', 'error');
+      return;
     }
-    if (!error) {
-      try {
-        localStorage.setItem('school_brand_cache', JSON.stringify(normalizedSchool));
-      } catch (_) {}
-      showToast('স্কুল প্রোফাইল আপডেট হয়েছে!');
-      setEditSchool(false);
-    } else showToast('Update failed: ' + error.message, 'error');
-    setIsProcessing(false);
+    await handleSaveSchoolByDeveloper(school);
   };
 
   const getFilteredStudents = () => {
@@ -1518,6 +1615,17 @@ export default function Dashboard() {
     setActiveTab('dashboard');
   };
 
+  const handleLockDeveloper = () => {
+    clearDeveloperSession();
+    setDeveloperSession(null);
+    if (activeTab === 'developer') setActiveTab('dashboard');
+    if (!session && !teacherSession && !studentSession) {
+      router.replace('/login');
+    } else {
+      showToast('Developer Mode locked. School portal remains active.');
+    }
+  };
+
   const handleLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
@@ -1527,6 +1635,7 @@ export default function Dashboard() {
     try {
       localStorage.removeItem('student_session');
       localStorage.removeItem('teacher_session');
+      clearDeveloperSession();
     } catch (_) {}
 
     // Local scope clears Supabase browser token in <5ms with zero network wait
@@ -1541,10 +1650,13 @@ export default function Dashboard() {
     setSession(null);
     setTeacherSession(null);
     setStudentSession(null);
+    setDeveloperSession(null);
     router.replace('/login');
   };
 
-  if (!session && !studentSession && !teacherSession) {
+  const effectiveLicenseStatus = getEffectiveLicenseStatus(devConfig);
+
+  if (!session && !studentSession && !teacherSession && !isDeveloper) {
     return (
       <div className="min-h-screen cream-canvas flex items-center justify-center text-[#162420] font-semibold">
         <Loader2 className="animate-spin mr-2.5 text-[#0D6E5E]" size={22} /> Loading i MS...
@@ -1552,10 +1664,108 @@ export default function Dashboard() {
     );
   }
 
+  // Non-destructive soft gate for Maintenance Mode / Suspended License (Developer ALWAYS bypasses)
+  if (!isDeveloper && (devConfig.maintenance_mode || effectiveLicenseStatus === 'suspended')) {
+    const cleanSupportPhone = String(devConfig.dev_support_phone || '').replace(/\D/g, '');
+    return (
+      <div className="min-h-screen auth-canvas flex items-center justify-center p-5 text-ink">
+        <DeveloperUnlockModal
+          isOpen={isDevUnlockOpen}
+          onClose={() => setIsDevUnlockOpen(false)}
+          currentAdminEmail={session?.user?.email || ''}
+          initialConfig={devConfig}
+          onUnlocked={({ config, session: devSess, schemaReady }) => {
+            setDevConfig(config);
+            setDevSchemaReady(schemaReady);
+            setDeveloperSession(devSess);
+            setActiveTab('developer');
+            showToast('Developer Mode unlocked!');
+          }}
+        />
+        <div className="editorial-panel rounded-2xl max-w-md w-full overflow-hidden shadow-elevated">
+          <div className="bg-[#0E1F1C] text-white p-6 text-center border-b border-teal-500/25">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/20 border border-amber-400/30 text-amber-300 flex items-center justify-center mb-3">
+              <AlertTriangle size={26} />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight">
+              {devConfig.maintenance_mode ? 'Scheduled Maintenance' : 'Portal Temporarily Paused'}
+            </h1>
+            <p className="text-xs text-slate-300/85 mt-1">
+              {school.school_name || 'i MS School Management'}
+            </p>
+          </div>
+          <div className="p-6 space-y-4 text-center">
+            <p className="text-xs text-ink-secondary leading-relaxed">
+              {devConfig.maintenance_mode
+                ? devConfig.maintenance_message
+                : 'This school license is currently paused. Zero data has been deleted — all students, fees, attendance, and marksheets remain 100% safe.'}
+            </p>
+            {(devConfig.dev_support_name || devConfig.dev_support_phone || devConfig.dev_support_email) && (
+              <div className="rounded-xl bg-surface-muted border border-line-subtle p-4 text-xs space-y-1.5">
+                <p className="font-bold text-ink">{devConfig.dev_support_name || 'System Developer'}</p>
+                {devConfig.dev_support_phone && (
+                  <p className="font-mono text-ink-secondary">{devConfig.dev_support_phone}</p>
+                )}
+                {devConfig.dev_support_email && (
+                  <p className="text-ink-secondary">{devConfig.dev_support_email}</p>
+                )}
+                {cleanSupportPhone && (
+                  <a
+                    href={`https://wa.me/${cleanSupportPhone.length === 10 ? `91${cleanSupportPhone}` : cleanSupportPhone}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-primary mt-2 inline-flex items-center gap-1.5 px-4 py-2 text-xs"
+                  >
+                    <MessageCircle size={13} /> Contact Support
+                  </a>
+                )}
+              </div>
+            )}
+            <div className="pt-3 border-t border-line-subtle flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"
+              >
+                <LogOut size={13} /> Sign Out
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsDevUnlockOpen(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
+              >
+                <Terminal size={13} /> Developer Unlock
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ==============================================================
   // STUDENT PORTAL VIEW (60% Butter Cream / 30% Forest Green / 10% Hot Pink)
   // ==============================================================
-  if (studentSession) {
+  if (studentSession && !isDeveloper && !isModuleLicensed(devConfig, 'student_portal')) {
+    return (
+      <div className="min-h-screen auth-canvas flex items-center justify-center p-5 text-ink">
+        <div className="editorial-panel rounded-2xl max-w-sm w-full p-6 text-center space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-accent-soft text-accent flex items-center justify-center">
+            <Lock size={22} />
+          </div>
+          <h1 className="text-lg font-bold text-ink">Student Portal Disabled</h1>
+          <p className="text-xs text-ink-secondary">
+            Online student portal access is currently disabled by your school license package. All records are safe at school.
+          </p>
+          <button onClick={handleLogout} className="btn-outline-forest w-full py-2.5 text-xs">
+            Back to Login
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (studentSession && !isDeveloper) {
     const config = getClassConfigFor(studentSession.student_class);
     const aMonthly =
       studentSession.agreed_monthly_fee !== null && studentSession.agreed_monthly_fee !== '' && studentSession.agreed_monthly_fee !== undefined
@@ -1842,22 +2052,29 @@ export default function Dashboard() {
   }));
 
   const allNavItems = [
-    { id: 'dashboard', label: teacherSession ? 'Overview & Notices' : 'Overview', icon: LayoutDashboard, perm: null, group: 'Core' },
+    { id: 'dashboard', label: teacherSession && !isDeveloper ? 'Overview & Notices' : 'Overview', icon: LayoutDashboard, perm: null, group: 'Core' },
     { id: 'students', label: 'Students', icon: Users, perm: 'students', group: 'Core' },
     { id: 'attendance', label: 'Attendance', icon: CalendarCheck, perm: 'attendance', group: 'Core' },
     { id: 'classroom', label: 'Homework & Timetable', icon: BookOpen, perm: 'classroom', group: 'Academics' },
     { id: 'admit_card', label: 'Exam Admit Cards', icon: FileText, perm: 'admit_card', group: 'Academics' },
     { id: 'idcard', label: 'PVC ID Cards', icon: CreditCard, perm: 'idcard', group: 'Academics' },
     { id: 'erp', label: 'Billing & Fees', icon: DollarSign, perm: 'erp', group: 'Finance' },
-    { id: 'accounts', label: 'Accounts & Payroll', icon: PieChart, perm: 'erp', group: 'Finance' },
+    { id: 'accounts', label: 'Accounts & Payroll', icon: PieChart, perm: 'accounts', group: 'Finance' },
     { id: 'staff', label: 'Staff & Teachers', icon: Briefcase, perm: 'staff', group: 'Administration' },
     { id: 'class_mgmt', label: 'Class & Fee Config', icon: Settings, perm: 'class_mgmt', group: 'Administration' },
     { id: 'profile', label: 'School Profile', icon: Building, perm: 'profile', group: 'Administration' },
+    ...(isDeveloper
+      ? [{ id: 'developer', label: 'Developer Console', icon: Terminal, perm: 'developer', group: 'Developer' }]
+      : []),
   ];
   const navItems = allNavItems.filter((item) => {
     if (!item.perm) return true;
+    if (item.perm === 'developer') return isDeveloper;
+    if (isDeveloper) return true;
+    if (!isModuleLicensed(devConfig, item.perm)) return false;
     if (item.perm === 'admit_card') return can('mark_entry') || can('idcard');
     if (item.perm === 'classroom') return can('attendance') || can('mark_entry');
+    if (item.perm === 'accounts') return can('erp');
     return can(item.perm);
   });
 
@@ -1928,11 +2145,14 @@ export default function Dashboard() {
         />
       )}
 
-      {!teacherSession && session && (
+      {/* System Reset is strictly Developer-Only */}
+      {isDeveloper && (
         <SystemResetModal
           isOpen={isResetModalOpen}
           onClose={() => setIsResetModalOpen(false)}
-          adminEmail={session?.user?.email || ''}
+          adminEmail={session?.user?.email || devConfig.dev_owner_email || ''}
+          schoolName={school.school_name || 'i-MS-School'}
+          devConfig={devConfig}
           counts={{
             students: students.length,
             staff: staffList.length,
@@ -1943,6 +2163,20 @@ export default function Dashboard() {
           showToast={showToast}
         />
       )}
+
+      <DeveloperUnlockModal
+        isOpen={isDevUnlockOpen}
+        onClose={() => setIsDevUnlockOpen(false)}
+        currentAdminEmail={session?.user?.email || ''}
+        initialConfig={devConfig}
+        onUnlocked={({ config, session: devSess, schemaReady }) => {
+          setDevConfig(config);
+          setDevSchemaReady(schemaReady);
+          setDeveloperSession(devSess);
+          setActiveTab('developer');
+          showToast('Developer Console unlocked!');
+        }}
+      />
 
       <div className={`app-shell flex min-h-screen cream-canvas text-[#162420] relative ${
         viewMode === 'mobile' && !screenIsMobile
@@ -2409,7 +2643,9 @@ export default function Dashboard() {
         {/* INSTITUTIONAL ADAPTIVE & COLLAPSIBLE SIDEBAR */}
         {(() => {
           const isCollapsed = sidebarCollapsed && !isMobileView;
-          const groups = ['Core', 'Academics', 'Finance', 'Administration'];
+          const groups = isDeveloper
+            ? ['Developer', 'Core', 'Academics', 'Finance', 'Administration']
+            : ['Core', 'Academics', 'Finance', 'Administration'];
           return (
             <aside
               className={`${
@@ -2538,31 +2774,57 @@ export default function Dashboard() {
 
               {/* Footer Controls */}
               <div className="shrink-0 pt-3 border-t border-white/[0.08] space-y-1">
-                {!teacherSession && (
+                {!teacherSession && session && (
+                  <button
+                    type="button"
+                    onClick={() => { setIsPasswordModalOpen(true); setIsMobileMenuOpen(false); }}
+                    title={isCollapsed ? 'Change Password' : undefined}
+                    className={`w-full flex items-center ${
+                      isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
+                    } rounded-xl text-xs font-medium text-slate-300/80 hover:bg-white/[0.06] hover:text-white transition`}
+                  >
+                    <Key size={15} className="shrink-0 text-slate-400" />
+                    {!isCollapsed && <span>Change Password</span>}
+                  </button>
+                )}
+
+                {isDeveloper ? (
                   <>
                     <button
                       type="button"
-                      onClick={() => { setIsPasswordModalOpen(true); setIsMobileMenuOpen(false); }}
-                      title={isCollapsed ? 'Change Password' : undefined}
-                      className={`w-full flex items-center ${
-                        isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
-                      } rounded-xl text-xs font-medium text-slate-300/80 hover:bg-white/[0.06] hover:text-white transition`}
-                    >
-                      <Key size={15} className="shrink-0 text-slate-400" />
-                      {!isCollapsed && <span>Change Password</span>}
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => { setIsResetModalOpen(true); setIsMobileMenuOpen(false); }}
-                      title={isCollapsed ? 'System Reset' : undefined}
+                      title={isCollapsed ? 'System Reset (Dev)' : undefined}
                       className={`w-full flex items-center ${
                         isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
                       } rounded-xl text-xs font-medium text-amber-200/85 hover:bg-rose-600/90 hover:text-white transition`}
                     >
                       <RotateCcw size={15} className="shrink-0" />
-                      {!isCollapsed && <span>System Reset</span>}
+                      {!isCollapsed && <span>Safe System Reset</span>}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLockDeveloper}
+                      title={isCollapsed ? 'Lock Developer Mode' : undefined}
+                      className={`w-full flex items-center ${
+                        isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
+                      } rounded-xl text-xs font-semibold text-teal-200 bg-teal-500/15 hover:bg-teal-500/25 border border-teal-400/25 transition`}
+                    >
+                      <Lock size={14} className="shrink-0" />
+                      {!isCollapsed && <span>Lock Dev Mode</span>}
                     </button>
                   </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { setIsDevUnlockOpen(true); setIsMobileMenuOpen(false); }}
+                    title={isCollapsed ? 'Developer Options' : undefined}
+                    className={`w-full flex items-center ${
+                      isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
+                    } rounded-xl text-xs font-medium text-slate-400 hover:bg-white/[0.06] hover:text-teal-300 transition`}
+                  >
+                    <Terminal size={14} className="shrink-0" />
+                    {!isCollapsed && <span>Developer Options</span>}
+                  </button>
                 )}
                 <button
                   type="button"
@@ -2672,6 +2934,55 @@ export default function Dashboard() {
           )}
 
           <main className={`flex-1 w-full mx-auto ${isMobileView ? 'p-3.5 pb-24 space-y-5' : 'p-6 lg:p-8 max-w-[1440px] space-y-6'}`}>
+            {isDeveloper && activeTab !== 'developer' && (
+              <div className="rounded-xl bg-[#0E1F1C] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border border-teal-500/25">
+                <span className="inline-flex items-center gap-2">
+                  <Terminal size={14} className="text-teal-300" />
+                  <span className="font-semibold">Developer Mode Active</span>
+                  <span className="text-slate-300/80 hidden sm:inline">· Full registration, licensing &amp; backup controls unlocked</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('developer')}
+                    className="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold text-[11px] transition"
+                  >
+                    Open Console
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLockDeveloper}
+                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-semibold text-[11px] transition"
+                  >
+                    Lock
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!isDeveloper && effectiveLicenseStatus === 'read_only' && (
+              <div
+                role="status"
+                className="rounded-xl bg-amber-50 border border-amber-300 text-amber-950 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle size={16} className="text-amber-700 shrink-0" />
+                  <span>
+                    <strong>License Renewal Due (Read-Only Mode):</strong> All school data is 100% safe.
+                    {devConfig.license_expiry ? ` Expired: ${devConfig.license_expiry}.` : ''} Contact developer to renew full access.
+                  </span>
+                </div>
+                {devConfig.dev_support_phone && (
+                  <a
+                    href={`tel:${devConfig.dev_support_phone}`}
+                    className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold text-[11px] shrink-0 transition"
+                  >
+                    Call {devConfig.dev_support_name || 'Support'}
+                  </a>
+                )}
+              </div>
+            )}
+
             {isMobileView && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <LiveClock />
@@ -4764,220 +5075,179 @@ export default function Dashboard() {
               />
             )}
 
-            {/* ================= SCHOOL PROFILE TAB ================= */}
+            {/* ================= DEVELOPER CONSOLE TAB (OWNER ONLY) ================= */}
+            {isDeveloper && activeTab === 'developer' && (
+              <DeveloperConsole
+                school={school}
+                setSchool={setSchool}
+                onSaveSchoolByDeveloper={handleSaveSchoolByDeveloper}
+                devConfig={devConfig}
+                setDevConfig={setDevConfig}
+                schemaReady={devSchemaReady}
+                setSchemaReady={setDevSchemaReady}
+                onLockDeveloper={handleLockDeveloper}
+                onOpenResetModal={() => setIsResetModalOpen(true)}
+                showToast={showToast}
+                developerSession={developerSession}
+              />
+            )}
+
+            {/* ================= SCHOOL PROFILE TAB (READ-ONLY FOR SCHOOL) ================= */}
             {can('profile') && activeTab === 'profile' && (
               <div className="space-y-6 animate-fade-in pb-10">
-                <div className="flex justify-between items-center">
-                  <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">School Profile</h1>
-                  <button onClick={() => setEditSchool(!editSchool)} className="btn-outline-forest px-5 py-2 text-xs flex items-center gap-1.5">
-                    {editSchool ? <><X size={15} /> Cancel</> : <><Edit size={15} /> Edit Profile</>}
-                  </button>
-                </div>
-
-                {editSchool ? (
-                  <div className="editorial-panel rounded-2xl p-6 sm:p-8">
-                    <form onSubmit={handleUpdateSchool} className="space-y-6">
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">School Name *</label>
-                          <input type="text" value={school.school_name || ''} onChange={(e) => setSchool({ ...school, school_name: e.target.value })} className="input-editorial font-bold" required />
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">Established Year</label>
-                          <input type="text" value={school.estd_year || ''} onChange={(e) => setSchool({ ...school, estd_year: e.target.value })} className="input-editorial" />
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold mb-1 flex items-center justify-between">
-                            <span>Logo Link (Google Drive / URL)</span>
-                            {isGoogleDriveUrl(school.logo_url) && (
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive Ready</span>
-                            )}
-                          </label>
-                          <div className="flex gap-2 items-center">
-                            <input
-                              type="text"
-                              placeholder="Paste Google Drive share link..."
-                              value={school.logo_url || ''}
-                              onChange={(e) => setSchool({ ...school, logo_url: e.target.value })}
-                              className="input-editorial flex-1"
-                            />
-                            {school.logo_url && (
-                              <img
-                                src={normalizeImageUrl(school.logo_url, 400)}
-                                referrerPolicy="no-referrer"
-                                onError={handleImgError(school.logo_url, false)}
-                                alt="Logo preview"
-                                className="w-10 h-10 rounded-xl object-contain bg-white p-1 border border-[#162420]/15 shrink-0"
-                              />
-                            )}
-                          </div>
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold mb-1 flex items-center justify-between">
-                            <span>Cover Banner Link (Google Drive / URL)</span>
-                            {isGoogleDriveUrl(school.cover_url) && (
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive Ready</span>
-                            )}
-                          </label>
-                          <div className="flex gap-2 items-center">
-                            <input
-                              type="text"
-                              placeholder="Paste Google Drive share link..."
-                              value={school.cover_url || ''}
-                              onChange={(e) => setSchool({ ...school, cover_url: e.target.value })}
-                              className="input-editorial flex-1"
-                            />
-                            {school.cover_url && (
-                              <img
-                                src={normalizeImageUrl(school.cover_url, 600)}
-                                referrerPolicy="no-referrer"
-                                onError={handleImgError(school.cover_url, false)}
-                                alt="Banner preview"
-                                className="w-14 h-10 rounded-xl object-cover border border-[#162420]/15 shrink-0 bg-[#E6F4F1]"
-                              />
-                            )}
-                          </div>
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">Govt. Registration No</label>
-                          <input type="text" value={school.reg_no || ''} onChange={(e) => setSchool({ ...school, reg_no: e.target.value })} className="input-editorial" />
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">Education Board</label>
-                          <input type="text" value={school.board || ''} onChange={(e) => setSchool({ ...school, board: e.target.value })} placeholder="e.g. WBBSE / CBSE" className="input-editorial" />
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">Medium</label>
-                          <select value={school.medium || ''} onChange={(e) => setSchool({ ...school, medium: e.target.value })} className="input-editorial">
-                            <option value="">Select Medium</option>
-                            <option value="Bengali">Bengali</option>
-                            <option value="English">English</option>
-                            <option value="Hindi">Hindi</option>
-                            <option value="Arabic">Arabic</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">Principal / Headmaster</label>
-                          <input type="text" value={school.principal_name || ''} onChange={(e) => setSchool({ ...school, principal_name: e.target.value })} className="input-editorial" />
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">Primary Phone</label>
-                          <input type="text" value={school.phone || ''} onChange={(e) => setSchool({ ...school, phone: e.target.value })} className="input-editorial" />
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">Alternate / WhatsApp</label>
-                          <input type="text" value={school.alternate_phone || ''} onChange={(e) => setSchool({ ...school, alternate_phone: e.target.value })} className="input-editorial" />
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">Official Email</label>
-                          <input type="email" value={school.email || ''} onChange={(e) => setSchool({ ...school, email: e.target.value })} className="input-editorial" />
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">Website URL</label>
-                          <input type="url" value={school.website || ''} onChange={(e) => setSchool({ ...school, website: e.target.value })} className="input-editorial" />
-                        </div>
-                        <div className="md:col-span-2">
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">School UPI ID (For Student Portal UPI QR Fee Collection)</label>
-                          <input type="text" placeholder="e.g. schoolname@okaxis" value={school.upi_id || ''} onChange={(e) => setSchool({ ...school, upi_id: e.target.value })} className="input-editorial font-mono" />
-                        </div>
-                        <div className="md:col-span-2">
-                          <label className="text-xs text-[#57564F] font-semibold block mb-1">Full Postal Address</label>
-                          <textarea rows={3} value={school.address || ''} onChange={(e) => setSchool({ ...school, address: e.target.value })} className="input-editorial resize-none" />
-                        </div>
-                      </div>
-                      <button type="submit" disabled={isProcessing} className="btn-pink w-full py-3.5 text-sm flex justify-center items-center gap-2">
-                        {isProcessing ? <Loader2 className="animate-spin" size={17} /> : <Save size={17} />}
-                        Save School Settings
-                      </button>
-                    </form>
+                <div className="flex flex-wrap justify-between items-center gap-3">
+                  <div>
+                    <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">School Profile</h1>
+                    <p className="text-xs text-ink-muted mt-0.5">
+                      Official registration &amp; technical settings are managed by the system developer.
+                    </p>
                   </div>
-                ) : (
-                  <div className="editorial-panel rounded-2xl overflow-hidden">
-                    <div className="h-44 w-full bg-[#0E1F1C] relative overflow-hidden">
-                      {school.cover_url ? (
-                        <img
-                          src={normalizeImageUrl(school.cover_url, 1600)}
-                          referrerPolicy="no-referrer"
-                          onError={handleImgError(school.cover_url, false)}
-                          alt="School Cover"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-[#0E1F1C] via-[#13322C] to-[#0D6E5E]/80" />
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0E1F1C]/85 via-[#0E1F1C]/30 to-transparent" />
-                      <span className="absolute top-4 right-4 bg-[#0D6E5E] text-white px-3 py-1 rounded-lg text-[10px] font-semibold flex items-center gap-1 shadow-sm border border-teal-400/25">
-                        <BadgeCheck size={13} /> Verified Campus
-                      </span>
-                    </div>
-
-                    <div className="px-6 sm:px-8 pb-6 -mt-14 relative flex flex-col sm:flex-row gap-5 items-center sm:items-end border-b border-[#162420]/10">
-                      <div className="w-28 h-28 rounded-3xl border-4 border-[#FFFFFF] bg-[#162420] shadow-editorial-lg flex items-center justify-center overflow-hidden shrink-0">
-                        {school.logo_url ? <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-full h-full object-contain bg-white p-1" /> : <School className="text-[#F3F5F7]" size={44} />}
-                      </div>
-                      <div className="text-center sm:text-left pb-1">
-                        <h2 className="text-2xl font-sans tracking-tight font-extrabold text-[#162420]">{school.school_name || 'School Name Not Set'}</h2>
-                        <p className="text-xs text-[#57564F] mt-1 flex items-center justify-center sm:justify-start gap-1">
-                          <MapPin size={13} className="text-[#0D6E5E]" /> {school.address || 'Address not configured'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 p-6 sm:p-8">
-                      <div className="bg-[#F6F8FA] border border-[#162420]/15 p-5 rounded-2xl space-y-3.5 text-xs">
-                        <h4 className="uppercase tracking-widest font-bold text-[#57564F] border-b border-[#162420]/10 pb-2">Contact</h4>
-                        <p className="flex items-center gap-2.5"><PhoneCall size={15} className="text-[#0D6E5E]" /> <strong>{school.phone || 'N/A'}</strong></p>
-                        <p className="flex items-center gap-2.5"><Phone size={15} className="text-[#162420]" /> <span>{school.alternate_phone || 'N/A'}</span></p>
-                        <p className="flex items-center gap-2.5"><Mail size={15} className="text-[#0D6E5E]" /> <span>{school.email || 'N/A'}</span></p>
-                        <p className="flex items-center gap-2.5"><Globe size={15} className="text-[#162420]" /> <span>{school.website || 'N/A'}</span></p>
-                        <p className="flex items-center gap-2.5"><Key size={15} className="text-[#0D6E5E]" /> <span className="font-mono font-bold">{school.upi_id || 'UPI ID not set'}</span></p>
-                      </div>
-
-                      <div className="bg-[#F6F8FA] border border-[#162420]/15 p-5 rounded-2xl space-y-3.5 text-xs">
-                        <h4 className="uppercase tracking-widest font-bold text-[#57564F] border-b border-[#162420]/10 pb-2">Academic</h4>
-                        <p className="flex items-center gap-2.5"><FileText size={15} className="text-[#0D6E5E]" /> Reg: <strong>{school.reg_no || 'N/A'}</strong></p>
-                        <p className="flex items-center gap-2.5"><BookOpen size={15} className="text-[#162420]" /> Board: <strong>{school.board || 'N/A'}</strong></p>
-                        <p className="flex items-center gap-2.5"><Globe size={15} className="text-[#0D6E5E]" /> Medium: <strong>{school.medium || 'N/A'}</strong></p>
-                        <p className="flex items-center gap-2.5"><Calendar size={15} className="text-[#162420]" /> Estd: <strong>{school.estd_year || 'N/A'}</strong></p>
-                      </div>
-
-                      <div className="forest-panel p-5 rounded-2xl flex flex-col justify-between text-xs">
-                        <div className="space-y-3">
-                          <h4 className="uppercase tracking-widest font-bold text-[#F3F5F7]/70 border-b border-[#F3F5F7]/15 pb-2">Administration</h4>
-                          <p className="flex items-center gap-2.5"><UserCheck size={15} className="text-[#0D6E5E]" /> Principal: <strong className="text-[#FFFFFF]">{school.principal_name || 'N/A'}</strong></p>
-                        </div>
-                        <div className="mt-5 p-4 rounded-xl bg-[#1E302B]/70 border border-[#F3F5F7]/15">
-                          <p className="text-[10px] uppercase font-bold text-[#5EEAD4]">Campus Snapshot</p>
-                          <p className="text-[#F3F5F7]/90 mt-1">Active Students: <strong className="text-white">{activeStudentsList.length}</strong></p>
-                          <p className="text-[#F3F5F7]/90 mt-0.5">Active Classes: <strong className="text-white">{activeClasses.length}</strong></p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {!teacherSession && (
-                  <div className="bg-rose-50/70 border border-rose-200 rounded-3xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <div className="p-2.5 rounded-2xl bg-rose-600 text-white shrink-0">
-                        <RotateCcw size={18} />
-                      </div>
-                      <div>
-                        <h4 className="font-sans tracking-tight text-lg font-bold text-rose-950">Reset Test Data / Factory Reset</h4>
-                        <p className="text-xs text-rose-800/80 mt-0.5">
-                          Test students, fee collections, attendance ba shob data clear kore fresh vabe shuru koro (Admin password required).
-                        </p>
-                      </div>
-                    </div>
+                  {isDeveloper ? (
                     <button
                       type="button"
-                      onClick={() => setIsResetModalOpen(true)}
-                      className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-5 py-2.5 rounded-full text-xs flex items-center gap-2 shrink-0 shadow-md transition"
+                      onClick={() => setActiveTab('developer')}
+                      className="btn-primary px-5 py-2 text-xs flex items-center gap-1.5"
                     >
-                      <RotateCcw size={14} /> Open System Reset
+                      <Terminal size={14} /> Edit in Developer Console
                     </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface border border-line-subtle text-xs font-semibold text-ink-secondary">
+                      <Lock size={13} className="text-accent" /> Read-Only · Managed by Developer
+                    </span>
+                  )}
+                </div>
+
+                <div className="editorial-panel rounded-2xl overflow-hidden">
+                  <div className="h-44 w-full bg-[#0E1F1C] relative overflow-hidden">
+                    {school.cover_url ? (
+                      <img
+                        src={normalizeImageUrl(school.cover_url, 1600)}
+                        referrerPolicy="no-referrer"
+                        onError={handleImgError(school.cover_url, false)}
+                        alt="School Cover"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-[#0E1F1C] via-[#13322C] to-[#0D6E5E]/80" />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0E1F1C]/85 via-[#0E1F1C]/30 to-transparent" />
+                    <span className="absolute top-4 right-4 bg-[#0D6E5E] text-white px-3 py-1 rounded-lg text-[10px] font-semibold flex items-center gap-1 shadow-sm border border-teal-400/25">
+                      <BadgeCheck size={13} /> Verified Campus
+                    </span>
                   </div>
-                )}
+
+                  <div className="px-6 sm:px-8 pb-6 -mt-14 relative flex flex-col sm:flex-row gap-5 items-center sm:items-end border-b border-line-subtle">
+                    <div className="w-28 h-28 rounded-3xl border-4 border-surface bg-[#0E1F1C] shadow-elevated flex items-center justify-center overflow-hidden shrink-0">
+                      {school.logo_url ? <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-full h-full object-contain bg-white p-1" /> : <School className="text-[#F3F5F7]" size={44} />}
+                    </div>
+                    <div className="text-center sm:text-left pb-1 flex-1 min-w-0">
+                      <h2 className="text-2xl font-sans tracking-tight font-extrabold text-ink truncate">{school.school_name || 'School Name Not Set'}</h2>
+                      <p className="text-xs text-ink-secondary mt-1 flex items-center justify-center sm:justify-start gap-1">
+                        <MapPin size={13} className="text-accent shrink-0" /> {school.address || 'Address not configured'}
+                      </p>
+                    </div>
+                    <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-accent-soft text-accent-text font-mono shrink-0">
+                      {devConfig.client_code || school.client_code || 'IMS-SCH-001'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 p-6 sm:p-8">
+                    <div className="bg-surface-muted border border-line-subtle p-5 rounded-2xl space-y-3.5 text-xs">
+                      <h4 className="uppercase tracking-widest font-bold text-ink-muted border-b border-line-subtle pb-2">Contact</h4>
+                      <p className="flex items-center gap-2.5 text-ink"><PhoneCall size={15} className="text-accent" /> <strong>{school.phone || 'N/A'}</strong></p>
+                      <p className="flex items-center gap-2.5 text-ink-secondary"><Phone size={15} className="text-ink-muted" /> <span>{school.alternate_phone || 'N/A'}</span></p>
+                      <p className="flex items-center gap-2.5 text-ink-secondary"><Mail size={15} className="text-accent" /> <span>{school.email || 'N/A'}</span></p>
+                      <p className="flex items-center gap-2.5 text-ink-secondary"><Globe size={15} className="text-ink-muted" /> <span>{school.website || 'N/A'}</span></p>
+                      <p className="flex items-center gap-2.5 text-ink"><Key size={15} className="text-accent" /> <span className="font-mono font-bold">{school.upi_id || 'UPI ID not set'}</span></p>
+                    </div>
+
+                    <div className="bg-surface-muted border border-line-subtle p-5 rounded-2xl space-y-3.5 text-xs">
+                      <h4 className="uppercase tracking-widest font-bold text-ink-muted border-b border-line-subtle pb-2">Academic &amp; Registration</h4>
+                      <p className="flex items-center gap-2.5 text-ink"><FileText size={15} className="text-accent" /> Reg: <strong>{school.reg_no || 'N/A'}</strong></p>
+                      <p className="flex items-center gap-2.5 text-ink"><BookOpen size={15} className="text-ink-muted" /> Board: <strong>{school.board || 'N/A'}</strong></p>
+                      <p className="flex items-center gap-2.5 text-ink"><Globe size={15} className="text-accent" /> Medium: <strong>{school.medium || 'N/A'}</strong></p>
+                      <p className="flex items-center gap-2.5 text-ink"><Calendar size={15} className="text-ink-muted" /> Estd: <strong>{school.estd_year || 'N/A'}</strong></p>
+                      <p className="flex items-center gap-2.5 text-ink"><UserCheck size={15} className="text-accent" /> Principal: <strong>{school.principal_name || 'N/A'}</strong></p>
+                    </div>
+
+                    <div className="forest-panel p-5 rounded-2xl flex flex-col justify-between text-xs">
+                      <div className="space-y-2.5">
+                        <h4 className="uppercase tracking-widest font-bold text-slate-300/75 border-b border-white/15 pb-2">Software License</h4>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-300/80">Plan</span>
+                          <span className="font-bold text-teal-300">{devConfig.license_plan || 'Pro'}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-300/80">Status</span>
+                          <span className="font-bold uppercase text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200">
+                            {effectiveLicenseStatus.replace('_', ' ')}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-300/80">Valid Until</span>
+                          <span className="font-mono text-white">{devConfig.license_expiry || 'Perpetual'}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-300/80">Active Modules</span>
+                          <span className="font-bold text-white">
+                            {DEVELOPER_MODULE_CATALOG.filter((m) => devConfig.enabled_modules?.[m.key] !== false).length} / {DEVELOPER_MODULE_CATALOG.length}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mt-4 p-3.5 rounded-xl bg-white/[0.06] border border-white/10">
+                        <p className="text-[10px] uppercase font-bold text-teal-300">Campus Snapshot</p>
+                        <p className="text-slate-200 mt-1">Active Students: <strong className="text-white">{activeStudentsList.length}</strong></p>
+                        <p className="text-slate-200 mt-0.5">Active Classes: <strong className="text-white">{activeClasses.length}</strong></p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Technical Support Card (Explains read-only lock politely to School Admin) */}
+                <div className="editorial-panel rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <span className="p-2.5 rounded-xl bg-accent-soft text-accent shrink-0">
+                      <LifeBuoy size={18} />
+                    </span>
+                    <div>
+                      <h4 className="text-sm font-bold text-ink">Need to Update School Details, UPI ID, or Modules?</h4>
+                      <p className="text-xs text-ink-muted mt-0.5">
+                        For data safety &amp; license integrity, technical configuration and school registration can only be modified by{' '}
+                        <strong className="text-ink">{devConfig.dev_support_name || 'System Developer'}</strong>.
+                      </p>
+                      {devConfig.license_note && (
+                        <p className="text-[11px] text-accent font-medium mt-1">{devConfig.license_note}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {devConfig.dev_support_phone && (
+                      <a
+                        href={`tel:${devConfig.dev_support_phone}`}
+                        className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"
+                      >
+                        <PhoneCall size={13} /> Call Support
+                      </a>
+                    )}
+                    {devConfig.dev_support_email && (
+                      <a
+                        href={`mailto:${devConfig.dev_support_email}`}
+                        className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"
+                      >
+                        <Mail size={13} /> Email
+                      </a>
+                    )}
+                    {!isDeveloper && (
+                      <button
+                        type="button"
+                        onClick={() => setIsDevUnlockOpen(true)}
+                        className="btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
+                      >
+                        <Terminal size={13} /> Developer Unlock
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </main>

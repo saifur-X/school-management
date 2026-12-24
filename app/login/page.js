@@ -7,10 +7,16 @@ import { useRouter } from 'next/navigation';
 import {
   School, User, Lock, Phone, Mail, Loader2, ShieldCheck,
   GraduationCap, Briefcase, AlertCircle, ArrowRight, Eye, EyeOff,
-  MapPin, PhoneCall, CheckCircle2,
+  MapPin, PhoneCall, CheckCircle2, Terminal, AlertTriangle,
 } from 'lucide-react';
 import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
 import ThemeToggle from '../../components/ThemeToggle';
+import DeveloperUnlockModal from '../../components/DeveloperUnlockModal';
+import {
+  loadDeveloperControls,
+  getEffectiveLicenseStatus,
+  DEFAULT_DEVELOPER_CONTROLS,
+} from '../../lib/developerControl';
 
 export default function Login() {
   const router = useRouter();
@@ -21,6 +27,8 @@ export default function Login() {
   const [loadingText, setLoadingText] = useState('Signing in...');
   const [errorMsg, setErrorMsg] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [isDevModalOpen, setIsDevModalOpen] = useState(false);
+  const [devStatus, setDevStatus] = useState(DEFAULT_DEVELOPER_CONTROLS);
 
   const [schoolLoaded, setSchoolLoaded] = useState(false);
   const [schoolBrand, setSchoolBrand] = useState({
@@ -71,11 +79,14 @@ export default function Login() {
 
     const loadBrand = async () => {
       try {
-        const { data } = await supabase
-          .from('school_settings')
-          .select('school_name, logo_url, address, phone, board, estd_year')
-          .eq('id', 1)
-          .maybeSingle();
+        const [{ data }, devRes] = await Promise.all([
+          supabase
+            .from('school_settings')
+            .select('school_name, logo_url, address, phone, board, estd_year')
+            .eq('id', 1)
+            .maybeSingle(),
+          loadDeveloperControls(),
+        ]);
         if (isMounted) {
           if (data) {
             setSchoolBrand(data);
@@ -83,6 +94,7 @@ export default function Login() {
               localStorage.setItem('school_brand_cache', JSON.stringify(data));
             } catch (_) {}
           }
+          if (devRes?.config) setDevStatus(devRes.config);
           setSchoolLoaded(true);
         }
       } catch (_) {
@@ -437,9 +449,38 @@ export default function Login() {
         </form>
       )}
 
-      <div className="mt-6 pt-4 border-t border-line-subtle flex items-center justify-center gap-2 text-[11px] text-ink-muted font-medium">
-        <ShieldCheck size={14} className="text-accent" />
-        <span>Role-based encrypted portal access</span>
+      {(devStatus?.maintenance_mode || getEffectiveLicenseStatus(devStatus) === 'suspended') && (
+        <div
+          role="status"
+          className="bg-amber-50 border border-amber-300 text-amber-950 px-3.5 py-2.5 rounded-xl text-[11.5px] font-medium mb-4 flex items-start gap-2"
+        >
+          <AlertTriangle size={15} className="shrink-0 text-amber-700 mt-0.5" />
+          <div>
+            <p className="font-bold">
+              {devStatus.maintenance_mode ? 'Maintenance Mode Active' : 'License Suspended'}
+            </p>
+            <p className="text-amber-900/80 mt-0.5">
+              {devStatus.maintenance_mode
+                ? devStatus.maintenance_message
+                : 'Portal is temporarily paused. All school data is 100% safe. Contact the developer to reactivate.'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-6 pt-4 border-t border-line-subtle flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted font-medium">
+        <span className="inline-flex items-center gap-1.5">
+          <ShieldCheck size={14} className="text-accent" />
+          <span>Role-based encrypted access</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => setIsDevModalOpen(true)}
+          className="inline-flex items-center gap-1 text-ink-muted hover:text-accent font-semibold transition"
+        >
+          <Terminal size={12} />
+          <span>Developer Console</span>
+        </button>
       </div>
     </div>
   );
@@ -585,6 +626,15 @@ export default function Login() {
           </div>
         </div>
       )}
+
+      <DeveloperUnlockModal
+        isOpen={isDevModalOpen}
+        onClose={() => setIsDevModalOpen(false)}
+        initialConfig={devStatus}
+        onUnlocked={() => {
+          router.replace('/?tab=developer');
+        }}
+      />
     </div>
   );
 }
