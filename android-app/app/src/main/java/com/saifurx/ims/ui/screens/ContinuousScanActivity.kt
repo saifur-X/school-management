@@ -1,5 +1,7 @@
 package com.saifurx.ims.ui.screens
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -8,6 +10,9 @@ import android.media.ToneGenerator
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -29,6 +34,7 @@ class ContinuousScanActivity : ComponentActivity() {
     private lateinit var barcodeView: DecoratedBarcodeView
     private lateinit var statusBanner: TextView
     private lateinit var counterView: TextView
+    private var laserAnimator: ObjectAnimator? = null
     private val lastScanTimes = HashMap<String, Long>()
     private var scanCount = 0
     private var toneGen: ToneGenerator? = null
@@ -55,7 +61,7 @@ class ContinuousScanActivity : ComponentActivity() {
                     BarcodeFormat.EAN_13
                 )
             )
-            setStatusText("Rapid-Fire Attendance: Point at student/staff ID barcodes")
+            setStatusText("")
         }
         root.addView(
             barcodeView,
@@ -69,12 +75,59 @@ class ContinuousScanActivity : ComponentActivity() {
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
         }
 
-        // Top HUD bar with live scan counter + Done button
+        // Centered glowing viewfinder frame with animated laser scan line
+        val frameSize = dp(268)
+        val viewfinderFrame = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(2), 0xCC5EEAD4.toInt())
+            }
+        }
+        val laserLine = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0x005EEAD4, 0xFF5EEAD4.toInt(), 0xFFFFFFFF.toInt(), 0xFF5EEAD4.toInt(), 0x005EEAD4)
+            ).apply {
+                cornerRadius = dp(4).toFloat()
+            }
+        }
+        val laserLp = FrameLayout.LayoutParams(
+            frameSize - dp(28),
+            dp(3),
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        ).apply {
+            topMargin = dp(18)
+        }
+        viewfinderFrame.addView(laserLine, laserLp)
+
+        root.addView(
+            viewfinderFrame,
+            FrameLayout.LayoutParams(frameSize, frameSize, Gravity.CENTER)
+        )
+
+        laserAnimator = ObjectAnimator.ofFloat(
+            laserLine,
+            View.TRANSLATION_Y,
+            0f,
+            (frameSize - dp(40)).toFloat()
+        ).apply {
+            duration = 1750L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
+        }
+
+        // Top HUD bar with Deep Pine glass look, live scan counter + Done button
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(42), dp(16), dp(14))
-            setBackgroundColor(0xCC162420.toInt())
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xEB0E1F1C.toInt(), 0xCC0E1F1C.toInt())
+            )
         }
 
         val titleCol = LinearLayout(this).apply {
@@ -85,12 +138,13 @@ class ContinuousScanActivity : ComponentActivity() {
             text = "RAPID-FIRE SCANNER"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            letterSpacing = 0.04f
             typeface = Typeface.DEFAULT_BOLD
         }
         counterView = TextView(this).apply {
             text = "Marked Present: 0"
             setTextColor(0xFF5EEAD4.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
         }
         titleCol.addView(titleTv)
@@ -102,10 +156,11 @@ class ContinuousScanActivity : ComponentActivity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             background = GradientDrawable().apply {
-                setColor(0xFF0F6B5D.toInt())
+                setColor(0xFF0D6E5E.toInt())
                 cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), 0x805EEAD4.toInt())
             }
-            setPadding(dp(18), dp(6), dp(18), dp(6))
+            setPadding(dp(20), dp(6), dp(20), dp(6))
             setOnClickListener { finish() }
         }
 
@@ -122,16 +177,16 @@ class ContinuousScanActivity : ComponentActivity() {
 
         // Bottom Live Feedback Banner
         statusBanner = TextView(this).apply {
-            text = "Ready — Hold ID cards one by one in front of camera"
-            setTextColor(0xFFF6F6F3.toInt())
+            text = "Ready — Align student or staff ID card inside the frame"
+            setTextColor(0xFFF3F5F7.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(16), dp(14), dp(16), dp(14))
             background = GradientDrawable().apply {
-                setColor(0xE6162420.toInt())
+                setColor(0xD90E1F1C.toInt())
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), 0xFF0F6B5D.toInt())
+                setStroke(dp(1), 0x992DD4BF.toInt())
             }
         }
         val bannerLp = FrameLayout.LayoutParams(
@@ -168,8 +223,36 @@ class ContinuousScanActivity : ComponentActivity() {
                     counterView.text = "Marked Present: $scanCount"
                     statusBanner.text = msg
                     statusBanner.background = GradientDrawable().apply {
-                        setColor(if (matched) 0xEB047857.toInt() else 0xEBBE123C.toInt())
+                        setColor(if (matched) 0xEE0D6E5E.toInt() else 0xEBBE123C.toInt())
                         cornerRadius = dp(18).toFloat()
+                        setStroke(dp(1), if (matched) 0xFF5EEAD4.toInt() else 0x80FFFFFF.toInt())
+                    }
+                    // Tactile confirmation pulse on viewfinder, banner & counter
+                    viewfinderFrame.background = GradientDrawable().apply {
+                        setColor(if (matched) 0x222DD4BF else 0x22F43F5E)
+                        cornerRadius = dp(24).toFloat()
+                        setStroke(dp(3), if (matched) 0xFF5EEAD4.toInt() else 0xFFFB7185.toInt())
+                    }
+                    statusBanner.animate().cancel()
+                    statusBanner.scaleX = 0.94f
+                    statusBanner.scaleY = 0.94f
+                    statusBanner.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(240L)
+                        .setInterpolator(OvershootInterpolator(1.8f))
+                        .start()
+
+                    if (matched) {
+                        counterView.animate().cancel()
+                        counterView.scaleX = 1.18f
+                        counterView.scaleY = 1.18f
+                        counterView.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(220L)
+                            .setInterpolator(OvershootInterpolator(1.6f))
+                            .start()
                     }
                 }
             }
@@ -179,14 +262,17 @@ class ContinuousScanActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         barcodeView.resume()
+        laserAnimator?.resume()
     }
 
     override fun onPause() {
-        super.onPause()
+        laserAnimator?.pause()
         barcodeView.pause()
+        super.onPause()
     }
 
     override fun onDestroy() {
+        laserAnimator?.cancel()
         onLiveScan = null
         try {
             toneGen?.release()

@@ -2,6 +2,7 @@ package com.saifurx.ims.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -19,6 +20,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -55,7 +59,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -79,6 +86,253 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToLong
 
+/**
+ * Tactile spring press scale micro-interaction for cards, tiles, and buttons.
+ */
+fun Modifier.bouncyPress(
+    pressedScale: Float = 0.96f,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "bouncyScale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            enabled = enabled,
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick
+        )
+}
+
+/**
+ * Subtle breathing live indicator dot with expanding ripple ring.
+ */
+@Composable
+fun PulseLiveDot(
+    color: Color = Color(0xFF2DD4BF),
+    size: Dp = 8.dp,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "liveDotPulse")
+    val ringScale by infinite.animateFloat(
+        initialValue = 1f,
+        targetValue = 2.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "dotRingScale"
+    )
+    val ringAlpha by infinite.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "dotRingAlpha"
+    )
+    Box(modifier = modifier.size(size * 2.2f), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = ringScale
+                    scaleY = ringScale
+                    alpha = ringAlpha
+                }
+                .clip(CircleShape)
+                .background(color)
+        )
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(color)
+        )
+    }
+}
+
+/**
+ * Animated progress bar with smooth fill and traveling glossy sheen.
+ */
+@Composable
+fun ShimmerProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    height: Dp = 8.dp,
+    trackColor: Color = Color(0x2BFFFFFF),
+    fillStart: Color = Color(0xFF149A84),
+    fillEnd: Color = Color(0xFF5EEAD4)
+) {
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { started = true }
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (started) progress.coerceIn(0.03f, 1f) else 0f,
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "progFill"
+    )
+
+    val sheenTransition = rememberInfiniteTransition(label = "progSheen")
+    val sheenOffset by sheenTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, delayMillis = 800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sheenX"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(CircleShape)
+            .background(trackColor)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(animatedProgress)
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .background(
+                    Brush.horizontalGradient(colors = listOf(fillStart, fillEnd))
+                )
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                val centerX = sheenOffset * widthPx
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.42f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(centerX - 60f, 0f),
+                                end = Offset(centerX + 60f, 0f)
+                            )
+                        )
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Branded animated crest splash loader with concentric pulsing rings.
+ */
+@Composable
+fun BrandSplashLoader(
+    label: String = "i MS Portal",
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalImsPalette.current
+    val infinite = rememberInfiniteTransition(label = "brandBoot")
+    val outerScale by infinite.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.45f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "outerScale"
+    )
+    val outerAlpha by infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "outerAlpha"
+    )
+    val emblemBreath by infinite.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "emblemBreath"
+    )
+
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(modifier = Modifier.size(116.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .graphicsLayer {
+                        scaleX = outerScale
+                        scaleY = outerScale
+                        alpha = outerAlpha
+                    }
+                    .clip(CircleShape)
+                    .border(2.dp, palette.accentGlow, CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .graphicsLayer {
+                        scaleX = emblemBreath
+                        scaleY = emblemBreath
+                    }
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(palette.forestBg, palette.forestBgEnd)
+                        )
+                    )
+                    .border(1.5.dp, palette.accentGlow.copy(alpha = 0.55f), RoundedCornerShape(22.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.School,
+                    contentDescription = "i MS",
+                    tint = Color(0xFF5EEAD4),
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = label,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp,
+            color = palette.textPrimary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Preparing your workspace...",
+            fontSize = 12.sp,
+            color = palette.textMuted
+        )
+    }
+}
+
 @Composable
 fun StaggeredEntrance(
     index: Int,
@@ -87,7 +341,7 @@ fun StaggeredEntrance(
 ) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(index * 60L)
+        delay(index * 55L)
         visible = true
     }
     val alpha by animateFloatAsState(
@@ -96,14 +350,27 @@ fun StaggeredEntrance(
         label = "staggerAlpha"
     )
     val offsetY by animateFloatAsState(
-        targetValue = if (visible) 0f else 36f,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        targetValue = if (visible) 0f else 28f,
+        animationSpec = spring(
+            dampingRatio = 0.82f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
         label = "staggerY"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (visible) 1f else 0.97f,
+        animationSpec = spring(
+            dampingRatio = 0.82f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "staggerScale"
     )
     Box(
         modifier = modifier.graphicsLayer {
             this.alpha = alpha
             this.translationY = offsetY
+            this.scaleX = scale
+            this.scaleY = scale
         }
     ) {
         content()
@@ -127,7 +394,7 @@ fun AnimatedCounterText(
 
     val animated by animateFloatAsState(
         targetValue = if (started) targetValue.toFloat() else 0f,
-        animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing),
         label = "counterAnim"
     )
 
@@ -144,6 +411,7 @@ fun AnimatedCounterText(
         fontSize = fontSize,
         fontWeight = fontWeight,
         fontFamily = fontFamily,
+        style = tnumStyle(),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
@@ -157,16 +425,21 @@ fun SlidingThemeToggle(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalImsPalette.current
-    val trackWidth = 136.dp
+    val trackWidth = 138.dp
     val trackHeight = 34.dp
+    val iconRotation by animateFloatAsState(
+        targetValue = if (isDark) 360f else 0f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow),
+        label = "themeIconRot"
+    )
 
     BoxWithConstraints(
         modifier = modifier
             .width(trackWidth)
             .height(trackHeight)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(11.dp))
             .background(palette.chipBg)
-            .border(1.dp, palette.border, CircleShape)
+            .border(0.8.dp, palette.border, RoundedCornerShape(11.dp))
             .padding(3.dp)
     ) {
         val slotWidth = maxWidth / 2
@@ -184,7 +457,7 @@ fun SlidingThemeToggle(
                 .offset(x = pillOffset)
                 .width(slotWidth)
                 .fillMaxHeight()
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (isDark) palette.hotPink else palette.forestBg)
         )
 
@@ -193,7 +466,7 @@ fun SlidingThemeToggle(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable { onSelect(ThemePreference.LIGHT) },
                 contentAlignment = Alignment.Center
             ) {
@@ -205,12 +478,14 @@ fun SlidingThemeToggle(
                         imageVector = Icons.Rounded.LightMode,
                         contentDescription = "Light theme",
                         tint = if (!isDark) Color(0xFF5EEAD4) else palette.textSecondary,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier
+                            .size(13.dp)
+                            .graphicsLayer { rotationZ = if (!isDark) iconRotation else 0f }
                     )
                     Text(
                         text = "Light",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (!isDark) Color(0xFFF8FAFC) else palette.textSecondary
                     )
                 }
@@ -219,7 +494,7 @@ fun SlidingThemeToggle(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable { onSelect(ThemePreference.DARK) },
                 contentAlignment = Alignment.Center
             ) {
@@ -231,12 +506,14 @@ fun SlidingThemeToggle(
                         imageVector = Icons.Rounded.DarkMode,
                         contentDescription = "Dark theme",
                         tint = if (isDark) Color.White else palette.textSecondary,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier
+                            .size(13.dp)
+                            .graphicsLayer { rotationZ = if (isDark) iconRotation else 0f }
                     )
                     Text(
                         text = "Dark",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = if (isDark) Color.White else palette.textSecondary
                     )
                 }
@@ -266,12 +543,12 @@ fun LiveClockPill(modifier: Modifier = Modifier) {
 
     Surface(
         modifier = modifier,
-        shape = CircleShape,
+        shape = RoundedCornerShape(10.dp),
         color = palette.card,
-        border = BorderStroke(1.dp, palette.border)
+        border = BorderStroke(0.8.dp, palette.border)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -345,18 +622,23 @@ fun SchoolLogoAvatar(
 
 @Composable
 private fun DefaultSchoolIconBox(size: Dp, cornerRadius: Dp) {
+    val palette = LocalImsPalette.current
     Box(
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(Color(0xFF162420))
-            .border(1.dp, Color(0x772DD4BF), RoundedCornerShape(cornerRadius)),
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(palette.forestBg, palette.forestBgEnd)
+                )
+            )
+            .border(1.dp, Color(0x882DD4BF), RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Rounded.School,
             contentDescription = "i MS",
-            tint = Color(0xFFF8FAFC),
+            tint = Color(0xFF5EEAD4),
             modifier = Modifier.size(size * 0.54f)
         )
     }
@@ -383,7 +665,7 @@ fun PersonAvatar(
                 .size(size)
                 .clip(shape)
                 .background(palette.chipBg)
-                .border(if (isCircle) 2.5.dp else 1.5.dp, bColor, shape),
+                .border(if (isCircle) 2.5.dp else 1.2.dp, bColor, shape),
             error = { DefaultPersonIconBox(size = size, shape = shape) },
             loading = { DefaultPersonIconBox(size = size, shape = shape) }
         )
@@ -422,7 +704,7 @@ fun FloatingEmptyState(
     val infinite = rememberInfiniteTransition(label = "emptyFloat")
     val floatY by infinite.animateFloat(
         initialValue = 0f,
-        targetValue = -10f,
+        targetValue = -8f,
         animationSpec = infiniteRepeatable(
             animation = tween(1600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -430,7 +712,7 @@ fun FloatingEmptyState(
         label = "floatY"
     )
     val breatheAlpha by infinite.animateFloat(
-        initialValue = 0.85f,
+        initialValue = 0.88f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(1800, easing = FastOutSlowInEasing),
@@ -442,9 +724,9 @@ fun FloatingEmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(palette.cardAlt)
-            .border(1.dp, palette.border, RoundedCornerShape(20.dp))
+            .border(0.8.dp, palette.border, RoundedCornerShape(18.dp))
             .padding(vertical = 28.dp, horizontal = 20.dp)
             .graphicsLayer { alpha = breatheAlpha },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -454,15 +736,16 @@ fun FloatingEmptyState(
             modifier = Modifier
                 .graphicsLayer { translationY = floatY }
                 .size(48.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(palette.chipBg),
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.pinkTintBg)
+                .border(0.8.dp, palette.hotPink.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = palette.hotPink,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(23.dp)
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
@@ -503,15 +786,15 @@ fun ToastBanner(
 
     AnimatedVisibility(
         visible = message != null,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        enter = slideInVertically { it } + fadeIn(tween(220)),
+        exit = slideOutVertically { it } + fadeOut(tween(180)),
         modifier = modifier
     ) {
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = if (isError) Color(0xFFBE123C) else Color(0xFF162420),
-            border = BorderStroke(0.8.dp, if (isError) Color(0x55FFFFFF) else Color(0x662DD4BF)),
-            shadowElevation = 6.dp
+            color = if (isError) Color(0xFFBE123C) else Color(0xFF0E1F1C),
+            border = BorderStroke(0.9.dp, if (isError) Color(0x55FFFFFF) else Color(0x772DD4BF)),
+            shadowElevation = 8.dp
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
@@ -526,7 +809,7 @@ fun ToastBanner(
                 )
                 Text(
                     text = message.orEmpty(),
-                    color = Color(0xFFF6F6F3),
+                    color = Color(0xFFF8FAFC),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f, fill = false),

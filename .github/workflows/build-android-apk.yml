@@ -106,18 +106,15 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Native Android App (v2.9.0 — Stripe & RazorpayX SaaS ERP Redesign (Whisper Pearl + Graphite + Stripe Indigo))"
+          name: "i MS Native Android App (v5.2.0 — Animated Pine & Teal SaaS ERP Redesign)"
           body: |
-            100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal**.
-            - Built-in Android Fingerprint / Biometric App Lock on launch (with Screen Lock PIN/Pattern fallback & ON/OFF toggle)
-            - Auto-connected to Supabase out of the box (no manual server setup needed)
-            - Multi-role Login (Admin, Teacher/Staff, Student) with 9-module real-time permission toggles
-            - Rapid-Fire Continuous Camera Barcode Attendance + WhatsApp Absent Alerts + Monthly 75% Register
-            - Students Directory, Bulk Promotion, CSV Import/Export, TC, Bonafide & Character Certificate PDFs
-            - ERP Fee Billing, UPI QR Student Payments (with Gmail Auto-Verifier), WhatsApp Fee Due Reminders & Receipts
-            - Accounts Expense Cashbook (P&L PDF) & Staff Salary Payroll (Payslip PDF)
-            - Mark Entry with Auto Class Rank, Individual/Bulk Marksheets & Master Broadsheet PDFs
-            - Single & Bulk A4 Exam Admit Cards (2/page) + Student & Staff ISO CR80 PVC ID Cards (Single & Bulk 9/A4)
-            - Homework/Study Notes, Weekly Class Timetable PDF & System Reset
+            100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal** — synced with the v5.1+ Web ERP design system with fluid Compose animations.
+            - New floating capsule bottom navigation bar with spring-sliding pill & icon bounce
+            - Smooth `AnimatedContent` screen transitions across all tabs & role login forms
+            - Ambient animated brand splash loader, dual radar biometric lock rings, & time-aware hero greeting
+            - Animated gradient revenue card with shimmering progress bar & staggered growing chart bars
+            - Tactile spring press micro-interactions across quick actions, cards, and buttons
+            - Upgraded Rapid-Fire Camera Barcode Scanner with animated glowing laser viewfinder & scan flash feedback
+            - Built-in Fingerprint / Biometric App Lock, Smart Attendance, UPI OCR Auto-Verifier, ERP Billing, Mark Entry, Admit Cards, PVC ID Cards, Payroll & Notice PDFs
           files: dist-apk/i-MS-Native-Android.apk
           make_latest: true

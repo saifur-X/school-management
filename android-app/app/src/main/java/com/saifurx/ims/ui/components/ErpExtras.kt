@@ -119,12 +119,14 @@ fun SyncStatusPill(
                 strokeWidth = 1.6.dp,
                 modifier = Modifier.size(10.dp)
             )
+        } else if (lastSyncedAtMs > 0L) {
+            PulseLiveDot(color = palette.emeraldText, size = 5.dp)
         } else {
             Box(
                 modifier = Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(if (lastSyncedAtMs > 0L) palette.emeraldText else palette.amberText)
+                    .background(palette.amberText)
             )
         }
         Text(
@@ -151,8 +153,8 @@ fun ShimmerBox(
     cornerRadius: Dp = 12.dp
 ) {
     val palette = LocalImsPalette.current
-    val baseCol = if (palette.isDark) Color(0xFF1F1F1D) else Color(0xFFEBEBE4)
-    val hiCol = if (palette.isDark) Color(0xFF2B2B27) else Color(0xFFF4F4EE)
+    val baseCol = if (palette.isDark) Color(0xFF172421) else Color(0xFFE5EAEE)
+    val hiCol = if (palette.isDark) Color(0xFF21332F) else Color(0xFFF3F6F8)
     val transition = rememberInfiniteTransition(label = "shimmer")
     val x by transition.animateFloat(
         initialValue = -200f,

@@ -150,8 +150,11 @@ fun StudentPortalScreen(
     LaunchedEffect(unpaidCategories, selectedFeeType) {
         val current = unpaidCategories.firstOrNull { it.feeType.equals(selectedFeeType, ignoreCase = true) }
         val activeCat = current ?: unpaidCategories.firstOrNull()
-        if (activeCat != null) {
-            if (current == null) selectedFeeType = activeCat.feeType
+        if (activeCat != null && current == null) {
+            selectedFeeType = activeCat.feeType
+            val suggested = activeCat.due.roundToLong()
+            if (suggested > 0L) payAmountStr = suggested.toString()
+        } else if (payAmountStr.isBlank() && activeCat != null) {
             val suggested = activeCat.due.roundToLong()
             if (suggested > 0L) payAmountStr = suggested.toString()
         }
@@ -282,45 +285,57 @@ fun StudentPortalScreen(
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = palette.forestBg,
-                    border = BorderStroke(1.dp, palette.forestBorder),
-                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, Color(0xFF2DD4BF).copy(alpha = 0.25f)),
+                    shadowElevation = if (palette.isDark) 0.dp else 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        PersonAvatar(photoUrl = student.photoUrl, size = 60.dp, borderColor = palette.hotPink)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = student.name,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.SansSerif,
-                                color = Color(0xFFFFFFFF),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${student.studentClass} · Roll #${student.rollNo}",
-                                fontSize = 12.sp,
-                                color = Color(0xFFE3E3DA)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(palette.hotPink)
-                                    .padding(horizontal = 10.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = "ID: ${student.uniqueId}",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = Color.White
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    colors = listOf(palette.forestBg, palette.forestBgEnd)
                                 )
+                            )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            PersonAvatar(photoUrl = student.photoUrl, size = 62.dp, borderColor = Color(0xFF5EEAD4))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = student.name,
+                                    fontSize = 18.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.2).sp,
+                                    fontFamily = FontFamily.SansSerif,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${student.studentClass} · Roll #${student.rollNo}",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFCCFBF1).copy(alpha = 0.85f)
+                                )
+                                Spacer(modifier = Modifier.height(7.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(palette.hotPink)
+                                        .border(0.8.dp, Color(0xFF5EEAD4).copy(alpha = 0.45f), CircleShape)
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "ID: ${student.uniqueId}",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
                     }

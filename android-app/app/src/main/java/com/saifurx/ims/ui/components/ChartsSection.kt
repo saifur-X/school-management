@@ -1,7 +1,9 @@
 package com.saifurx.ims.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -64,7 +68,7 @@ fun ClassStrengthChartCard(
         shape = RoundedCornerShape(18.dp),
         color = palette.card,
         border = BorderStroke(0.8.dp, palette.border),
-        shadowElevation = 0.dp
+        shadowElevation = if (palette.isDark) 0.dp else 1.dp
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
@@ -76,24 +80,31 @@ fun ClassStrengthChartCard(
                     Text(
                         text = "Class enrollment",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.SansSerif,
                         color = palette.textPrimary
                     )
                     Text(
-                        text = if (onClassClick != null) "Tap any bar to open class" else "Active students per class",
+                        text = if (onClassClick != null) "Tap any bar to open class list" else "Active students per class",
                         fontSize = 11.5.sp,
                         color = palette.textMuted,
                         modifier = Modifier.padding(top = 1.dp)
                     )
                 }
-                Text(
-                    text = "${data.size} classes",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = palette.textSecondary,
-                    style = tnumStyle()
-                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.pinkTintBg,
+                    border = BorderStroke(0.7.dp, palette.hotPink.copy(alpha = 0.25f))
+                ) {
+                    Text(
+                        text = "${data.size} classes",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.pinkTintText,
+                        style = tnumStyle(),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -106,33 +117,47 @@ fun ClassStrengthChartCard(
                 )
             } else {
                 val maxCount = max(1, data.maxOf { it.count })
+                val trackColor = if (palette.isDark) Color(0xFF1A2825) else Color(0xFFF1F5F9)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
                         .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     data.forEachIndexed { idx, item ->
                         val ratio = item.count.toFloat() / maxCount.toFloat()
                         val animatedRatio by animateFloatAsState(
                             targetValue = if (animateBars) ratio else 0f,
-                            animationSpec = tween(durationMillis = 650, delayMillis = idx * 35, easing = FastOutSlowInEasing),
+                            animationSpec = spring(
+                                dampingRatio = 0.72f,
+                                stiffness = Spring.StiffnessLow
+                            ),
                             label = "barHeight_$idx"
                         )
                         val isTop = item.count == maxCount
-                        val barColor = when {
-                            isTop -> palette.hotPink
-                            palette.isDark -> Color(0xFF3A4440)
-                            else -> Color(0xFFC8D3CE)
+                        val barBrush = if (isTop) {
+                            Brush.verticalGradient(
+                                colors = listOf(palette.accentGlow, palette.hotPink)
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                colors = if (palette.isDark) {
+                                    listOf(Color(0xFF2B4D46), Color(0xFF1F3833))
+                                } else {
+                                    listOf(Color(0xFF9AC5BC), Color(0xFFBBD7D1))
+                                }
+                            )
                         }
 
                         Column(
                             modifier = Modifier
                                 .width(48.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .then(if (onClassClick != null) Modifier.clickable { onClassClick(item.className) } else Modifier)
+                                .bouncyPress(enabled = onClassClick != null, pressedScale = 0.94f) {
+                                    onClassClick?.invoke(item.className)
+                                }
                                 .padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -140,30 +165,32 @@ fun ClassStrengthChartCard(
                                 text = item.count.toString(),
                                 fontSize = 11.5.sp,
                                 fontWeight = if (isTop) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isTop) palette.textPrimary else palette.textSecondary,
+                                color = if (isTop) palette.hotPink else palette.textSecondary,
                                 style = tnumStyle()
                             )
-                            Spacer(modifier = Modifier.height(5.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .height(112.dp)
-                                    .width(28.dp),
+                                    .height(114.dp)
+                                    .width(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(trackColor),
                                 contentAlignment = Alignment.BottomCenter
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height((112f * animatedRatio).coerceAtLeast(6f).dp)
-                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                        .background(barColor)
+                                        .height((114f * animatedRatio).coerceAtLeast(8f).dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(barBrush)
                                 )
                             }
                             Spacer(modifier = Modifier.height(7.dp))
                             Text(
                                 text = item.className.replace("Class ", "C"),
                                 fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = palette.textMuted,
+                                fontWeight = if (isTop) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isTop) palette.textPrimary else palette.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center
@@ -194,18 +221,18 @@ fun FeeCollectionProgressCard(
 
     val sweepProgress by animateFloatAsState(
         targetValue = if (started) (targetPct / 100f).coerceIn(0f, 1f) else 0f,
-        animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
         label = "donutSweep"
     )
 
-    val ringTrackColor = if (palette.isDark) Color(0xFF282825) else Color(0xFFEBEBE4)
+    val ringTrackColor = if (palette.isDark) Color(0xFF1F2F2C) else Color(0xFFE7EDF0)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         color = palette.card,
         border = BorderStroke(0.8.dp, palette.border),
-        shadowElevation = 0.dp
+        shadowElevation = if (palette.isDark) 0.dp else 1.dp
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
@@ -217,7 +244,7 @@ fun FeeCollectionProgressCard(
                     Text(
                         text = "Collection breakdown",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.SansSerif,
                         color = palette.textPrimary
                     )
@@ -237,7 +264,7 @@ fun FeeCollectionProgressCard(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onRingClick() }
-                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
                     )
                 }
             }
@@ -251,13 +278,15 @@ fun FeeCollectionProgressCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(104.dp)
-                        .clip(RoundedCornerShape(52.dp))
-                        .then(if (onRingClick != null) Modifier.clickable { onRingClick() } else Modifier),
+                        .size(108.dp)
+                        .clip(RoundedCornerShape(54.dp))
+                        .bouncyPress(enabled = onRingClick != null, pressedScale = 0.95f) {
+                            onRingClick?.invoke()
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.size(96.dp)) {
-                        val strokePx = 9.dp.toPx()
+                    Canvas(modifier = Modifier.size(100.dp)) {
+                        val strokePx = 10.dp.toPx()
                         val diameter = size.minDimension - strokePx
                         val topLeft = Offset(strokePx / 2f, strokePx / 2f)
 
@@ -270,8 +299,20 @@ fun FeeCollectionProgressCard(
                             size = Size(diameter, diameter),
                             style = Stroke(width = strokePx, cap = StrokeCap.Round)
                         )
+                        // Subtle outer glow arc
                         drawArc(
-                            color = palette.hotPink,
+                            color = palette.accentGlow.copy(alpha = 0.22f),
+                            startAngle = -90f,
+                            sweepAngle = 360f * sweepProgress,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = Size(diameter, diameter),
+                            style = Stroke(width = strokePx + 6.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(palette.hotPink, palette.accentGlow, palette.hotPink)
+                            ),
                             startAngle = -90f,
                             sweepAngle = 360f * sweepProgress,
                             useCenter = false,
@@ -303,7 +344,9 @@ fun FeeCollectionProgressCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .then(if (onCollectedClick != null) Modifier.clickable { onCollectedClick() } else Modifier)
+                            .bouncyPress(enabled = onCollectedClick != null, pressedScale = 0.97f) {
+                                onCollectedClick?.invoke()
+                            }
                             .background(palette.cardAlt)
                             .padding(horizontal = 12.dp, vertical = 9.dp)
                     ) {
@@ -329,7 +372,9 @@ fun FeeCollectionProgressCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .then(if (onPendingClick != null) Modifier.clickable { onPendingClick() } else Modifier)
+                            .bouncyPress(enabled = onPendingClick != null, pressedScale = 0.97f) {
+                                onPendingClick?.invoke()
+                            }
                             .background(palette.cardAlt)
                             .padding(horizontal = 12.dp, vertical = 9.dp)
                     ) {
@@ -344,7 +389,7 @@ fun FeeCollectionProgressCard(
                         AnimatedCounterText(
                             targetValue = totalPending,
                             prefix = "₹",
-                            color = palette.textPrimary,
+                            color = palette.roseText,
                             fontSize = 16.5.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.SansSerif

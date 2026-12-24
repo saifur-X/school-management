@@ -4,12 +4,20 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +31,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.saifurx.ims.data.SessionStore
 import com.saifurx.ims.data.UserRole
 import com.saifurx.ims.security.BiometricAuthHelper
+import com.saifurx.ims.ui.components.BrandSplashLoader
 import com.saifurx.ims.ui.components.ToastBanner
 import com.saifurx.ims.ui.screens.AdminDashboardScreen
 import com.saifurx.ims.ui.screens.BiometricLockScreen
@@ -112,26 +121,48 @@ class MainActivity : FragmentActivity() {
 
             ImsTheme(themePreference = state.themePref) {
                 val palette = LocalImsPalette.current
+                val screenKey = when {
+                    isAppLocked -> "locked"
+                    !state.initialized -> "boot"
+                    state.session == null -> "login"
+                    state.session?.role == UserRole.STUDENT -> "student"
+                    else -> "admin"
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(palette.canvas)
                 ) {
-                    if (isAppLocked) {
-                        BiometricLockScreen(
-                            school = state.school,
-                            errorMessage = lockErrorMessage,
-                            onUnlockClick = { triggerBiometricUnlock() }
-                        )
-                    } else {
-                        when {
-                            !state.initialized -> {
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(color = palette.hotPink)
-                                }
+                    AnimatedContent(
+                        targetState = screenKey,
+                        transitionSpec = {
+                            (fadeIn(tween(320, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 28 } +
+                                scaleIn(initialScale = 0.985f, animationSpec = tween(320, easing = FastOutSlowInEasing)))
+                                .togetherWith(
+                                    fadeOut(tween(200, easing = FastOutSlowInEasing)) +
+                                        slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { -it / 40 }
+                                )
+                        },
+                        label = "rootScreenTransition"
+                    ) { key ->
+                        when (key) {
+                            "locked" -> {
+                                BiometricLockScreen(
+                                    school = state.school,
+                                    errorMessage = lockErrorMessage,
+                                    onUnlockClick = { triggerBiometricUnlock() }
+                                )
                             }
 
-                            state.session == null -> {
+                            "boot" -> {
+                                BrandSplashLoader(
+                                    label = state.school.schoolName.ifBlank { "i MS Portal" }
+                                )
+                            }
+
+                            "login" -> {
                                 LoginScreen(
                                     state = state,
                                     onSetTheme = vm::setTheme,
@@ -143,7 +174,7 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
 
-                            state.session?.role == UserRole.STUDENT -> {
+                            "student" -> {
                                 StudentPortalScreen(
                                     state = state,
                                     onSetTheme = vm::setTheme,
@@ -192,7 +223,9 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
                         }
+                    }
 
+                    if (!isAppLocked) {
                         ToastBanner(
                             message = state.toastMessage,
                             isError = state.toastIsError,
@@ -202,7 +235,7 @@ class MainActivity : FragmentActivity() {
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
-                                .padding(bottom = 84.dp, start = 16.dp, end = 16.dp)
+                                .padding(bottom = 88.dp, start = 16.dp, end = 16.dp)
                         )
                     }
                 }

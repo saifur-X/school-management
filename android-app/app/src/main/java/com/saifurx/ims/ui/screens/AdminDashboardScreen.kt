@@ -1,10 +1,22 @@
 package com.saifurx.ims.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -118,9 +130,12 @@ import com.saifurx.ims.ui.components.ClassStrengthChartCard
 import com.saifurx.ims.ui.components.FeeCollectionProgressCard
 import com.saifurx.ims.ui.components.FloatingEmptyState
 import com.saifurx.ims.ui.components.LiveClockPill
+import com.saifurx.ims.ui.components.PulseLiveDot
 import com.saifurx.ims.ui.components.SchoolLogoAvatar
+import com.saifurx.ims.ui.components.ShimmerProgressBar
 import com.saifurx.ims.ui.components.SlidingThemeToggle
 import com.saifurx.ims.ui.components.StaggeredEntrance
+import com.saifurx.ims.ui.components.bouncyPress
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
 import com.saifurx.ims.viewmodel.AppViewModel
@@ -139,6 +154,7 @@ import com.saifurx.ims.ui.components.tnumStyle
 import com.saifurx.ims.data.Formatters
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -352,13 +368,18 @@ fun AdminDashboardScreen(
                                 modifier = Modifier.size(17.dp)
                             )
                         }
+                        val topThemeRot by animateFloatAsState(
+                            targetValue = if (palette.isDark) 360f else 0f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+                            label = "topThemeRot"
+                        )
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(palette.card)
                                 .border(0.8.dp, palette.border, CircleShape)
-                                .clickable {
+                                .bouncyPress(pressedScale = 0.9f) {
                                     onSetTheme(if (palette.isDark) ThemePreference.LIGHT else ThemePreference.DARK)
                                 },
                             contentAlignment = Alignment.Center
@@ -367,7 +388,9 @@ fun AdminDashboardScreen(
                                 imageVector = if (palette.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                                 contentDescription = "Switch Theme",
                                 tint = palette.textSecondary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer { rotationZ = topThemeRot }
                             )
                         }
                         Box(
@@ -376,7 +399,7 @@ fun AdminDashboardScreen(
                                 .clip(CircleShape)
                                 .background(palette.card)
                                 .border(0.8.dp, palette.border, CircleShape)
-                                .clickable { onRefresh() },
+                                .bouncyPress(pressedScale = 0.9f) { onRefresh() },
                             contentAlignment = Alignment.Center
                         ) {
                             if (state.isLoading) {
@@ -412,7 +435,19 @@ fun AdminDashboardScreen(
         }
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            when (activeSection) {
+            AnimatedContent(
+                targetState = activeSection,
+                transitionSpec = {
+                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                        slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 32 })
+                        .togetherWith(
+                            fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { -it / 48 }
+                        )
+                },
+                label = "adminSectionSwitch"
+            ) { section ->
+                when (section) {
                 AppSection.HOME -> DashboardHomeContent(
                     state = state,
                     isTeacher = isTeacher,
@@ -527,6 +562,7 @@ fun AdminDashboardScreen(
                     onChangePassword = onChangeAdminPassword,
                     onSystemReset = onSystemReset
                 )
+            }
             }
         }
     }
@@ -720,6 +756,23 @@ private fun DashboardHomeContent(
     val todayLabel = remember {
         SimpleDateFormat("EEE, d MMM", Locale.ENGLISH).format(Date())
     }
+    val greeting = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 4..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
+    val heroAmbient = rememberInfiniteTransition(label = "heroOrb")
+    val heroOrbScale by heroAmbient.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "heroOrbScale"
+    )
 
     val quickActions = buildList {
         if (state.can("attendance")) add(QuickActionChip("Scan QR", Icons.Rounded.QrCodeScanner) { onNavigate(AppSection.ATTENDANCE) })
@@ -737,7 +790,7 @@ private fun DashboardHomeContent(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // 1. Calm Editorial Page Heading + Human Date (No frantic ticking seconds clock!)
+        // 1. Calm Time-Aware Greeting + Command Search Bar
         item {
             StaggeredEntrance(index = 0) {
                 Row(
@@ -745,41 +798,54 @@ private fun DashboardHomeContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom
                 ) {
-                    Text(
-                        text = if (isTeacher) {
-                            "Hi, ${state.session?.teacher?.name?.split(" ")?.firstOrNull().orEmpty().ifBlank { "there" }}"
-                        } else {
-                            "Overview"
-                        },
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp,
-                        fontFamily = FontFamily.SansSerif,
-                        color = palette.textPrimary
-                    )
-                    Text(
-                        text = todayLabel,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = palette.textMuted
-                    )
+                    Column {
+                        Text(
+                            text = if (isTeacher) {
+                                "$greeting, ${state.session?.teacher?.name?.split(" ")?.firstOrNull().orEmpty().ifBlank { "there" }}"
+                            } else {
+                                greeting
+                            },
+                            fontSize = 23.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp,
+                            fontFamily = FontFamily.SansSerif,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = if (isTeacher) "Ready for today's classes" else "Institution command overview",
+                            fontSize = 12.sp,
+                            color = palette.textMuted
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = palette.card,
+                        border = BorderStroke(0.7.dp, palette.border)
+                    ) {
+                        Text(
+                            text = todayLabel,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(13.dp),
                     color = palette.card,
                     border = BorderStroke(0.8.dp, palette.border),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onOpenCommandPalette() }
+                        .bouncyPress(pressedScale = 0.985f) { onOpenCommandPalette() }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        Icon(Icons.Rounded.Search, null, tint = palette.textMuted, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.Search, null, tint = palette.hotPink, modifier = Modifier.size(17.dp))
                         Text(
                             text = "Search student, roll, ID, UTR, or jump...",
                             fontSize = 12.5.sp,
@@ -802,160 +868,191 @@ private fun DashboardHomeContent(
             }
         }
 
-        // 2. Matte Pine-Charcoal Balance Card (Apple Wallet / Mercury Craft — Zero Purple Gradients, Zero Nested Boxes!)
+        // 2. Architectural Deep Pine Gradient Hero Balance Card
         item {
             StaggeredEntrance(index = 1) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = palette.forestBg,
-                    border = BorderStroke(0.9.dp, palette.forestBorder),
-                    shadowElevation = if (palette.isDark) 0.dp else 3.dp,
+                    border = BorderStroke(1.dp, Color(0xFF2DD4BF).copy(alpha = 0.24f)),
+                    shadowElevation = if (palette.isDark) 0.dp else 8.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(palette.forestBg, palette.forestBgEnd)
+                                )
+                            )
                     ) {
-                        if (state.can("erp")) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Fee revenue",
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color(0xFFB5C4BF)
-                                    )
-                                    Text(
-                                        text = "$collectionPct% collected",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF5EEAD4)
-                                    )
+                        // Subtle Breathing Teal Radial Glow Orb
+                        Box(
+                            modifier = Modifier
+                                .size(210.dp)
+                                .align(Alignment.TopEnd)
+                                .offset(x = 70.dp, y = (-72).dp)
+                                .graphicsLayer {
+                                    scaleX = heroOrbScale
+                                    scaleY = heroOrbScale
                                 }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.Bottom
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { onOpenErpMode("paid") }
-                                            .padding(end = 6.dp)
-                                    ) {
-                                        AnimatedCounterText(
-                                            targetValue = state.totalCollectedRevenue,
-                                            prefix = "₹",
-                                            color = Color(0xFFF6F6F3),
-                                            fontSize = 31.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = FontFamily.SansSerif
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            Color(0xFF2DD4BF).copy(alpha = 0.24f),
+                                            Color.Transparent
                                         )
-                                    }
-                                    Column(
-                                        horizontalAlignment = Alignment.End,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { onOpenErpMode("defaulters") }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = "Pending →",
-                                            fontSize = 10.5.sp,
-                                            color = Color(0xFF93A59F)
-                                        )
-                                        AnimatedCounterText(
-                                            targetValue = state.totalPendingDue,
-                                            prefix = "₹",
-                                            color = Color(0xFFFDA4AF),
-                                            fontSize = 14.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFamily = FontFamily.SansSerif
-                                        )
-                                    }
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(CircleShape)
-                                        .clickable { onOpenRecoverySheet() }
-                                        .background(Color(0x2EFFFFFF))
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth((collectionPct / 100f).coerceIn(0.03f, 1f))
-                                            .fillMaxHeight()
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF2DD4BF))
                                     )
-                                }
-                            }
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = state.school.schoolName.ifBlank { "i MS Campus" },
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFF6F6F3),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "Campus attendance, academics, and notices",
-                                    fontSize = 12.sp,
-                                    color = Color(0xFFA7B8B2)
-                                )
-                            }
-                        }
+                        )
 
-                        // Clean horizontal hairline + 3 inline telemetry figures (NO boxes inside boxes!)
-                        HorizontalDivider(thickness = 0.7.dp, color = Color(0x24FFFFFF))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            InlineHeroMetric(
-                                value = state.activeStudents.size.toString(),
-                                label = "Students",
-                                accent = false,
-                                onClick = { if (state.can("students")) onOpenClassStudents("All") },
-                                modifier = Modifier.weight(1f)
-                            )
-                            Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(Color(0x26FFFFFF)))
-                            InlineHeroMetric(
-                                value = state.activeClasses.size.toString(),
-                                label = "Classes",
-                                accent = false,
-                                onClick = onOpenRecoverySheet,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(Color(0x26FFFFFF)))
                             if (state.can("erp")) {
-                                InlineHeroMetric(
-                                    value = state.pendingUpiCount.toString(),
-                                    label = "UPI queue",
-                                    accent = state.pendingUpiCount > 0,
-                                    onClick = { onOpenErpMode("upi") },
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            PulseLiveDot(color = Color(0xFF5EEAD4), size = 5.dp)
+                                            Text(
+                                                text = "Fee revenue",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Color(0xFFCCFBF1).copy(alpha = 0.85f)
+                                            )
+                                        }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.White.copy(alpha = 0.08f),
+                                            border = BorderStroke(0.6.dp, Color(0xFF5EEAD4).copy(alpha = 0.35f))
+                                        ) {
+                                            Text(
+                                                text = "$collectionPct% collected",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFF5EEAD4),
+                                                style = tnumStyle(),
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Bottom
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .bouncyPress(pressedScale = 0.96f) { onOpenErpMode("paid") }
+                                                .padding(end = 6.dp)
+                                        ) {
+                                            AnimatedCounterText(
+                                                targetValue = state.totalCollectedRevenue,
+                                                prefix = "₹",
+                                                color = Color.White,
+                                                fontSize = 31.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = FontFamily.SansSerif
+                                            )
+                                        }
+                                        Column(
+                                            horizontalAlignment = Alignment.End,
+                                            modifier = Modifier
+                                                .bouncyPress(pressedScale = 0.94f) { onOpenErpMode("defaulters") }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Pending →",
+                                                fontSize = 10.5.sp,
+                                                color = Color(0xFF9EB5AE)
+                                            )
+                                            AnimatedCounterText(
+                                                targetValue = state.totalPendingDue,
+                                                prefix = "₹",
+                                                color = Color(0xFFFDA4AF),
+                                                fontSize = 14.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = FontFamily.SansSerif
+                                            )
+                                        }
+                                    }
+
+                                    ShimmerProgressBar(
+                                        progress = collectionPct / 100f,
+                                        height = 8.dp,
+                                        modifier = Modifier.bouncyPress(pressedScale = 0.985f) { onOpenRecoverySheet() }
+                                    )
+                                }
                             } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = state.school.schoolName.ifBlank { "i MS Campus" },
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Campus attendance, academics, and notices",
+                                        fontSize = 12.sp,
+                                        color = Color(0xFFCCFBF1).copy(alpha = 0.78f)
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(thickness = 0.7.dp, color = Color(0x28FFFFFF))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 InlineHeroMetric(
-                                    value = state.notices.size.toString(),
-                                    label = "Notices",
+                                    value = state.activeStudents.size.toString(),
+                                    label = "Students",
                                     accent = false,
-                                    onClick = { if (state.can("notices")) onOpenNoticeDialog() },
+                                    onClick = { if (state.can("students")) onOpenClassStudents("All") },
                                     modifier = Modifier.weight(1f)
                                 )
+                                Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(Color(0x2AFFFFFF)))
+                                InlineHeroMetric(
+                                    value = state.activeClasses.size.toString(),
+                                    label = "Classes",
+                                    accent = false,
+                                    onClick = onOpenRecoverySheet,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(Color(0x2AFFFFFF)))
+                                if (state.can("erp")) {
+                                    InlineHeroMetric(
+                                        value = state.pendingUpiCount.toString(),
+                                        label = "UPI queue",
+                                        accent = state.pendingUpiCount > 0,
+                                        onClick = { onOpenErpMode("upi") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    InlineHeroMetric(
+                                        value = state.notices.size.toString(),
+                                        label = "Notices",
+                                        accent = false,
+                                        onClick = { if (state.can("notices")) onOpenNoticeDialog() },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1042,20 +1139,24 @@ private fun DashboardHomeContent(
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .clickable { act.onClick() }
+                                                .bouncyPress(pressedScale = 0.92f) { act.onClick() }
                                                 .padding(vertical = 2.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(7.dp)
                                         ) {
                                             Surface(
-                                                shape = RoundedCornerShape(15.dp),
+                                                shape = RoundedCornerShape(16.dp),
                                                 color = palette.card,
                                                 border = BorderStroke(0.8.dp, palette.border),
-                                                shadowElevation = if (palette.isDark) 0.dp else 1.dp,
-                                                modifier = Modifier.size(50.dp)
+                                                shadowElevation = if (palette.isDark) 0.dp else 2.dp,
+                                                modifier = Modifier.size(52.dp)
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(palette.pinkTintBg.copy(alpha = if (palette.isDark) 0.35f else 0.45f)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
                                                     Icon(
                                                         imageVector = act.icon,
                                                         contentDescription = act.label,
@@ -1273,8 +1374,7 @@ private fun InlineHeroMetric(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .then(if (onClick != null) Modifier.bouncyPress(pressedScale = 0.93f) { onClick() } else Modifier)
             .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1283,12 +1383,13 @@ private fun InlineHeroMetric(
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.SansSerif,
-            color = if (accent) Color(0xFF5EEAD4) else Color(0xFFF6F6F3)
+            style = tnumStyle(),
+            color = if (accent) Color(0xFF5EEAD4) else Color.White
         )
         Text(
             text = label,
             fontSize = 10.5.sp,
-            color = Color(0xFF9EB0AA),
+            color = Color(0xFFCCFBF1).copy(alpha = 0.72f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -1306,12 +1407,11 @@ private fun KpiStatCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
-        shape = RoundedCornerShape(16.dp),
+            .then(if (onClick != null) Modifier.bouncyPress(pressedScale = 0.96f) { onClick() } else Modifier),
+        shape = RoundedCornerShape(18.dp),
         color = palette.card,
         border = BorderStroke(0.8.dp, palette.border),
-        shadowElevation = 0.dp
+        shadowElevation = if (palette.isDark) 0.dp else 1.5.dp
     ) {
         Column(
             modifier = Modifier.padding(15.dp),
@@ -1391,7 +1491,7 @@ private fun NoticeCardItem(
     }
 }
 
-// Flagship Pill-less Minimal Bottom Navigation Bar (Apple / Wise / Linear Craft)
+// Creative Floating Capsule Navigation Dock with Spring-Sliding Active Pill & Icon Bounce
 @Composable
 private fun NativeSlidingBottomBar(
     tabs: List<BottomTabDef>,
@@ -1406,64 +1506,84 @@ private fun NativeSlidingBottomBar(
         tabs.indexOfFirst { it.section == activeSection }.coerceAtLeast(0)
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(palette.navBarBg)
+            .background(Color.Transparent)
             .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        HorizontalDivider(thickness = 0.7.dp, color = palette.border)
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(60.dp)
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = palette.navBarBg.copy(alpha = 0.96f),
+            border = BorderStroke(0.9.dp, palette.border),
+            shadowElevation = if (palette.isDark) 0.dp else 10.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            val slotWidth = maxWidth / tabs.size.coerceAtLeast(1)
-            val tickWidth = 22.dp
-            val tickOffset by animateDpAsState(
-                targetValue = slotWidth * activeIdx + (slotWidth - tickWidth) / 2,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
-                label = "navTick"
-            )
-
-            // Crisp thin top indicator tick (zero chunky AI pill box!)
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
-                    .offset(x = tickOffset)
-                    .width(tickWidth)
-                    .height(2.5.dp)
-                    .clip(RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
-                    .background(palette.hotPink)
-            )
+                    .fillMaxWidth()
+                    .height(62.dp)
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+            ) {
+                val slotWidth = maxWidth / tabs.size.coerceAtLeast(1)
+                val pillOffset by animateDpAsState(
+                    targetValue = slotWidth * activeIdx,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                    label = "navPillSlide"
+                )
 
-            Row(modifier = Modifier.fillMaxSize()) {
-                tabs.forEachIndexed { idx, tab ->
-                    val selected = idx == activeIdx
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { onSelect(tab) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (selected) palette.hotPink else palette.navInactiveText,
-                            modifier = Modifier.size(21.dp)
+                // Smooth spring-sliding capsule pill behind active tab
+                Box(
+                    modifier = Modifier
+                        .offset(x = pillOffset)
+                        .width(slotWidth)
+                        .fillMaxHeight()
+                        .padding(horizontal = 3.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.navPillBg)
+                        .border(0.7.dp, palette.hotPink.copy(alpha = if (palette.isDark) 0.35f else 0.18f), RoundedCornerShape(18.dp))
+                )
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    tabs.forEachIndexed { idx, tab ->
+                        val selected = idx == activeIdx
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.12f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "navIconScale"
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = tab.label,
-                            fontSize = 10.5.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) palette.navActiveText else palette.navInactiveText,
-                            maxLines = 1
-                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .bouncyPress(pressedScale = 0.9f) { onSelect(tab) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (selected) palette.hotPink else palette.navInactiveText,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                            Spacer(modifier = Modifier.height(2.5.dp))
+                            Text(
+                                text = tab.label,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) palette.navActiveText else palette.navInactiveText,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
