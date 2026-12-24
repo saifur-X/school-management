@@ -29,10 +29,7 @@ export default function Login() {
   const [showPass, setShowPass] = useState(false);
   const [devStatus, setDevStatus] = useState(DEFAULT_DEVELOPER_CONTROLS);
 
-  const [schoolLoaded, setSchoolLoaded] = useState(false);
-  const [schoolBrand, setSchoolBrand] = useState({
-    school_name: '', logo_url: '', address: '', phone: '', board: '', estd_year: '',
-  });
+  const [brandLoaded, setBrandLoaded] = useState(false);
 
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -52,18 +49,21 @@ export default function Login() {
         router.replace('/');
         return;
       }
-
-      try {
-        const cachedBrand = localStorage.getItem('school_brand_cache');
-        if (cachedBrand) {
-          setSchoolBrand(JSON.parse(cachedBrand));
-          setSchoolLoaded(true);
-        }
-      } catch (_) {}
     }
 
+    // Load cached software brand immediately (never school brand on login!)
+    loadDeveloperControls()
+      .then((devRes) => {
+        if (isMounted && devRes?.config) {
+          setDevStatus(devRes.config);
+        }
+      })
+      .finally(() => {
+        if (isMounted) setBrandLoaded(true);
+      });
+
     if (!isSupabaseConfigured) {
-      setSchoolLoaded(true);
+      setBrandLoaded(true);
       return;
     }
 
@@ -76,33 +76,7 @@ export default function Login() {
       } catch (_) {}
     };
 
-    const loadBrand = async () => {
-      try {
-        const [{ data }, devRes] = await Promise.all([
-          supabase
-            .from('school_settings')
-            .select('school_name, logo_url, address, phone, board, estd_year')
-            .eq('id', 1)
-            .maybeSingle(),
-          loadDeveloperControls(),
-        ]);
-        if (isMounted) {
-          if (data) {
-            setSchoolBrand(data);
-            try {
-              localStorage.setItem('school_brand_cache', JSON.stringify(data));
-            } catch (_) {}
-          }
-          if (devRes?.config) setDevStatus(devRes.config);
-          setSchoolLoaded(true);
-        }
-      } catch (_) {
-        if (isMounted) setSchoolLoaded(true);
-      }
-    };
-
     checkAdminSession();
-    loadBrand();
 
     return () => {
       isMounted = false;
@@ -491,14 +465,30 @@ export default function Login() {
     </div>
   );
 
+  const softwareName = devStatus?.software_name || 'i MS School ERP';
+  const softwareLogo = devStatus?.software_logo_url || '';
+  const softwareTagline =
+    devStatus?.software_tagline ||
+    'Unified cloud platform for attendance, fee billing, exams, and student records.';
+
   return (
     <div className="min-h-[100dvh] auth-canvas flex flex-col items-center justify-center p-4 sm:p-6 font-sans text-ink">
       <div className={`w-full ${isMobileView ? 'max-w-[420px]' : 'max-w-4xl'} flex flex-wrap items-center justify-between gap-2 mb-4`}>
         <div className="inline-flex items-center gap-2 text-xs font-bold text-ink">
-          <span className="w-7 h-7 rounded-lg bg-[#0E1F1C] text-white flex items-center justify-center">
-            <School size={14} className="text-teal-300" />
-          </span>
-          <span className="tracking-tight">i MS Portal</span>
+          {softwareLogo ? (
+            <img
+              src={normalizeImageUrl(softwareLogo, 200)}
+              referrerPolicy="no-referrer"
+              onError={handleImgError(softwareLogo, false)}
+              alt={softwareName}
+              className="w-7 h-7 rounded-lg bg-white p-0.5 object-contain border border-line-subtle"
+            />
+          ) : (
+            <span className="w-7 h-7 rounded-lg bg-[#0E1F1C] text-white flex items-center justify-center">
+              <School size={14} className="text-teal-300" />
+            </span>
+          )}
+          <span className="tracking-tight">{softwareName}</span>
         </div>
         <div className="flex items-center gap-2">
           <ThemeToggle compact />
@@ -509,12 +499,12 @@ export default function Login() {
       {isMobileView ? (
         <div className="w-full max-w-[420px] editorial-panel rounded-2xl overflow-hidden shadow-elevated animate-fade-in">
           <div className="bg-[#0E1F1C] text-white px-5 py-4 flex items-center gap-3.5 border-b border-teal-500/30">
-            {schoolBrand.logo_url ? (
+            {softwareLogo ? (
               <img
-                src={normalizeImageUrl(schoolBrand.logo_url, 500)}
+                src={normalizeImageUrl(softwareLogo, 500)}
                 referrerPolicy="no-referrer"
-                onError={handleImgError(schoolBrand.logo_url, false)}
-                alt="School Logo"
+                onError={handleImgError(softwareLogo, false)}
+                alt={softwareName}
                 className="w-11 h-11 rounded-xl bg-white p-1 object-contain shrink-0"
               />
             ) : (
@@ -523,19 +513,16 @@ export default function Login() {
               </div>
             )}
             <div className="min-w-0 flex-1">
-              {!schoolLoaded ? (
+              {!brandLoaded ? (
                 <div className="h-4 w-36 bg-white/15 rounded animate-pulse" />
               ) : (
                 <h1 className="font-bold tracking-tight text-base text-white truncate">
-                  {schoolBrand.school_name || 'i MS School Management'}
+                  {softwareName}
                 </h1>
               )}
-              {schoolBrand.address && (
-                <p className="text-[11px] text-slate-300/80 truncate mt-0.5 flex items-center gap-1">
-                  <MapPin size={10} className="text-teal-400 shrink-0" />
-                  <span className="truncate">{schoolBrand.address}</span>
-                </p>
-              )}
+              <p className="text-[11px] text-slate-300/80 truncate mt-0.5">
+                {softwareTagline}
+              </p>
             </div>
           </div>
 
@@ -545,18 +532,18 @@ export default function Login() {
         </div>
       ) : (
         <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 editorial-panel rounded-2xl overflow-hidden shadow-elevated animate-fade-in">
-          {/* Left Institutional Identity Panel */}
+          {/* Left Software Brand Panel (School name & logo appear AFTER login) */}
           <div className="md:col-span-5 bg-[#0E1F1C] text-white p-8 flex flex-col justify-between relative overflow-hidden">
             <div className="absolute -top-24 -right-24 w-64 h-64 rounded-full bg-teal-500/10 blur-3xl pointer-events-none" />
             <div className="absolute -bottom-20 -left-16 w-52 h-52 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
 
             <div className="relative z-10 space-y-6">
-              {schoolBrand.logo_url ? (
+              {softwareLogo ? (
                 <img
-                  src={normalizeImageUrl(schoolBrand.logo_url, 500)}
+                  src={normalizeImageUrl(softwareLogo, 500)}
                   referrerPolicy="no-referrer"
-                  onError={handleImgError(schoolBrand.logo_url, false)}
-                  alt="School Logo"
+                  onError={handleImgError(softwareLogo, false)}
+                  alt={softwareName}
                   className="w-14 h-14 rounded-2xl bg-white p-1.5 object-contain shadow-md"
                 />
               ) : (
@@ -566,35 +553,29 @@ export default function Login() {
               )}
 
               <div>
-                {!schoolLoaded ? (
+                {!brandLoaded ? (
                   <div className="space-y-2">
                     <div className="h-6 w-48 bg-white/15 rounded-lg animate-pulse" />
                     <div className="h-3.5 w-32 bg-white/10 rounded-lg animate-pulse" />
                   </div>
                 ) : (
                   <h1 className="text-2xl font-bold tracking-tight leading-snug text-white">
-                    {schoolBrand.school_name || 'i MS School ERP'}
+                    {softwareName}
                   </h1>
                 )}
 
                 <p className="text-xs text-slate-300/75 mt-2 leading-relaxed">
-                  Unified academic &amp; administrative platform for attendance, billing, exams, and student records.
+                  {softwareTagline}
                 </p>
 
-                {(schoolBrand.board || schoolBrand.estd_year) && (
-                  <div className="flex flex-wrap gap-1.5 mt-4">
-                    {schoolBrand.board && (
-                      <span className="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-md bg-teal-500/20 text-teal-200 border border-teal-400/25">
-                        {schoolBrand.board}
-                      </span>
-                    )}
-                    {schoolBrand.estd_year && (
-                      <span className="text-[10px] font-semibold px-2.5 py-1 rounded-md bg-white/10 text-slate-200">
-                        Estd. {schoolBrand.estd_year}
-                      </span>
-                    )}
-                  </div>
-                )}
+                <div className="flex flex-wrap gap-1.5 mt-4">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-md bg-teal-500/20 text-teal-200 border border-teal-400/25">
+                    Cloud School ERP
+                  </span>
+                  <span className="text-[10px] font-semibold px-2.5 py-1 rounded-md bg-white/10 text-slate-200">
+                    Multi-Role Portal
+                  </span>
+                </div>
               </div>
 
               <ul className="space-y-2 text-xs text-slate-200/85 pt-2">
@@ -608,20 +589,19 @@ export default function Login() {
             </div>
 
             <div className="relative z-10 pt-6 mt-8 border-t border-white/10 space-y-2 text-xs text-slate-300/80">
-              {schoolBrand.address && (
-                <p className="flex items-start gap-2">
-                  <MapPin size={13} className="text-teal-400 shrink-0 mt-0.5" />
-                  <span>{schoolBrand.address}</span>
+              {devStatus?.dev_support_name && (
+                <p className="text-[11px] font-semibold text-teal-200/90">
+                  Powered by {devStatus.dev_support_name}
                 </p>
               )}
-              {schoolBrand.phone && (
+              {devStatus?.dev_support_phone && (
                 <p className="flex items-center gap-2 font-mono">
                   <PhoneCall size={13} className="text-teal-400 shrink-0" />
-                  <span>{schoolBrand.phone}</span>
+                  <span>{devStatus.dev_support_phone}</span>
                 </p>
               )}
-              {!schoolBrand.address && !schoolBrand.phone && (
-                <p className="text-[11px] text-slate-400">Official Cloud School Management Portal</p>
+              {!devStatus?.dev_support_phone && (
+                <p className="text-[11px] text-slate-400">Your school logo &amp; name appear after sign in</p>
               )}
             </div>
           </div>

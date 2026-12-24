@@ -1088,9 +1088,50 @@ export default function Dashboard() {
     setIsAdmissionModalOpen(false);
   };
 
+  const canEditSchoolProfile = !teacherSession && isModuleLicensed(devConfig, 'profile_edit');
+
   const handleUpdateSchool = async (e) => {
     if (e?.preventDefault) e.preventDefault();
-    showToast('School registration & technical settings are read-only. Contact your software provider for updates.', 'error');
+    if (!canEditSchoolProfile) {
+      showToast('School profile editing is disabled by your software provider.', 'error');
+      return;
+    }
+    setIsProcessing(true);
+    try {
+      const normalizedSchool = {
+        ...school,
+        logo_url: normalizeImageUrl(school.logo_url, 800),
+        cover_url: normalizeImageUrl(school.cover_url, 1600),
+      };
+      // Preserve Owner-locked technical fields from server state
+      let payload = {
+        id: 1,
+        ...normalizedSchool,
+        client_code: devConfig.client_code || school.client_code || 'IMS-SCH-001',
+      };
+      let { error } = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
+      for (const col of ['client_code', 'affiliation_note', 'upi_id']) {
+        if (error && String(error.message || '').toLowerCase().includes(col)) {
+          const nextP = { ...payload };
+          delete nextP[col];
+          payload = nextP;
+          const retry = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
+          error = retry.error;
+        }
+      }
+      if (!error) {
+        setSchool(normalizedSchool);
+        try {
+          localStorage.setItem('school_brand_cache', JSON.stringify(normalizedSchool));
+        } catch (_) {}
+        showToast('School profile updated successfully!');
+        setEditSchool(false);
+      } else {
+        showToast('Update failed: ' + error.message, 'error');
+      }
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const getFilteredStudents = () => {
@@ -4877,20 +4918,153 @@ export default function Dashboard() {
               />
             )}
 
-            {/* ================= SCHOOL PROFILE TAB (READ-ONLY FOR SCHOOL) ================= */}
+            {/* ================= SCHOOL PROFILE TAB (EDITABLE ONLY IF OWNER ENABLES profile_edit) ================= */}
             {can('profile') && activeTab === 'profile' && (
               <div className="space-y-6 animate-fade-in pb-10">
                 <div className="flex flex-wrap justify-between items-center gap-3">
                   <div>
                     <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">School Profile</h1>
                     <p className="text-xs text-ink-muted mt-0.5">
-                      Official registration &amp; technical settings are managed by your software provider.
+                      {canEditSchoolProfile
+                        ? 'Profile editing is enabled for your school. License & UPI ID remain protected by your software provider.'
+                        : 'Official registration & technical settings are managed by your software provider.'}
                     </p>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface border border-line-subtle text-xs font-semibold text-ink-secondary">
-                    <Lock size={13} className="text-accent" /> Read-Only · Managed by Provider
-                  </span>
+                  {canEditSchoolProfile ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditSchool(!editSchool)}
+                      className="btn-outline-forest px-5 py-2 text-xs flex items-center gap-1.5"
+                    >
+                      {editSchool ? <><X size={15} /> Cancel</> : <><Edit size={15} /> Edit Profile</>}
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface border border-line-subtle text-xs font-semibold text-ink-secondary">
+                      <Lock size={13} className="text-accent" /> Read-Only · Managed by Provider
+                    </span>
+                  )}
                 </div>
+
+                {editSchool && canEditSchoolProfile ? (
+                  <div className="editorial-panel rounded-2xl p-6 sm:p-8">
+                    <form onSubmit={handleUpdateSchool} className="space-y-6">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">School Name *</label>
+                          <input type="text" value={school.school_name || ''} onChange={(e) => setSchool({ ...school, school_name: e.target.value })} className="input-editorial font-bold" required />
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">Established Year</label>
+                          <input type="text" value={school.estd_year || ''} onChange={(e) => setSchool({ ...school, estd_year: e.target.value })} className="input-editorial" />
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold mb-1 flex items-center justify-between">
+                            <span>Logo URL (Google Drive / Direct)</span>
+                            {isGoogleDriveUrl(school.logo_url) && (
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive Ready</span>
+                            )}
+                          </label>
+                          <div className="flex gap-2 items-center">
+                            <input
+                              type="text"
+                              placeholder="Paste Google Drive share link..."
+                              value={school.logo_url || ''}
+                              onChange={(e) => setSchool({ ...school, logo_url: e.target.value })}
+                              className="input-editorial flex-1"
+                            />
+                            {school.logo_url && (
+                              <img
+                                src={normalizeImageUrl(school.logo_url, 400)}
+                                referrerPolicy="no-referrer"
+                                onError={handleImgError(school.logo_url, false)}
+                                alt="Logo preview"
+                                className="w-10 h-10 rounded-xl object-contain bg-white p-1 border border-line-subtle shrink-0"
+                              />
+                            )}
+                          </div>
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold mb-1 flex items-center justify-between">
+                            <span>Cover Banner URL (Google Drive / Direct)</span>
+                            {isGoogleDriveUrl(school.cover_url) && (
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive Ready</span>
+                            )}
+                          </label>
+                          <div className="flex gap-2 items-center">
+                            <input
+                              type="text"
+                              placeholder="Paste Google Drive share link..."
+                              value={school.cover_url || ''}
+                              onChange={(e) => setSchool({ ...school, cover_url: e.target.value })}
+                              className="input-editorial flex-1"
+                            />
+                            {school.cover_url && (
+                              <img
+                                src={normalizeImageUrl(school.cover_url, 600)}
+                                referrerPolicy="no-referrer"
+                                onError={handleImgError(school.cover_url, false)}
+                                alt="Banner preview"
+                                className="w-14 h-10 rounded-xl object-cover border border-line-subtle shrink-0"
+                              />
+                            )}
+                          </div>
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">Govt. Registration No</label>
+                          <input type="text" value={school.reg_no || ''} onChange={(e) => setSchool({ ...school, reg_no: e.target.value })} className="input-editorial" />
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">Education Board</label>
+                          <input type="text" value={school.board || ''} onChange={(e) => setSchool({ ...school, board: e.target.value })} placeholder="e.g. WBBSE / CBSE" className="input-editorial" />
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">Medium</label>
+                          <select value={school.medium || ''} onChange={(e) => setSchool({ ...school, medium: e.target.value })} className="input-editorial">
+                            <option value="">Select Medium</option>
+                            <option value="Bengali">Bengali</option>
+                            <option value="English">English</option>
+                            <option value="Hindi">Hindi</option>
+                            <option value="Arabic">Arabic</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">Principal / Headmaster</label>
+                          <input type="text" value={school.principal_name || ''} onChange={(e) => setSchool({ ...school, principal_name: e.target.value })} className="input-editorial" />
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">Primary Phone</label>
+                          <input type="text" value={school.phone || ''} onChange={(e) => setSchool({ ...school, phone: e.target.value })} className="input-editorial font-mono" />
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">Alternate / WhatsApp</label>
+                          <input type="text" value={school.alternate_phone || ''} onChange={(e) => setSchool({ ...school, alternate_phone: e.target.value })} className="input-editorial font-mono" />
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">Official Email</label>
+                          <input type="email" value={school.email || ''} onChange={(e) => setSchool({ ...school, email: e.target.value })} className="input-editorial" />
+                        </div>
+                        <div>
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">Website URL</label>
+                          <input type="url" value={school.website || ''} onChange={(e) => setSchool({ ...school, website: e.target.value })} className="input-editorial" />
+                        </div>
+                        <div className="md:col-span-2">
+                          <label className="text-xs text-ink-secondary font-semibold mb-1 flex items-center gap-1.5">
+                            <Lock size={12} className="text-accent" /> School UPI ID (Managed by Software Provider)
+                          </label>
+                          <input type="text" value={school.upi_id || ''} readOnly disabled className="input-editorial font-mono opacity-70 cursor-not-allowed" />
+                        </div>
+                        <div className="md:col-span-2">
+                          <label className="text-xs text-ink-secondary font-semibold block mb-1">Full Postal Address</label>
+                          <textarea rows={3} value={school.address || ''} onChange={(e) => setSchool({ ...school, address: e.target.value })} className="input-editorial resize-none" />
+                        </div>
+                      </div>
+                      <button type="submit" disabled={isProcessing} className="btn-primary w-full py-3.5 text-sm flex justify-center items-center gap-2">
+                        {isProcessing ? <Loader2 className="animate-spin" size={17} /> : <Save size={17} />}
+                        Save School Profile
+                      </button>
+                    </form>
+                  </div>
+                ) : (
 
                 <div className="editorial-panel rounded-2xl overflow-hidden">
                   <div className="h-44 w-full bg-[#0E1F1C] relative overflow-hidden">
@@ -4965,7 +5139,7 @@ export default function Dashboard() {
                         <div className="flex items-center justify-between">
                           <span className="text-slate-300/80">Active Modules</span>
                           <span className="font-bold text-white">
-                            {DEVELOPER_MODULE_CATALOG.filter((m) => devConfig.enabled_modules?.[m.key] !== false).length} / {DEVELOPER_MODULE_CATALOG.length}
+                            {DEVELOPER_MODULE_CATALOG.filter((m) => isModuleLicensed(devConfig, m.key)).length} / {DEVELOPER_MODULE_CATALOG.length}
                           </span>
                         </div>
                       </div>
@@ -4977,18 +5151,32 @@ export default function Dashboard() {
                     </div>
                   </div>
                 </div>
+                )}
 
-                {/* Technical Support Card (Explains read-only lock politely to School Admin) */}
+                {/* Technical Support Card */}
                 <div className="editorial-panel rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-start gap-3">
                     <span className="p-2.5 rounded-xl bg-accent-soft text-accent shrink-0">
                       <LifeBuoy size={18} />
                     </span>
                     <div>
-                      <h4 className="text-sm font-bold text-ink">Need to Update School Details, UPI ID, or Modules?</h4>
+                      <h4 className="text-sm font-bold text-ink">
+                        {canEditSchoolProfile
+                          ? 'Need to Update UPI ID, Client Code, or Licensed Modules?'
+                          : 'Need to Update School Details, UPI ID, or Modules?'}
+                      </h4>
                       <p className="text-xs text-ink-muted mt-0.5">
-                        For data safety &amp; license integrity, technical configuration and school registration can only be modified by{' '}
-                        <strong className="text-ink">{devConfig.dev_support_name || 'your Software Provider'}</strong>.
+                        {canEditSchoolProfile ? (
+                          <>
+                            School Profile editing is enabled for your campus; UPI ID, license settings &amp; modules remain managed by{' '}
+                            <strong className="text-ink">{devConfig.dev_support_name || 'your Software Provider'}</strong>.
+                          </>
+                        ) : (
+                          <>
+                            For data safety &amp; license integrity, technical configuration and school registration can only be modified by{' '}
+                            <strong className="text-ink">{devConfig.dev_support_name || 'your Software Provider'}</strong>.
+                          </>
+                        )}
                       </p>
                       {devConfig.license_note && (
                         <p className="text-[11px] text-accent font-medium mt-1">{devConfig.license_note}</p>

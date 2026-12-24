@@ -7,7 +7,7 @@ import {
   AlertCircle, CheckCircle2, Building2, Users, Sliders, Database,
   Activity, Download, Upload, Copy, Check, Plus, Trash2, Edit,
   RotateCcw, RefreshCw, PhoneCall, Mail, Clock, FileJson, Save,
-  MessageCircle, ExternalLink, LogOut, Sparkles, AlertTriangle,
+  MessageCircle, ExternalLink, LogOut, Sparkles, AlertTriangle, UserPlus, Globe,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import { normalizeImageUrl, isGoogleDriveUrl, handleImgError } from '../../lib/imageUrl';
@@ -31,8 +31,11 @@ import {
   removeSchoolLicense,
   generateClientCode,
   generateLicenseKey,
+  generateTempPassword,
   addDaysIso,
   buildHandoverMessage,
+  buildCredentialsMessage,
+  provisionSchoolAdminAuth,
   hashPasskey,
   verifyPasskey,
   logDeveloperAudit,
@@ -47,7 +50,7 @@ const TABS = [
   { id: 'overview', label: 'Overview', icon: Activity },
   { id: 'clients', label: 'Clients & Keys', icon: Users },
   { id: 'registration', label: 'This School', icon: Building2 },
-  { id: 'license', label: 'License & Modules', icon: Sliders },
+  { id: 'license', label: 'Software & Modules', icon: Sliders },
   { id: 'backup', label: 'Backup & Security', icon: Database },
 ];
 
@@ -63,6 +66,11 @@ function makeEmptyLicenseDraft() {
     client_code: generateClientCode(),
     license_key: generateLicenseKey('Pro'),
     school_name: '',
+    logo_url: '',
+    cover_url: '',
+    estd_year: '',
+    principal_name: '',
+    address: '',
     city: '',
     reg_no: '',
     board: '',
@@ -70,7 +78,10 @@ function makeEmptyLicenseDraft() {
     upi_id: '',
     contact_name: '',
     contact_phone: '',
+    alternate_phone: '',
     contact_email: '',
+    website: '',
+    admin_email: '',
     plan: 'Pro',
     price: '',
     status: 'pending_activation',
@@ -111,9 +122,15 @@ export default function OwnerPanelPage() {
   const [saving, setSaving] = useState(false);
   const [copiedId, setCopiedId] = useState('');
 
-  // Client onboarding modal/form
+  // Client onboarding modal/form & handover kit state (temp password kept in memory only, never saved to DB)
   const [editingLicense, setEditingLicense] = useState(null);
   const [handoverLicense, setHandoverLicense] = useState(null);
+  const [handoverTab, setHandoverTab] = useState('activation'); // 'activation' | 'credentials'
+  const [credEmail, setCredEmail] = useState('');
+  const [credPass, setCredPass] = useState('');
+  const [credShowPass, setCredShowPass] = useState(true);
+  const [credBusy, setCredBusy] = useState(false);
+  const [credResult, setCredResult] = useState(null);
 
   // Backup / Restore / Security / Reset
   const [isExporting, setIsExporting] = useState(false);
@@ -286,11 +303,20 @@ export default function OwnerPanelPage() {
         setAuditLogs(logs);
       }
       if (res.savedToDb) showToast('Saved securely to Supabase!');
-      else if (!res.schemaReady) showToast('Saved locally — run v5.4 SQL migration to sync across devices.', 'error');
+      else if (!res.schemaReady) showToast('Saved locally — run v5.5 SQL migration to sync across devices.', 'error');
       else showToast('Warning: ' + (res.error?.message || 'Save issue'), 'error');
     } finally {
       setSaving(false);
     }
+  };
+
+  const openHandoverModal = (lic, initialTab = 'activation') => {
+    setHandoverLicense(lic);
+    setHandoverTab(initialTab);
+    setCredEmail(String(lic?.admin_email || lic?.contact_email || '').trim());
+    setCredPass(generateTempPassword());
+    setCredShowPass(true);
+    setCredResult(null);
   };
 
   const handleSaveThisSchool = async (e) => {
@@ -338,7 +364,12 @@ export default function OwnerPanelPage() {
     setSaving(true);
     try {
       const isNew = !editingLicense.id;
-      const res = await upsertSchoolLicense(editingLicense);
+      const prepared = {
+        ...editingLicense,
+        logo_url: normalizeImageUrl(editingLicense.logo_url, 800),
+        cover_url: normalizeImageUrl(editingLicense.cover_url, 1600),
+      };
+      const res = await upsertSchoolLicense(prepared);
       const licRes = await loadSchoolLicenses();
       setLicenses(licRes.licenses);
       setLicensesTableReady(licRes.licensesTableReady);
@@ -349,8 +380,8 @@ export default function OwnerPanelPage() {
       );
       setAuditLogs(await loadDeveloperAuditLogs(50));
       setEditingLicense(null);
-      if (isNew) setHandoverLicense(res.license);
-      showToast(res.savedToDb ? 'Client license saved to Supabase!' : 'Saved locally — run v5.4 SQL to sync globally.');
+      if (isNew) openHandoverModal(res.license, 'activation');
+      showToast(res.savedToDb ? 'Client license saved to Supabase!' : 'Saved locally — run v5.5 SQL to sync globally.');
     } finally {
       setSaving(false);
     }
@@ -367,6 +398,43 @@ export default function OwnerPanelPage() {
   };
 
   const handleApplyLicenseToThisInstance = async (lic) => {
+    const fullAddress = lic.address || lic.city || '';
+    const mergedSchool = {
+      ...school,
+      school_name: lic.school_name || school.school_name || '',
+      logo_url: lic.logo_url ? normalizeImageUrl(lic.logo_url, 800) : (school.logo_url || ''),
+      cover_url: lic.cover_url ? normalizeImageUrl(lic.cover_url, 1600) : (school.cover_url || ''),
+      estd_year: lic.estd_year || school.estd_year || '',
+      reg_no: lic.reg_no || school.reg_no || '',
+      board: lic.board || school.board || '',
+      medium: lic.medium || school.medium || '',
+      upi_id: lic.upi_id || school.upi_id || '',
+      principal_name: lic.principal_name || school.principal_name || '',
+      phone: lic.contact_phone || school.phone || '',
+      alternate_phone: lic.alternate_phone || school.alternate_phone || '',
+      email: lic.contact_email || lic.admin_email || school.email || '',
+      website: lic.website || school.website || '',
+      address: fullAddress || school.address || '',
+      client_code: lic.client_code || school.client_code || 'IMS-SCH-001',
+    };
+    setSchool(mergedSchool);
+
+    if (isSupabaseConfigured) {
+      let payload = { id: 1, ...mergedSchool };
+      let { error } = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
+      for (const col of ['client_code', 'affiliation_note', 'upi_id', 'cover_url', 'estd_year', 'principal_name', 'website', 'alternate_phone', 'board', 'medium']) {
+        if (error && String(error.message || '').toLowerCase().includes(col)) {
+          const p = { ...payload };
+          delete p[col];
+          payload = p;
+          const retry = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
+          error = retry.error;
+        }
+      }
+    }
+    try { localStorage.setItem('school_brand_cache', JSON.stringify(mergedSchool)); } catch (_) {}
+
+    const nextModules = { ...DEFAULT_ENABLED_MODULES, ...(lic.enabled_modules || {}) };
     await persistConfig(
       {
         ...draftConfig,
@@ -374,11 +442,38 @@ export default function OwnerPanelPage() {
         license_plan: lic.plan,
         license_status: lic.status,
         license_expiry: lic.expiry_date || '',
-        enabled_modules: lic.enabled_modules || { ...DEFAULT_ENABLED_MODULES },
+        enabled_modules: nextModules,
       },
       'INSTANCE_SYNCED',
-      `Applied client "${lic.school_name}" (${lic.client_code}) license & modules to this portal`
+      `Applied "${lic.school_name}" (${lic.client_code}) profile, license & modules to this portal`
     );
+  };
+
+  const handleProvisionAdminAccount = async () => {
+    if (!handoverLicense || credBusy) return;
+    setCredBusy(true);
+    setCredResult(null);
+    try {
+      const res = await provisionSchoolAdminAuth(credEmail, credPass);
+      setCredResult(res);
+      if (res.status === 'ready' || res.status === 'confirm_needed' || res.status === 'exists') {
+        const cleanEmail = String(credEmail || '').trim().toLowerCase();
+        if (cleanEmail && cleanEmail !== handoverLicense.admin_email) {
+          const updated = await upsertSchoolLicense({ ...handoverLicense, admin_email: cleanEmail });
+          setHandoverLicense(updated.license);
+          const licRes = await loadSchoolLicenses();
+          setLicenses(licRes.licenses);
+        }
+        await logDeveloperAudit(
+          'ADMIN_ACCOUNT_PROVISIONED',
+          `Admin auth (${res.status}) for ${handoverLicense.school_name} (${cleanEmail})`,
+          ownerSession?.actor || 'Owner'
+        );
+        setAuditLogs(await loadDeveloperAuditLogs(50));
+      }
+    } finally {
+      setCredBusy(false);
+    }
   };
 
   const handleDeleteLicenseRecord = async (lic) => {
@@ -622,11 +717,30 @@ export default function OwnerPanelPage() {
   const openWhatsAppHandover = (lic) => {
     const msg = buildHandoverMessage({
       license: lic,
+      softwareName: devConfig.software_name,
       supportName: devConfig.dev_support_name,
       supportPhone: devConfig.dev_support_phone,
       supportEmail: devConfig.dev_support_email,
     });
     const cleanPhone = String(lic.contact_phone || '').replace(/\D/g, '');
+    const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+    const url = waPhone
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank', 'noreferrer');
+  };
+
+  const openWhatsAppCredentials = () => {
+    if (!handoverLicense) return;
+    const msg = buildCredentialsMessage({
+      schoolName: handoverLicense.school_name,
+      adminEmail: credEmail.trim(),
+      tempPassword: credPass.trim(),
+      softwareName: devConfig.software_name,
+      supportName: devConfig.dev_support_name,
+      supportPhone: devConfig.dev_support_phone,
+    });
+    const cleanPhone = String(handoverLicense.contact_phone || '').replace(/\D/g, '');
     const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
     const url = waPhone
       ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
@@ -662,66 +776,230 @@ export default function OwnerPanelPage() {
         </div>
       )}
 
-      {/* Handover Kit Modal */}
+      {/* Handover Kit & Admin Credentials Modal */}
       {handoverLicense && (
         <div
           className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setHandoverLicense(null)}
         >
           <div
-            className="editorial-panel rounded-2xl max-w-lg w-full overflow-hidden shadow-elevated animate-fade-in"
+            className="editorial-panel rounded-2xl max-w-xl w-full overflow-hidden shadow-elevated animate-fade-in max-h-[92vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-[#0E1F1C] text-white px-6 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Sparkles size={18} className="text-teal-300" />
-                <div>
-                  <h3 className="text-sm font-bold">License Ready — Share Handover Kit</h3>
-                  <p className="text-[11px] text-slate-300/80">{handoverLicense.school_name}</p>
+            <div className="bg-[#0E1F1C] text-white px-6 py-4 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {handoverLicense.logo_url ? (
+                  <img
+                    src={normalizeImageUrl(handoverLicense.logo_url, 200)}
+                    referrerPolicy="no-referrer"
+                    onError={handleImgError(handoverLicense.logo_url, false)}
+                    alt=""
+                    className="w-9 h-9 rounded-lg object-contain bg-white p-0.5 shrink-0"
+                  />
+                ) : (
+                  <Sparkles size={18} className="text-teal-300 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold truncate">Handover Kit &amp; School Admin Login</h3>
+                  <p className="text-[11px] text-slate-300/80 truncate">{handoverLicense.school_name}</p>
                 </div>
               </div>
-              <button type="button" onClick={() => setHandoverLicense(null)} className="text-xs text-slate-300 hover:text-white">Close</button>
+              <button type="button" onClick={() => setHandoverLicense(null)} className="text-xs text-slate-300 hover:text-white shrink-0 ml-2">Close</button>
             </div>
-            <div className="p-5 space-y-4">
-              <div className="rounded-xl bg-surface-muted border border-line-subtle p-3.5 font-mono text-xs space-y-1">
-                <p>Client Code: <strong className="text-ink">{handoverLicense.client_code}</strong></p>
-                <p>License Key: <strong className="text-accent">{handoverLicense.license_key}</strong></p>
-                <p>Plan / Expiry: <strong>{handoverLicense.plan}</strong> · {handoverLicense.expiry_date || 'Perpetual'}</p>
-              </div>
-              <pre className="rounded-xl bg-surface-muted border border-line-subtle p-3.5 text-[11px] whitespace-pre-wrap font-sans text-ink-secondary max-h-52 overflow-y-auto">
-                {buildHandoverMessage({
-                  license: handoverLicense,
-                  supportName: devConfig.dev_support_name,
-                  supportPhone: devConfig.dev_support_phone,
-                  supportEmail: devConfig.dev_support_email,
-                })}
-              </pre>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => copyText(
-                    buildHandoverMessage({
+
+            {/* Sub-tabs */}
+            <div className="px-5 pt-4 flex gap-2 border-b border-line-subtle bg-surface shrink-0">
+              <button
+                type="button"
+                onClick={() => setHandoverTab('activation')}
+                className={`px-3.5 py-2 text-xs font-bold border-b-2 transition flex items-center gap-1.5 ${
+                  handoverTab === 'activation'
+                    ? 'border-[#0D6E5E] text-accent'
+                    : 'border-transparent text-ink-muted hover:text-ink'
+                }`}
+              >
+                <KeyRound size={13} /> Activation Kit
+              </button>
+              <button
+                type="button"
+                onClick={() => setHandoverTab('credentials')}
+                className={`px-3.5 py-2 text-xs font-bold border-b-2 transition flex items-center gap-1.5 ${
+                  handoverTab === 'credentials'
+                    ? 'border-[#0D6E5E] text-accent'
+                    : 'border-transparent text-ink-muted hover:text-ink'
+                }`}
+              >
+                <UserPlus size={13} /> Admin Login Credentials
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto">
+              {handoverTab === 'activation' ? (
+                <>
+                  <div className="rounded-xl bg-surface-muted border border-line-subtle p-3.5 font-mono text-xs space-y-1">
+                    <p>Client Code: <strong className="text-ink">{handoverLicense.client_code}</strong></p>
+                    <p>License Key: <strong className="text-accent">{handoverLicense.license_key}</strong></p>
+                    <p>Plan / Expiry: <strong>{handoverLicense.plan}</strong> · {handoverLicense.expiry_date || 'Perpetual'}</p>
+                    {handoverLicense.admin_email && (
+                      <p>Admin Email: <strong className="text-ink">{handoverLicense.admin_email}</strong></p>
+                    )}
+                  </div>
+                  <pre className="rounded-xl bg-surface-muted border border-line-subtle p-3.5 text-[11px] whitespace-pre-wrap font-sans text-ink-secondary max-h-52 overflow-y-auto">
+                    {buildHandoverMessage({
                       license: handoverLicense,
+                      softwareName: devConfig.software_name,
                       supportName: devConfig.dev_support_name,
                       supportPhone: devConfig.dev_support_phone,
                       supportEmail: devConfig.dev_support_email,
-                    }),
-                    'handover',
-                    'Handover message copied!'
+                    })}
+                  </pre>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => copyText(
+                        buildHandoverMessage({
+                          license: handoverLicense,
+                          softwareName: devConfig.software_name,
+                          supportName: devConfig.dev_support_name,
+                          supportPhone: devConfig.dev_support_phone,
+                          supportEmail: devConfig.dev_support_email,
+                        }),
+                        'handover',
+                        'Handover message copied!'
+                      )}
+                      className="btn-outline-forest py-2.5 text-xs flex items-center justify-center gap-1.5"
+                    >
+                      {copiedId === 'handover' ? <Check size={14} /> : <Copy size={14} />}
+                      Copy Handover Kit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openWhatsAppHandover(handoverLicense)}
+                      className="btn-primary py-2.5 text-xs flex items-center justify-center gap-1.5"
+                    >
+                      <MessageCircle size={14} /> Send on WhatsApp
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-ink-muted text-center">
+                    Schools can set their own Admin password during <code className="font-mono">/activate</code> — or switch to{' '}
+                    <button type="button" onClick={() => setHandoverTab('credentials')} className="text-accent font-semibold hover:underline">
+                      Admin Login Credentials
+                    </button>{' '}
+                    to create it for them now.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-xl bg-accent-soft/60 border border-accent/25 px-3.5 py-2.5 text-[11px] text-ink-secondary">
+                    Password stays <strong>only in this screen</strong> (never stored in database). Click <strong>Create Auth Account Now</strong> to register this school in Supabase Auth, then send credentials on WhatsApp.
+                  </div>
+
+                  <div className="space-y-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Admin Login Email *</label>
+                      <input
+                        type="email"
+                        value={credEmail}
+                        onChange={(e) => setCredEmail(e.target.value)}
+                        placeholder="principal@school.com"
+                        className="input-editorial"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Temporary Password (6+ chars) *</label>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <input
+                            type={credShowPass ? 'text' : 'password'}
+                            value={credPass}
+                            onChange={(e) => setCredPass(e.target.value)}
+                            placeholder="Temp password"
+                            className="input-editorial font-mono font-semibold pr-9"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setCredShowPass(!credShowPass)}
+                            className="absolute right-2.5 top-2.5 text-ink-muted hover:text-ink"
+                          >
+                            {credShowPass ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { setCredPass(generateTempPassword()); setCredResult(null); }}
+                          className="btn-outline-forest px-3 text-xs inline-flex items-center gap-1 shrink-0"
+                        >
+                          <RefreshCw size={12} /> Generate
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={credBusy || !credEmail.trim() || credPass.trim().length < 6}
+                    onClick={handleProvisionAdminAccount}
+                    className="btn-primary w-full py-2.5 text-xs flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  >
+                    {credBusy ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
+                    Create Auth Account Now
+                  </button>
+
+                  {credResult && (
+                    <div className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-start gap-2 ${
+                      credResult.status === 'ready'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : credResult.status === 'confirm_needed' || credResult.status === 'offline'
+                          ? 'bg-amber-50 border-amber-200 text-amber-950'
+                          : credResult.status === 'exists'
+                            ? 'bg-blue-50 border-blue-200 text-blue-900'
+                            : 'bg-rose-50 border-rose-200 text-rose-900'
+                    }`}>
+                      {credResult.status === 'ready' ? (
+                        <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-emerald-700" />
+                      ) : (
+                        <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                      )}
+                      <span>{credResult.message}</span>
+                    </div>
                   )}
-                  className="btn-outline-forest py-2.5 text-xs flex items-center justify-center gap-1.5"
-                >
-                  {copiedId === 'handover' ? <Check size={14} /> : <Copy size={14} />}
-                  Copy Handover Kit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openWhatsAppHandover(handoverLicense)}
-                  className="btn-primary py-2.5 text-xs flex items-center justify-center gap-1.5"
-                >
-                  <MessageCircle size={14} /> Send on WhatsApp
-                </button>
-              </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={!credEmail.trim() || credPass.trim().length < 6}
+                      onClick={() => copyText(
+                        buildCredentialsMessage({
+                          schoolName: handoverLicense.school_name,
+                          adminEmail: credEmail.trim(),
+                          tempPassword: credPass.trim(),
+                          softwareName: devConfig.software_name,
+                          supportName: devConfig.dev_support_name,
+                          supportPhone: devConfig.dev_support_phone,
+                        }),
+                        'creds',
+                        'Admin credentials copied!'
+                      )}
+                      className="btn-outline-forest py-2.5 text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      {copiedId === 'creds' ? <Check size={14} /> : <Copy size={14} />}
+                      Copy Credentials
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!credEmail.trim() || credPass.trim().length < 6}
+                      onClick={openWhatsAppCredentials}
+                      className="btn-primary py-2.5 text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <MessageCircle size={14} /> Send Credentials
+                    </button>
+                  </div>
+
+                  <p className="text-[10.5px] text-ink-muted leading-relaxed">
+                    <strong>Tip:</strong> In Supabase → Authentication → Providers → Email, turn OFF <em>&quot;Confirm email&quot;</em> for instant login after account creation — or click <em>Confirm User</em> manually if left ON.
+                  </p>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -736,7 +1014,7 @@ export default function OwnerPanelPage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-bold text-sm tracking-tight">i MS Owner Command Panel</span>
+                <span className="font-bold text-sm tracking-tight">{devConfig.software_name || 'i MS'} · Owner Panel</span>
                 <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase bg-teal-500/20 text-teal-200 border border-teal-400/25">
                   Private
                 </span>
@@ -805,19 +1083,19 @@ export default function OwnerPanelPage() {
             <div className="flex items-start gap-2.5">
               <AlertTriangle size={18} className="text-amber-700 shrink-0 mt-0.5" />
               <div className="text-xs text-amber-950">
-                <p className="font-bold">Run One-Time Safe SQL Migration (v5.4.0)</p>
+                <p className="font-bold">Run One-Time Safe SQL Migration (v5.5.0)</p>
                 <p className="text-amber-900/80 mt-0.5">
-                  Paste <code className="font-mono font-semibold">supabase_v5.4_saas_owner_licensing.sql</code> in Supabase SQL Editor to sync all client licenses &amp; activation keys across devices. Zero data loss!
+                  Paste <code className="font-mono font-semibold">supabase_v5.5_branding_profiles_auth.sql</code> in Supabase SQL Editor to sync software branding, full school profiles &amp; license keys. Zero data loss!
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => copyText(DEVELOPER_SQL_MIGRATION, 'sql', 'v5.4 Safe SQL copied!')}
+              onClick={() => copyText(DEVELOPER_SQL_MIGRATION, 'sql', 'v5.5 Safe SQL copied!')}
               className="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
             >
               {copiedId === 'sql' ? <Check size={14} /> : <Copy size={14} />}
-              {copiedId === 'sql' ? 'Copied!' : 'Copy v5.4 SQL'}
+              {copiedId === 'sql' ? 'Copied!' : 'Copy v5.5 SQL'}
             </button>
           </div>
         )}
@@ -914,11 +1192,16 @@ export default function OwnerPanelPage() {
             </div>
 
             {editingLicense && (
-              <form onSubmit={handleSaveClientLicense} className="editorial-panel rounded-2xl p-6 space-y-5">
+              <form onSubmit={handleSaveClientLicense} className="editorial-panel rounded-2xl p-6 space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line-subtle">
-                  <h2 className="text-base font-bold text-ink">
-                    {editingLicense.id ? 'Edit School License' : 'Issue New School License & Activation Key'}
-                  </h2>
+                  <div>
+                    <h2 className="text-base font-bold text-ink">
+                      {editingLicense.id ? 'Edit School Registration & License' : 'Register New School Client & Issue Key'}
+                    </h2>
+                    <p className="text-[11px] text-ink-muted mt-0.5">
+                      Enter full school details below — they auto-apply when the school activates their License Key.
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setEditingLicense((p) => ({ ...p, license_key: generateLicenseKey(p.plan) }))}
@@ -928,12 +1211,13 @@ export default function OwnerPanelPage() {
                   </button>
                 </div>
 
+                {/* License Identity */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                   <div>
                     <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Client Code</label>
                     <input
                       type="text"
-                      value={editingLicense.client_code}
+                      value={editingLicense.client_code || ''}
                       onChange={(e) => setEditingLicense({ ...editingLicense, client_code: e.target.value.toUpperCase() })}
                       className="input-editorial font-mono font-bold"
                     />
@@ -942,134 +1226,309 @@ export default function OwnerPanelPage() {
                     <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Generated License Key</label>
                     <input
                       type="text"
-                      value={editingLicense.license_key}
+                      value={editingLicense.license_key || ''}
                       onChange={(e) => setEditingLicense({ ...editingLicense, license_key: e.target.value.toUpperCase() })}
                       className="input-editorial font-mono font-bold text-accent tracking-wider"
                     />
                   </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Name *</label>
-                    <input
-                      type="text"
-                      value={editingLicense.school_name}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, school_name: e.target.value })}
-                      placeholder="e.g. Greenfield Public School"
-                      className="input-editorial font-semibold"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">City / Address</label>
-                    <input
-                      type="text"
-                      value={editingLicense.city}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, city: e.target.value })}
-                      className="input-editorial"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Board / Medium</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. WBBSE / CBSE"
-                      value={editingLicense.board}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, board: e.target.value })}
-                      className="input-editorial"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Contact Person</label>
-                    <input
-                      type="text"
-                      value={editingLicense.contact_name}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, contact_name: e.target.value })}
-                      className="input-editorial"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">WhatsApp / Phone</label>
-                    <input
-                      type="tel"
-                      value={editingLicense.contact_phone}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, contact_phone: e.target.value })}
-                      className="input-editorial font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School UPI ID (Locked)</label>
-                    <input
-                      type="text"
-                      placeholder="school@okaxis"
-                      value={editingLicense.upi_id}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, upi_id: e.target.value })}
-                      className="input-editorial font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Plan</label>
-                    <select
-                      value={editingLicense.plan}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, plan: e.target.value })}
-                      className="input-editorial font-semibold"
-                    >
-                      {LICENSE_PLANS.map((p) => <option key={p} value={p}>{p}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Sale / AMC Price (₹)</label>
-                    <input
-                      type="number"
-                      value={editingLicense.price}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, price: e.target.value })}
-                      placeholder="e.g. 15000"
-                      className="input-editorial"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Validity / Expiry</label>
-                    <div className="flex gap-1.5">
+                </div>
+
+                {/* Full School Profile */}
+                <div className="space-y-3 pt-2 border-t border-line-subtle">
+                  <p className="text-xs font-bold text-ink flex items-center gap-1.5">
+                    <Building2 size={14} className="text-accent" /> School Profile &amp; Branding (Shown After School Logs In)
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Name *</label>
                       <input
-                        type="date"
-                        value={editingLicense.expiry_date || ''}
-                        onChange={(e) => setEditingLicense({ ...editingLicense, expiry_date: e.target.value })}
-                        className="input-editorial flex-1"
+                        type="text"
+                        value={editingLicense.school_name || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, school_name: e.target.value })}
+                        placeholder="e.g. Greenfield Public School"
+                        className="input-editorial font-semibold"
+                        required
                       />
-                      <button type="button" onClick={() => setEditingLicense({ ...editingLicense, expiry_date: addDaysIso(30) })} className="btn-outline-forest px-2 text-[10px]">+30d</button>
-                      <button type="button" onClick={() => setEditingLicense({ ...editingLicense, expiry_date: addDaysIso(365) })} className="btn-outline-forest px-2 text-[10px]">+1y</button>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Govt. Reg / Affiliation No.</label>
+                      <input
+                        type="text"
+                        value={editingLicense.reg_no || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, reg_no: e.target.value })}
+                        placeholder="e.g. WBBSE-12345"
+                        className="input-editorial"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Established Year</label>
+                      <input
+                        type="text"
+                        value={editingLicense.estd_year || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, estd_year: e.target.value })}
+                        placeholder="e.g. 2012"
+                        className="input-editorial"
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="text-[11px] font-semibold text-ink-secondary mb-1 flex items-center justify-between">
+                        <span>School Logo URL (Google Drive / Direct)</span>
+                        {isGoogleDriveUrl(editingLicense.logo_url) && (
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive Ready</span>
+                        )}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={editingLicense.logo_url || ''}
+                          onChange={(e) => setEditingLicense({ ...editingLicense, logo_url: e.target.value })}
+                          placeholder="Paste Google Drive share link or direct logo URL..."
+                          className="input-editorial flex-1"
+                        />
+                        {editingLicense.logo_url && (
+                          <img
+                            src={normalizeImageUrl(editingLicense.logo_url, 300)}
+                            referrerPolicy="no-referrer"
+                            onError={handleImgError(editingLicense.logo_url, false)}
+                            alt="Logo preview"
+                            className="w-10 h-10 rounded-lg object-contain bg-white p-0.5 border border-line-subtle shrink-0"
+                          />
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Education Board</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. WBBSE / CBSE"
+                        value={editingLicense.board || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, board: e.target.value })}
+                        className="input-editorial"
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="text-[11px] font-semibold text-ink-secondary mb-1 flex items-center justify-between">
+                        <span>Cover Banner URL (Optional, Google Drive / Direct)</span>
+                        {isGoogleDriveUrl(editingLicense.cover_url) && (
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive Ready</span>
+                        )}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={editingLicense.cover_url || ''}
+                          onChange={(e) => setEditingLicense({ ...editingLicense, cover_url: e.target.value })}
+                          placeholder="Campus banner image link..."
+                          className="input-editorial flex-1"
+                        />
+                        {editingLicense.cover_url && (
+                          <img
+                            src={normalizeImageUrl(editingLicense.cover_url, 400)}
+                            referrerPolicy="no-referrer"
+                            onError={handleImgError(editingLicense.cover_url, false)}
+                            alt="Cover preview"
+                            className="w-14 h-10 rounded-lg object-cover border border-line-subtle shrink-0"
+                          />
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Medium</label>
+                      <select
+                        value={editingLicense.medium || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, medium: e.target.value })}
+                        className="input-editorial"
+                      >
+                        <option value="">Select Medium</option>
+                        <option value="Bengali">Bengali</option>
+                        <option value="English">English</option>
+                        <option value="Hindi">Hindi</option>
+                        <option value="Arabic">Arabic</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Principal / Headmaster</label>
+                      <input
+                        type="text"
+                        value={editingLicense.principal_name || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, principal_name: e.target.value })}
+                        className="input-editorial"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Primary Phone / WhatsApp</label>
+                      <input
+                        type="tel"
+                        value={editingLicense.contact_phone || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, contact_phone: e.target.value })}
+                        className="input-editorial font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Alternate / Office Phone</label>
+                      <input
+                        type="tel"
+                        value={editingLicense.alternate_phone || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, alternate_phone: e.target.value })}
+                        className="input-editorial font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Official School Email</label>
+                      <input
+                        type="email"
+                        value={editingLicense.contact_email || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, contact_email: e.target.value })}
+                        placeholder="info@school.edu"
+                        className="input-editorial"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Website URL</label>
+                      <input
+                        type="url"
+                        value={editingLicense.website || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, website: e.target.value })}
+                        placeholder="https://..."
+                        className="input-editorial"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">City / District</label>
+                      <input
+                        type="text"
+                        value={editingLicense.city || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, city: e.target.value })}
+                        placeholder="e.g. Kolkata"
+                        className="input-editorial"
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Full Postal Address</label>
+                      <textarea
+                        rows={2}
+                        value={editingLicense.address || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, address: e.target.value })}
+                        placeholder="Village/Street, P.O., District, State, PIN..."
+                        className="input-editorial resize-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School UPI ID (Owner Locked)</label>
+                      <input
+                        type="text"
+                        placeholder="school@okaxis"
+                        value={editingLicense.upi_id || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, upi_id: e.target.value })}
+                        className="input-editorial font-mono"
+                      />
                     </div>
                   </div>
-                  <div className="md:col-span-3">
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Notes / Separate School Supabase URL</label>
-                    <input
-                      type="text"
-                      value={editingLicense.notes}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, notes: e.target.value })}
-                      placeholder="Deployment URL, school admin email, payment terms..."
-                      className="input-editorial"
-                    />
+                </div>
+
+                {/* Admin Login & Commercial Terms */}
+                <div className="space-y-3 pt-2 border-t border-line-subtle">
+                  <p className="text-xs font-bold text-ink flex items-center gap-1.5">
+                    <UserPlus size={14} className="text-accent" /> School Admin Login &amp; Package Details
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Admin Login Email</label>
+                      <input
+                        type="email"
+                        value={editingLicense.admin_email || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, admin_email: e.target.value })}
+                        placeholder="admin@school.com"
+                        className="input-editorial"
+                      />
+                      <p className="text-[10px] text-ink-muted mt-0.5">Used on /activate &amp; Supabase Auth login</p>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Contact Person</label>
+                      <input
+                        type="text"
+                        value={editingLicense.contact_name || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, contact_name: e.target.value })}
+                        className="input-editorial"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Plan</label>
+                      <select
+                        value={editingLicense.plan || 'Pro'}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, plan: e.target.value })}
+                        className="input-editorial font-semibold"
+                      >
+                        {LICENSE_PLANS.map((p) => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Sale / AMC Price (₹)</label>
+                      <input
+                        type="number"
+                        value={editingLicense.price ?? ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, price: e.target.value })}
+                        placeholder="e.g. 15000"
+                        className="input-editorial"
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Validity / Expiry</label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="date"
+                          value={editingLicense.expiry_date || ''}
+                          onChange={(e) => setEditingLicense({ ...editingLicense, expiry_date: e.target.value })}
+                          className="input-editorial flex-1"
+                        />
+                        <button type="button" onClick={() => setEditingLicense({ ...editingLicense, expiry_date: addDaysIso(30) })} className="btn-outline-forest px-2.5 text-[10px]">+30d</button>
+                        <button type="button" onClick={() => setEditingLicense({ ...editingLicense, expiry_date: addDaysIso(365) })} className="btn-outline-forest px-2.5 text-[10px]">+1y</button>
+                      </div>
+                    </div>
+                    <div className="md:col-span-3">
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Notes / Separate Deployment URL</label>
+                      <input
+                        type="text"
+                        value={editingLicense.notes || ''}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, notes: e.target.value })}
+                        placeholder="Custom domain, payment terms, AMC reminders..."
+                        className="input-editorial"
+                      />
+                    </div>
                   </div>
                 </div>
 
                 <div>
-                  <p className="text-xs font-bold text-ink mb-2">Modules Included in This School&apos;s Package</p>
+                  <p className="text-xs font-bold text-ink mb-2">Modules &amp; Permissions Included in This School&apos;s Package</p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                     {DEVELOPER_MODULE_CATALOG.map((m) => {
-                      const on = editingLicense.enabled_modules?.[m.key] !== false;
+                      const on = m.key === 'profile_edit'
+                        ? editingLicense.enabled_modules?.[m.key] === true
+                        : editingLicense.enabled_modules?.[m.key] !== false;
                       return (
                         <label
                           key={m.key}
                           className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition ${
-                            on ? 'bg-accent-soft border-accent/30 text-ink font-medium' : 'bg-surface-muted border-line-subtle text-ink-muted'
+                            on
+                              ? 'bg-accent-soft border-accent/30 text-ink font-medium'
+                              : m.key === 'profile_edit'
+                                ? 'bg-amber-50/60 border-amber-200 text-amber-900'
+                                : 'bg-surface-muted border-line-subtle text-ink-muted'
                           }`}
                         >
-                          <span className="truncate">{m.label}</span>
+                          <span className="truncate" title={m.desc}>{m.label}</span>
                           <input
                             type="checkbox"
                             checked={on}
                             onChange={() =>
                               setEditingLicense({
                                 ...editingLicense,
-                                enabled_modules: { ...editingLicense.enabled_modules, [m.key]: !on },
+                                enabled_modules: { ...(editingLicense.enabled_modules || DEFAULT_ENABLED_MODULES), [m.key]: !on },
                               })
                             }
                             className="accent-[#0D6E5E] rounded shrink-0"
@@ -1084,7 +1543,7 @@ export default function OwnerPanelPage() {
                   <button type="button" onClick={() => setEditingLicense(null)} className="btn-outline-forest px-4 py-2 text-xs">Cancel</button>
                   <button type="submit" disabled={saving} className="btn-primary px-5 py-2 text-xs inline-flex items-center gap-1.5">
                     {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                    {editingLicense.id ? 'Save License' : 'Issue License & Get Handover Kit'}
+                    {editingLicense.id ? 'Save Registration & License' : 'Issue License & Get Handover Kit'}
                   </button>
                 </div>
               </form>
@@ -1095,7 +1554,7 @@ export default function OwnerPanelPage() {
                 <KeyRound size={32} className="mx-auto text-ink-muted mb-2" />
                 <p className="text-sm font-bold text-ink">No client licenses issued yet</p>
                 <p className="text-xs text-ink-muted mt-1 max-w-md mx-auto">
-                  Click &quot;Onboard New School&quot; to generate a unique activation key and ready-to-send WhatsApp handover kit.
+                  Click &quot;Onboard New School&quot; to register full school details, generate a unique activation key, and share WhatsApp handover + login credentials.
                 </p>
               </div>
             ) : (
@@ -1103,13 +1562,28 @@ export default function OwnerPanelPage() {
                 {licenses.map((lic) => (
                   <div key={lic.license_key} className="editorial-panel rounded-2xl p-5 space-y-3.5">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h3 className="text-base font-bold text-ink">{lic.school_name}</h3>
-                        <p className="text-[11px] font-mono text-ink-muted">
-                          {lic.client_code}{lic.city ? ` · ${lic.city}` : ''}
-                        </p>
+                      <div className="flex items-center gap-3 min-w-0">
+                        {lic.logo_url ? (
+                          <img
+                            src={normalizeImageUrl(lic.logo_url, 200)}
+                            referrerPolicy="no-referrer"
+                            onError={handleImgError(lic.logo_url, false)}
+                            alt=""
+                            className="w-10 h-10 rounded-xl object-contain bg-white p-0.5 border border-line-subtle shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
+                            <Building2 size={18} />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <h3 className="text-base font-bold text-ink truncate">{lic.school_name}</h3>
+                          <p className="text-[11px] font-mono text-ink-muted truncate">
+                            {lic.client_code}{lic.city ? ` · ${lic.city}` : ''}
+                          </p>
+                        </div>
                       </div>
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
                         lic.status === 'active'
                           ? 'bg-emerald-100 text-emerald-800'
                           : lic.status === 'pending_activation'
@@ -1135,8 +1609,10 @@ export default function OwnerPanelPage() {
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-xs text-ink-secondary">
-                      <p className="flex items-center gap-1.5"><PhoneCall size={12} className="text-accent" /> {lic.contact_phone || 'No phone'}</p>
-                      <p className="flex items-center gap-1.5"><Clock size={12} className="text-accent" /> {lic.expiry_date || 'Perpetual'}</p>
+                      <p className="flex items-center gap-1.5 truncate"><PhoneCall size={12} className="text-accent shrink-0" /> {lic.contact_phone || 'No phone'}</p>
+                      <p className="flex items-center gap-1.5 truncate"><Clock size={12} className="text-accent shrink-0" /> {lic.expiry_date || 'Perpetual'}</p>
+                      <p className="flex items-center gap-1.5 truncate"><Mail size={12} className="text-accent shrink-0" /> {lic.admin_email || lic.contact_email || 'No admin email'}</p>
+                      <p>Profile Edit: <strong className={lic.enabled_modules?.profile_edit === true ? 'text-emerald-700' : 'text-ink-muted'}>{lic.enabled_modules?.profile_edit === true ? 'Allowed' : 'Locked'}</strong></p>
                       <p>Price: <strong className="text-ink">₹{Number(lic.price || 0).toLocaleString('en-IN')}</strong></p>
                       <p>Activations: <strong className="text-ink">{lic.activation_count || 0}</strong></p>
                     </div>
@@ -1144,10 +1620,17 @@ export default function OwnerPanelPage() {
                     <div className="flex flex-wrap gap-2 pt-3 border-t border-line-subtle">
                       <button
                         type="button"
-                        onClick={() => setHandoverLicense(lic)}
+                        onClick={() => openHandoverModal(lic, 'activation')}
                         className="btn-primary px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
                       >
                         <MessageCircle size={12} /> Handover Kit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openHandoverModal(lic, 'credentials')}
+                        className="btn-outline-forest px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
+                      >
+                        <UserPlus size={12} /> Admin Login
                       </button>
                       <button
                         type="button"
@@ -1182,7 +1665,11 @@ export default function OwnerPanelPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setEditingLicense({ ...lic })}
+                        onClick={() => setEditingLicense({
+                          ...makeEmptyLicenseDraft(),
+                          ...lic,
+                          enabled_modules: { ...DEFAULT_ENABLED_MODULES, ...(lic.enabled_modules || {}) },
+                        })}
                         className="btn-outline-forest px-2.5 py-1.5 text-[11px]"
                         title="Edit"
                       >
@@ -1210,10 +1697,12 @@ export default function OwnerPanelPage() {
             <div className="pb-3 border-b border-line-subtle flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h1 className="text-lg font-bold text-ink">This Portal&apos;s Official School Registration</h1>
-                <p className="text-xs text-ink-muted">Strictly read-only for the school. Only this Owner Panel can modify these fields.</p>
+                <p className="text-xs text-ink-muted">
+                  Shown after login inside the school portal. Profile editing stays locked unless you enable <strong>Allow School Profile Edit</strong> in Software &amp; Modules (UPI ID &amp; license stay Owner-locked always).
+                </p>
               </div>
               <span className="px-3 py-1 rounded-full bg-accent-soft text-accent-text text-[11px] font-semibold inline-flex items-center gap-1">
-                <Lock size={12} /> Owner Locked
+                <Lock size={12} /> {draftConfig.enabled_modules?.profile_edit === true ? 'School Edit Enabled' : 'Owner Locked'}
               </span>
             </div>
 
@@ -1255,19 +1744,97 @@ export default function OwnerPanelPage() {
           </form>
         )}
 
-        {/* ================= LICENSE & MODULES TAB ================= */}
+        {/* ================= SOFTWARE BRAND, LICENSE & MODULES TAB ================= */}
         {tab === 'license' && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              const normalizedBrand = {
+                ...draftConfig,
+                software_name: String(draftConfig.software_name || '').trim() || 'i MS School ERP',
+                software_logo_url: draftConfig.software_logo_url ? normalizeImageUrl(draftConfig.software_logo_url, 600) : '',
+                software_tagline: String(draftConfig.software_tagline || '').trim() || 'Cloud School Management Platform',
+              };
               persistConfig(
-                draftConfig,
+                normalizedBrand,
                 'LICENSE_UPDATED',
-                `Portal license: ${draftConfig.license_plan} · ${draftConfig.license_status}${draftConfig.maintenance_mode ? ' · Maintenance ON' : ''}`
+                `Software brand "${normalizedBrand.software_name}" & license: ${normalizedBrand.license_plan} · ${normalizedBrand.license_status}${normalizedBrand.maintenance_mode ? ' · Maintenance ON' : ''}`
               );
             }}
             className="space-y-5 animate-fade-in"
           >
+            {/* Software Brand Card */}
+            <div className="editorial-panel rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-line-subtle">
+                <div className="flex items-center gap-2">
+                  <Globe size={16} className="text-accent" />
+                  <div>
+                    <h2 className="text-base font-bold text-ink">Your Software Brand (Shown on /login &amp; /activate)</h2>
+                    <p className="text-[11px] text-ink-muted">
+                      Before login, every user sees <strong>your software&apos;s name &amp; logo</strong>. After login, each school sees their own school name &amp; logo.
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-accent-soft text-accent-text text-[10.5px] font-bold">
+                  White-Label
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Software Name *</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. i MS School ERP"
+                    value={draftConfig.software_name || ''}
+                    onChange={(e) => setDraftConfig({ ...draftConfig, software_name: e.target.value })}
+                    className="input-editorial font-bold"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Software Tagline</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Cloud School Management Platform"
+                    value={draftConfig.software_tagline || ''}
+                    onChange={(e) => setDraftConfig({ ...draftConfig, software_tagline: e.target.value })}
+                    className="input-editorial"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="text-[11px] font-semibold text-ink-secondary mb-1 flex items-center justify-between">
+                    <span>Software Logo URL (Google Drive / Direct Image)</span>
+                    {isGoogleDriveUrl(draftConfig.software_logo_url) && (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive Ready</span>
+                    )}
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="text"
+                      placeholder="Paste your software logo URL (leave empty to show clean default emblem)"
+                      value={draftConfig.software_logo_url || ''}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, software_logo_url: e.target.value })}
+                      className="input-editorial flex-1"
+                    />
+                    {draftConfig.software_logo_url ? (
+                      <img
+                        src={normalizeImageUrl(draftConfig.software_logo_url, 400)}
+                        referrerPolicy="no-referrer"
+                        onError={handleImgError(draftConfig.software_logo_url, false)}
+                        alt="Software logo preview"
+                        className="w-11 h-11 rounded-xl object-contain bg-white p-1 border border-line-subtle shrink-0"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-xl bg-[#0E1F1C] text-teal-300 flex items-center justify-center shrink-0">
+                        <Terminal size={18} />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div className="editorial-panel rounded-2xl p-6 space-y-4">
               <h2 className="text-base font-bold text-ink">Active Portal License &amp; Support Contact</h2>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1305,28 +1872,48 @@ export default function OwnerPanelPage() {
             </div>
 
             <div className="editorial-panel rounded-2xl p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-ink">Licensed Modules (This Portal)</h2>
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-ink">Licensed Modules &amp; School Permissions (This Portal)</h2>
+                  <p className="text-[11px] text-ink-muted">
+                    <strong>Allow School Profile Edit</strong> stays OFF by default — turn it ON only if you want this school to edit their own logo/name/address.
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setDraftConfig({ ...draftConfig, enabled_modules: { ...DEFAULT_ENABLED_MODULES } })}
                   className="btn-outline-forest px-3 py-1.5 text-[11px]"
                 >
-                  Enable All
+                  Reset Defaults
                 </button>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {DEVELOPER_MODULE_CATALOG.map((m) => {
-                  const enabled = draftConfig.enabled_modules?.[m.key] !== false;
+                  const enabled = m.key === 'profile_edit'
+                    ? draftConfig.enabled_modules?.[m.key] === true
+                    : draftConfig.enabled_modules?.[m.key] !== false;
                   return (
                     <label
                       key={m.key}
                       className={`flex items-start justify-between gap-3 p-3.5 rounded-xl border cursor-pointer transition ${
-                        enabled ? 'bg-accent-soft/60 border-accent/30' : 'bg-surface-muted border-line-subtle opacity-75'
+                        enabled
+                          ? 'bg-accent-soft/60 border-accent/30'
+                          : m.key === 'profile_edit'
+                            ? 'bg-amber-50/70 border-amber-200'
+                            : 'bg-surface-muted border-line-subtle opacity-75'
                       }`}
                     >
                       <div>
-                        <p className="text-xs font-bold text-ink">{m.label}</p>
+                        <p className="text-xs font-bold text-ink flex items-center gap-1.5">
+                          <span>{m.label}</span>
+                          {m.key === 'profile_edit' && (
+                            <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase ${
+                              enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {enabled ? 'Unlocked' : 'Locked by default'}
+                            </span>
+                          )}
+                        </p>
                         <p className="text-[11px] text-ink-muted">{m.desc}</p>
                       </div>
                       <input
@@ -1334,7 +1921,7 @@ export default function OwnerPanelPage() {
                         checked={enabled}
                         onChange={() => setDraftConfig({
                           ...draftConfig,
-                          enabled_modules: { ...draftConfig.enabled_modules, [m.key]: !enabled },
+                          enabled_modules: { ...(draftConfig.enabled_modules || DEFAULT_ENABLED_MODULES), [m.key]: !enabled },
                         })}
                         className="mt-0.5 w-4 h-4 accent-[#0D6E5E]"
                       />
@@ -1344,7 +1931,7 @@ export default function OwnerPanelPage() {
               </div>
               <button type="submit" disabled={saving} className="btn-primary w-full py-3.5 text-sm inline-flex items-center justify-center gap-2">
                 {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                Save License &amp; Module Settings
+                Save Brand, License &amp; Module Settings
               </button>
             </div>
           </form>
