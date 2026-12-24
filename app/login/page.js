@@ -7,11 +7,11 @@ import { useRouter } from 'next/navigation';
 import {
   School, User, Lock, Phone, Mail, Loader2, ShieldCheck,
   GraduationCap, Briefcase, AlertCircle, ArrowRight, Eye, EyeOff,
-  MapPin, PhoneCall, CheckCircle2, Terminal, AlertTriangle,
+  MapPin, PhoneCall, CheckCircle2, AlertTriangle, KeyRound,
 } from 'lucide-react';
+import Link from 'next/link';
 import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
 import ThemeToggle from '../../components/ThemeToggle';
-import DeveloperUnlockModal from '../../components/DeveloperUnlockModal';
 import {
   loadDeveloperControls,
   getEffectiveLicenseStatus,
@@ -27,7 +27,6 @@ export default function Login() {
   const [loadingText, setLoadingText] = useState('Signing in...');
   const [errorMsg, setErrorMsg] = useState('');
   const [showPass, setShowPass] = useState(false);
-  const [isDevModalOpen, setIsDevModalOpen] = useState(false);
   const [devStatus, setDevStatus] = useState(DEFAULT_DEVELOPER_CONTROLS);
 
   const [schoolLoaded, setSchoolLoaded] = useState(false);
@@ -449,7 +448,9 @@ export default function Login() {
         </form>
       )}
 
-      {(devStatus?.maintenance_mode || getEffectiveLicenseStatus(devStatus) === 'suspended') && (
+      {(devStatus?.maintenance_mode ||
+        getEffectiveLicenseStatus(devStatus) === 'suspended' ||
+        getEffectiveLicenseStatus(devStatus) === 'pending_activation') && (
         <div
           role="status"
           className="bg-amber-50 border border-amber-300 text-amber-950 px-3.5 py-2.5 rounded-xl text-[11.5px] font-medium mb-4 flex items-start gap-2"
@@ -457,12 +458,18 @@ export default function Login() {
           <AlertTriangle size={15} className="shrink-0 text-amber-700 mt-0.5" />
           <div>
             <p className="font-bold">
-              {devStatus.maintenance_mode ? 'Maintenance Mode Active' : 'License Suspended'}
+              {devStatus.maintenance_mode
+                ? 'Maintenance Mode Active'
+                : getEffectiveLicenseStatus(devStatus) === 'pending_activation'
+                  ? 'License Activation Required'
+                  : 'License Suspended'}
             </p>
             <p className="text-amber-900/80 mt-0.5">
               {devStatus.maintenance_mode
                 ? devStatus.maintenance_message
-                : 'Portal is temporarily paused. All school data is 100% safe. Contact the developer to reactivate.'}
+                : getEffectiveLicenseStatus(devStatus) === 'pending_activation'
+                  ? 'Please activate your school portal using the License Key provided after registration.'
+                  : 'Portal is temporarily paused. All school data is 100% safe. Contact your software provider to renew.'}
             </p>
           </div>
         </div>
@@ -473,14 +480,13 @@ export default function Login() {
           <ShieldCheck size={14} className="text-accent" />
           <span>Role-based encrypted access</span>
         </span>
-        <button
-          type="button"
-          onClick={() => setIsDevModalOpen(true)}
+        <Link
+          href="/activate"
           className="inline-flex items-center gap-1 text-ink-muted hover:text-accent font-semibold transition"
         >
-          <Terminal size={12} />
-          <span>Developer Console</span>
-        </button>
+          <KeyRound size={12} />
+          <span>Activate License</span>
+        </Link>
       </div>
     </div>
   );
@@ -626,15 +632,6 @@ export default function Login() {
           </div>
         </div>
       )}
-
-      <DeveloperUnlockModal
-        isOpen={isDevModalOpen}
-        onClose={() => setIsDevModalOpen(false)}
-        initialConfig={devStatus}
-        onUnlocked={() => {
-          router.replace('/?tab=developer');
-        }}
-      />
     </div>
   );
 }

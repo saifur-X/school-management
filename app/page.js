@@ -14,7 +14,7 @@ import {
   Lock, Megaphone, Barcode, CheckCheck, MessageCircle, AlertTriangle, PieChart,
   Sun, Coffee, BookMarked, ShieldAlert, Menu, Image as ImageIcon, Eye, EyeOff, Shield, RotateCcw,
   ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen, AlignJustify, RotateCcw as UndoIcon,
-  Terminal, LifeBuoy,
+  LifeBuoy, KeyRound,
 } from 'lucide-react';
 import LiveClock from '../components/LiveClock';
 import DashboardCharts from '../components/DashboardCharts';
@@ -23,9 +23,6 @@ import ViewModeToggle, { useViewMode } from '../components/ViewModeToggle';
 import ThemeToggle from '../components/ThemeToggle';
 import AnimatedCounter from '../components/AnimatedCounter';
 import StaffPermissionsModal from '../components/StaffPermissionsModal';
-import SystemResetModal from '../components/SystemResetModal';
-import DeveloperConsole from '../components/DeveloperConsole';
-import DeveloperUnlockModal from '../components/DeveloperUnlockModal';
 import CommandPalette from '../components/CommandPalette';
 import { StudentInspectorDrawer, StaffInspectorDrawer } from '../components/EntityInspectorDrawer';
 import { SyncStatusPill, DashboardSkeleton } from '../components/SkeletonLoaders';
@@ -47,8 +44,6 @@ import {
 import {
   DEFAULT_DEVELOPER_CONTROLS,
   DEVELOPER_MODULE_CATALOG,
-  getDeveloperSession,
-  clearDeveloperSession,
   loadDeveloperControls,
   isModuleLicensed,
   getEffectiveLicenseStatus,
@@ -72,10 +67,7 @@ export default function Dashboard() {
   const [session, setSession] = useState(null);
   const [studentSession, setStudentSession] = useState(null);
   const [teacherSession, setTeacherSession] = useState(null);
-  const [developerSession, setDeveloperSession] = useState(null);
   const [devConfig, setDevConfig] = useState(DEFAULT_DEVELOPER_CONTROLS);
-  const [devSchemaReady, setDevSchemaReady] = useState(true);
-  const [isDevUnlockOpen, setIsDevUnlockOpen] = useState(false);
   const [portalUrl, setPortalUrl] = useState('https://eduadmin.vercel.app');
 
   const { viewMode, setViewMode, isMobileView, isDesktopView, screenIsMobile } = useViewMode();
@@ -83,7 +75,6 @@ export default function Dashboard() {
   const [schoolLoaded, setSchoolLoaded] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
-  const [isResetModalOpen, setIsResetModalOpen] = useState(false);
 
   const [students, setStudents] = useState([]);
   const [staffList, setStaffList] = useState([]);
@@ -227,10 +218,8 @@ export default function Dashboard() {
     permissions: { ...DEFAULT_TEACHER_PERMISSIONS },
   });
 
-  // Centralized Permission Checker (Developer bypasses; school respects license flags + staff permissions)
-  const isDeveloper = Boolean(developerSession?.active);
+  // Centralized Permission Checker (enforces Owner license flags + staff permissions)
   const can = (permKey) => {
-    if (isDeveloper) return true;
     if (!isModuleLicensed(devConfig, permKey)) return false;
     return !teacherSession || hasStaffPermission(teacherSession, permKey);
   };
@@ -416,30 +405,10 @@ export default function Dashboard() {
         }
       }
 
-      // Restore active Developer Console session (tab-scoped for safety)
-      const localDev = getDeveloperSession();
-      if (localDev) {
-        setDeveloperSession(localDev);
-        const wantsDevTab =
-          typeof window !== 'undefined' &&
-          new URLSearchParams(window.location.search).get('tab') === 'developer';
-        if (wantsDevTab) setActiveTab('developer');
-      }
-
       // Admin Supabase Auth check
       const { data: { session: adminSession } } = await supabase.auth.getSession();
       if (adminSession) {
         setSession(adminSession);
-        Promise.all([
-          fetchSchoolDetails(),
-          fetchDeveloperSettings(),
-          loadClassConfigs(),
-          fetchData(),
-          fetchStaff(),
-          fetchNotices(),
-        ]);
-      } else if (localDev) {
-        // Standalone Developer Console unlock (even without school admin password!)
         Promise.all([
           fetchSchoolDetails(),
           fetchDeveloperSettings(),
@@ -463,13 +432,8 @@ export default function Dashboard() {
 
   // Redirect teacher back to Overview if Admin revokes their current active tab
   useEffect(() => {
-    if (activeTab === 'developer' && !isDeveloper) {
-      setActiveTab('dashboard');
-      return;
-    }
     if (
       teacherSession &&
-      !isDeveloper &&
       activeTab !== 'dashboard' &&
       !(activeTab === 'admit_card' && (hasStaffPermission(teacherSession, 'mark_entry') || hasStaffPermission(teacherSession, 'idcard'))) &&
       !(activeTab === 'classroom' && (hasStaffPermission(teacherSession, 'attendance') || hasStaffPermission(teacherSession, 'mark_entry'))) &&
@@ -478,7 +442,7 @@ export default function Dashboard() {
     ) {
       setActiveTab('dashboard');
     }
-  }, [teacherSession, activeTab, isDeveloper]);
+  }, [teacherSession, activeTab]);
 
   // Clear stale bulk selection whenever student filter or status tab changes
   useEffect(() => {
@@ -577,7 +541,6 @@ export default function Dashboard() {
     try {
       const res = await loadDeveloperControls();
       if (res?.config) setDevConfig(res.config);
-      setDevSchemaReady(Boolean(res?.schemaReady));
     } catch (_) {}
   };
 
@@ -1125,57 +1088,9 @@ export default function Dashboard() {
     setIsAdmissionModalOpen(false);
   };
 
-  const handleSaveSchoolByDeveloper = async (schoolDraft = school) => {
-    if (!isDeveloper) {
-      showToast('Locked: Only the Developer can modify school registration & technical branding.', 'error');
-      return false;
-    }
-    setIsProcessing(true);
-    try {
-      const normalizedSchool = {
-        ...schoolDraft,
-        logo_url: normalizeImageUrl(schoolDraft.logo_url, 800),
-        cover_url: normalizeImageUrl(schoolDraft.cover_url, 1600),
-      };
-      setSchool(normalizedSchool);
-
-      let payload = { id: 1, ...normalizedSchool };
-      let { error } = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
-
-      // Non-destructive column fallback if optional migration columns aren't applied yet
-      const optionalCols = ['client_code', 'affiliation_note', 'upi_id'];
-      for (const col of optionalCols) {
-        if (error && String(error.message || '').toLowerCase().includes(col)) {
-          const nextPayload = { ...payload };
-          delete nextPayload[col];
-          payload = nextPayload;
-          const retry = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
-          error = retry.error;
-        }
-      }
-
-      if (!error) {
-        try {
-          localStorage.setItem('school_brand_cache', JSON.stringify(normalizedSchool));
-        } catch (_) {}
-        showToast('Official school registration & branding saved!');
-        setEditSchool(false);
-        return true;
-      }
-      showToast('Update failed: ' + error.message, 'error');
-      return false;
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
   const handleUpdateSchool = async (e) => {
-    e.preventDefault();
-    if (!isDeveloper) {
-      showToast('Locked: School registration & technical settings can only be changed by the Developer.', 'error');
-      return;
-    }
-    await handleSaveSchoolByDeveloper(school);
+    if (e?.preventDefault) e.preventDefault();
+    showToast('School registration & technical settings are read-only. Contact your software provider for updates.', 'error');
   };
 
   const getFilteredStudents = () => {
@@ -1615,17 +1530,6 @@ export default function Dashboard() {
     setActiveTab('dashboard');
   };
 
-  const handleLockDeveloper = () => {
-    clearDeveloperSession();
-    setDeveloperSession(null);
-    if (activeTab === 'developer') setActiveTab('dashboard');
-    if (!session && !teacherSession && !studentSession) {
-      router.replace('/login');
-    } else {
-      showToast('Developer Mode locked. School portal remains active.');
-    }
-  };
-
   const handleLogout = async () => {
     if (isLoggingOut) return;
     setIsLoggingOut(true);
@@ -1635,7 +1539,6 @@ export default function Dashboard() {
     try {
       localStorage.removeItem('student_session');
       localStorage.removeItem('teacher_session');
-      clearDeveloperSession();
     } catch (_) {}
 
     // Local scope clears Supabase browser token in <5ms with zero network wait
@@ -1650,13 +1553,12 @@ export default function Dashboard() {
     setSession(null);
     setTeacherSession(null);
     setStudentSession(null);
-    setDeveloperSession(null);
     router.replace('/login');
   };
 
   const effectiveLicenseStatus = getEffectiveLicenseStatus(devConfig);
 
-  if (!session && !studentSession && !teacherSession && !isDeveloper) {
+  if (!session && !studentSession && !teacherSession) {
     return (
       <div className="min-h-screen cream-canvas flex items-center justify-center text-[#162420] font-semibold">
         <Loader2 className="animate-spin mr-2.5 text-[#0D6E5E]" size={22} /> Loading i MS...
@@ -1664,31 +1566,27 @@ export default function Dashboard() {
     );
   }
 
-  // Non-destructive soft gate for Maintenance Mode / Suspended License (Developer ALWAYS bypasses)
-  if (!isDeveloper && (devConfig.maintenance_mode || effectiveLicenseStatus === 'suspended')) {
+  // Non-destructive soft gate for Maintenance / Pending Activation / Suspended License
+  if (
+    devConfig.maintenance_mode ||
+    effectiveLicenseStatus === 'suspended' ||
+    effectiveLicenseStatus === 'pending_activation'
+  ) {
     const cleanSupportPhone = String(devConfig.dev_support_phone || '').replace(/\D/g, '');
+    const isPending = effectiveLicenseStatus === 'pending_activation';
     return (
       <div className="min-h-screen auth-canvas flex items-center justify-center p-5 text-ink">
-        <DeveloperUnlockModal
-          isOpen={isDevUnlockOpen}
-          onClose={() => setIsDevUnlockOpen(false)}
-          currentAdminEmail={session?.user?.email || ''}
-          initialConfig={devConfig}
-          onUnlocked={({ config, session: devSess, schemaReady }) => {
-            setDevConfig(config);
-            setDevSchemaReady(schemaReady);
-            setDeveloperSession(devSess);
-            setActiveTab('developer');
-            showToast('Developer Mode unlocked!');
-          }}
-        />
         <div className="editorial-panel rounded-2xl max-w-md w-full overflow-hidden shadow-elevated">
           <div className="bg-[#0E1F1C] text-white p-6 text-center border-b border-teal-500/25">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/20 border border-amber-400/30 text-amber-300 flex items-center justify-center mb-3">
-              <AlertTriangle size={26} />
+              {isPending ? <KeyRound size={26} /> : <AlertTriangle size={26} />}
             </div>
             <h1 className="text-xl font-bold tracking-tight">
-              {devConfig.maintenance_mode ? 'Scheduled Maintenance' : 'Portal Temporarily Paused'}
+              {devConfig.maintenance_mode
+                ? 'Scheduled Maintenance'
+                : isPending
+                  ? 'Software Activation Required'
+                  : 'Portal Temporarily Paused'}
             </h1>
             <p className="text-xs text-slate-300/85 mt-1">
               {school.school_name || 'i MS School Management'}
@@ -1698,11 +1596,13 @@ export default function Dashboard() {
             <p className="text-xs text-ink-secondary leading-relaxed">
               {devConfig.maintenance_mode
                 ? devConfig.maintenance_message
-                : 'This school license is currently paused. Zero data has been deleted — all students, fees, attendance, and marksheets remain 100% safe.'}
+                : isPending
+                  ? 'Enter the License Key provided after purchase to activate your school portal.'
+                  : 'This school license is currently paused. Zero data has been deleted — all students, fees, attendance, and marksheets remain 100% safe.'}
             </p>
             {(devConfig.dev_support_name || devConfig.dev_support_phone || devConfig.dev_support_email) && (
               <div className="rounded-xl bg-surface-muted border border-line-subtle p-4 text-xs space-y-1.5">
-                <p className="font-bold text-ink">{devConfig.dev_support_name || 'System Developer'}</p>
+                <p className="font-bold text-ink">{devConfig.dev_support_name || 'Software Provider'}</p>
                 {devConfig.dev_support_phone && (
                   <p className="font-mono text-ink-secondary">{devConfig.dev_support_phone}</p>
                 )}
@@ -1729,13 +1629,12 @@ export default function Dashboard() {
               >
                 <LogOut size={13} /> Sign Out
               </button>
-              <button
-                type="button"
-                onClick={() => setIsDevUnlockOpen(true)}
+              <Link
+                href="/activate"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
               >
-                <Terminal size={13} /> Developer Unlock
-              </button>
+                <KeyRound size={13} /> Activate / Renew Key
+              </Link>
             </div>
           </div>
         </div>
@@ -1746,7 +1645,7 @@ export default function Dashboard() {
   // ==============================================================
   // STUDENT PORTAL VIEW (60% Butter Cream / 30% Forest Green / 10% Hot Pink)
   // ==============================================================
-  if (studentSession && !isDeveloper && !isModuleLicensed(devConfig, 'student_portal')) {
+  if (studentSession && !isModuleLicensed(devConfig, 'student_portal')) {
     return (
       <div className="min-h-screen auth-canvas flex items-center justify-center p-5 text-ink">
         <div className="editorial-panel rounded-2xl max-w-sm w-full p-6 text-center space-y-4">
@@ -1765,7 +1664,7 @@ export default function Dashboard() {
     );
   }
 
-  if (studentSession && !isDeveloper) {
+  if (studentSession) {
     const config = getClassConfigFor(studentSession.student_class);
     const aMonthly =
       studentSession.agreed_monthly_fee !== null && studentSession.agreed_monthly_fee !== '' && studentSession.agreed_monthly_fee !== undefined
@@ -2052,7 +1951,7 @@ export default function Dashboard() {
   }));
 
   const allNavItems = [
-    { id: 'dashboard', label: teacherSession && !isDeveloper ? 'Overview & Notices' : 'Overview', icon: LayoutDashboard, perm: null, group: 'Core' },
+    { id: 'dashboard', label: teacherSession ? 'Overview & Notices' : 'Overview', icon: LayoutDashboard, perm: null, group: 'Core' },
     { id: 'students', label: 'Students', icon: Users, perm: 'students', group: 'Core' },
     { id: 'attendance', label: 'Attendance', icon: CalendarCheck, perm: 'attendance', group: 'Core' },
     { id: 'classroom', label: 'Homework & Timetable', icon: BookOpen, perm: 'classroom', group: 'Academics' },
@@ -2063,14 +1962,9 @@ export default function Dashboard() {
     { id: 'staff', label: 'Staff & Teachers', icon: Briefcase, perm: 'staff', group: 'Administration' },
     { id: 'class_mgmt', label: 'Class & Fee Config', icon: Settings, perm: 'class_mgmt', group: 'Administration' },
     { id: 'profile', label: 'School Profile', icon: Building, perm: 'profile', group: 'Administration' },
-    ...(isDeveloper
-      ? [{ id: 'developer', label: 'Developer Console', icon: Terminal, perm: 'developer', group: 'Developer' }]
-      : []),
   ];
   const navItems = allNavItems.filter((item) => {
     if (!item.perm) return true;
-    if (item.perm === 'developer') return isDeveloper;
-    if (isDeveloper) return true;
     if (!isModuleLicensed(devConfig, item.perm)) return false;
     if (item.perm === 'admit_card') return can('mark_entry') || can('idcard');
     if (item.perm === 'classroom') return can('attendance') || can('mark_entry');
@@ -2144,39 +2038,6 @@ export default function Dashboard() {
           showToast={showToast}
         />
       )}
-
-      {/* System Reset is strictly Developer-Only */}
-      {isDeveloper && (
-        <SystemResetModal
-          isOpen={isResetModalOpen}
-          onClose={() => setIsResetModalOpen(false)}
-          adminEmail={session?.user?.email || devConfig.dev_owner_email || ''}
-          schoolName={school.school_name || 'i-MS-School'}
-          devConfig={devConfig}
-          counts={{
-            students: students.length,
-            staff: staffList.length,
-            transactions: allErpTransactions.length,
-            notices: notices.length,
-          }}
-          onResetComplete={handleSystemResetComplete}
-          showToast={showToast}
-        />
-      )}
-
-      <DeveloperUnlockModal
-        isOpen={isDevUnlockOpen}
-        onClose={() => setIsDevUnlockOpen(false)}
-        currentAdminEmail={session?.user?.email || ''}
-        initialConfig={devConfig}
-        onUnlocked={({ config, session: devSess, schemaReady }) => {
-          setDevConfig(config);
-          setDevSchemaReady(schemaReady);
-          setDeveloperSession(devSess);
-          setActiveTab('developer');
-          showToast('Developer Console unlocked!');
-        }}
-      />
 
       <div className={`app-shell flex min-h-screen cream-canvas text-[#162420] relative ${
         viewMode === 'mobile' && !screenIsMobile
@@ -2643,9 +2504,7 @@ export default function Dashboard() {
         {/* INSTITUTIONAL ADAPTIVE & COLLAPSIBLE SIDEBAR */}
         {(() => {
           const isCollapsed = sidebarCollapsed && !isMobileView;
-          const groups = isDeveloper
-            ? ['Developer', 'Core', 'Academics', 'Finance', 'Administration']
-            : ['Core', 'Academics', 'Finance', 'Administration'];
+          const groups = ['Core', 'Academics', 'Finance', 'Administration'];
           return (
             <aside
               className={`${
@@ -2787,45 +2646,6 @@ export default function Dashboard() {
                     {!isCollapsed && <span>Change Password</span>}
                   </button>
                 )}
-
-                {isDeveloper ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => { setIsResetModalOpen(true); setIsMobileMenuOpen(false); }}
-                      title={isCollapsed ? 'System Reset (Dev)' : undefined}
-                      className={`w-full flex items-center ${
-                        isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
-                      } rounded-xl text-xs font-medium text-amber-200/85 hover:bg-rose-600/90 hover:text-white transition`}
-                    >
-                      <RotateCcw size={15} className="shrink-0" />
-                      {!isCollapsed && <span>Safe System Reset</span>}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleLockDeveloper}
-                      title={isCollapsed ? 'Lock Developer Mode' : undefined}
-                      className={`w-full flex items-center ${
-                        isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
-                      } rounded-xl text-xs font-semibold text-teal-200 bg-teal-500/15 hover:bg-teal-500/25 border border-teal-400/25 transition`}
-                    >
-                      <Lock size={14} className="shrink-0" />
-                      {!isCollapsed && <span>Lock Dev Mode</span>}
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => { setIsDevUnlockOpen(true); setIsMobileMenuOpen(false); }}
-                    title={isCollapsed ? 'Developer Options' : undefined}
-                    className={`w-full flex items-center ${
-                      isCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-2'
-                    } rounded-xl text-xs font-medium text-slate-400 hover:bg-white/[0.06] hover:text-teal-300 transition`}
-                  >
-                    <Terminal size={14} className="shrink-0" />
-                    {!isCollapsed && <span>Developer Options</span>}
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -2934,33 +2754,7 @@ export default function Dashboard() {
           )}
 
           <main className={`flex-1 w-full mx-auto ${isMobileView ? 'p-3.5 pb-24 space-y-5' : 'p-6 lg:p-8 max-w-[1440px] space-y-6'}`}>
-            {isDeveloper && activeTab !== 'developer' && (
-              <div className="rounded-xl bg-[#0E1F1C] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border border-teal-500/25">
-                <span className="inline-flex items-center gap-2">
-                  <Terminal size={14} className="text-teal-300" />
-                  <span className="font-semibold">Developer Mode Active</span>
-                  <span className="text-slate-300/80 hidden sm:inline">· Full registration, licensing &amp; backup controls unlocked</span>
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('developer')}
-                    className="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold text-[11px] transition"
-                  >
-                    Open Console
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleLockDeveloper}
-                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 font-semibold text-[11px] transition"
-                  >
-                    Lock
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {!isDeveloper && effectiveLicenseStatus === 'read_only' && (
+            {effectiveLicenseStatus === 'read_only' && (
               <div
                 role="status"
                 className="rounded-xl bg-amber-50 border border-amber-300 text-amber-950 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
@@ -2969,17 +2763,25 @@ export default function Dashboard() {
                   <AlertTriangle size={16} className="text-amber-700 shrink-0" />
                   <span>
                     <strong>License Renewal Due (Read-Only Mode):</strong> All school data is 100% safe.
-                    {devConfig.license_expiry ? ` Expired: ${devConfig.license_expiry}.` : ''} Contact developer to renew full access.
+                    {devConfig.license_expiry ? ` Expired: ${devConfig.license_expiry}.` : ''} Contact your software provider to renew full access.
                   </span>
                 </div>
-                {devConfig.dev_support_phone && (
-                  <a
-                    href={`tel:${devConfig.dev_support_phone}`}
-                    className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold text-[11px] shrink-0 transition"
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link
+                    href="/activate"
+                    className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold text-[11px] hover:bg-amber-100 transition"
                   >
-                    Call {devConfig.dev_support_name || 'Support'}
-                  </a>
-                )}
+                    Enter Renewal Key
+                  </Link>
+                  {devConfig.dev_support_phone && (
+                    <a
+                      href={`tel:${devConfig.dev_support_phone}`}
+                      className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold text-[11px] transition"
+                    >
+                      Call Support
+                    </a>
+                  )}
+                </div>
               </div>
             )}
 
@@ -5075,23 +4877,6 @@ export default function Dashboard() {
               />
             )}
 
-            {/* ================= DEVELOPER CONSOLE TAB (OWNER ONLY) ================= */}
-            {isDeveloper && activeTab === 'developer' && (
-              <DeveloperConsole
-                school={school}
-                setSchool={setSchool}
-                onSaveSchoolByDeveloper={handleSaveSchoolByDeveloper}
-                devConfig={devConfig}
-                setDevConfig={setDevConfig}
-                schemaReady={devSchemaReady}
-                setSchemaReady={setDevSchemaReady}
-                onLockDeveloper={handleLockDeveloper}
-                onOpenResetModal={() => setIsResetModalOpen(true)}
-                showToast={showToast}
-                developerSession={developerSession}
-              />
-            )}
-
             {/* ================= SCHOOL PROFILE TAB (READ-ONLY FOR SCHOOL) ================= */}
             {can('profile') && activeTab === 'profile' && (
               <div className="space-y-6 animate-fade-in pb-10">
@@ -5099,22 +4884,12 @@ export default function Dashboard() {
                   <div>
                     <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">School Profile</h1>
                     <p className="text-xs text-ink-muted mt-0.5">
-                      Official registration &amp; technical settings are managed by the system developer.
+                      Official registration &amp; technical settings are managed by your software provider.
                     </p>
                   </div>
-                  {isDeveloper ? (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('developer')}
-                      className="btn-primary px-5 py-2 text-xs flex items-center gap-1.5"
-                    >
-                      <Terminal size={14} /> Edit in Developer Console
-                    </button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface border border-line-subtle text-xs font-semibold text-ink-secondary">
-                      <Lock size={13} className="text-accent" /> Read-Only · Managed by Developer
-                    </span>
-                  )}
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface border border-line-subtle text-xs font-semibold text-ink-secondary">
+                    <Lock size={13} className="text-accent" /> Read-Only · Managed by Provider
+                  </span>
                 </div>
 
                 <div className="editorial-panel rounded-2xl overflow-hidden">
@@ -5213,7 +4988,7 @@ export default function Dashboard() {
                       <h4 className="text-sm font-bold text-ink">Need to Update School Details, UPI ID, or Modules?</h4>
                       <p className="text-xs text-ink-muted mt-0.5">
                         For data safety &amp; license integrity, technical configuration and school registration can only be modified by{' '}
-                        <strong className="text-ink">{devConfig.dev_support_name || 'System Developer'}</strong>.
+                        <strong className="text-ink">{devConfig.dev_support_name || 'your Software Provider'}</strong>.
                       </p>
                       {devConfig.license_note && (
                         <p className="text-[11px] text-accent font-medium mt-1">{devConfig.license_note}</p>
@@ -5237,15 +5012,12 @@ export default function Dashboard() {
                         <Mail size={13} /> Email
                       </a>
                     )}
-                    {!isDeveloper && (
-                      <button
-                        type="button"
-                        onClick={() => setIsDevUnlockOpen(true)}
-                        className="btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
-                      >
-                        <Terminal size={13} /> Developer Unlock
-                      </button>
-                    )}
+                    <Link
+                      href="/activate"
+                      className="btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
+                    >
+                      <KeyRound size={13} /> Activate / Renew Key
+                    </Link>
                   </div>
                 </div>
               </div>
