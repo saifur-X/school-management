@@ -317,6 +317,106 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         }
     }
 
+    // ==================== WHITE-LABEL BRAND & MULTI-DB SCHOOL ROUTING ====================
+
+    private fun masterGetArray(fullUrl: String): JSONArray {
+        val mKey = sessionStore.getMasterSupabaseAnonKey()
+        val req = Request.Builder()
+            .url(fullUrl)
+            .get()
+            .header("apikey", mKey)
+            .header("Authorization", "Bearer $mKey")
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw Exception(extractErrorDetail(body, resp.code, "Master DB request failed"))
+            return JSONArray(body.ifBlank { "[]" })
+        }
+    }
+
+    suspend fun fetchSoftwareBrand(): SoftwareBrandConfig? = withContext(Dispatchers.IO) {
+        try {
+            if (!sessionStore.isMasterConfigured()) return@withContext null
+            val mUrl = sessionStore.getMasterSupabaseUrl()
+            val arr = masterGetArray("$mUrl/rest/v1/developer_controls?id=eq.1&select=*&limit=1")
+            if (arr.length() == 0) return@withContext null
+            val o = arr.getJSONObject(0)
+            SoftwareBrandConfig(
+                softwareName = o.str("software_name").ifBlank { "i MS School ERP" },
+                softwareLogoUrl = o.str("software_logo_url"),
+                softwareTagline = o.str("software_tagline").ifBlank { "Cloud School Management Platform" },
+                maintenanceMode = o.optBoolean("maintenance_mode", false),
+                maintenanceMessage = o.str("maintenance_message").ifBlank {
+                    "System is undergoing scheduled technical maintenance. All school data is safe."
+                },
+                supportName = o.str("dev_support_name").ifBlank { "Software Provider" },
+                supportPhone = o.str("dev_support_phone")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun resolveSchoolByCode(rawCode: String): Result<SchoolRouteInfo> = withContext(Dispatchers.IO) {
+        val code = rawCode.trim().uppercase()
+        if (code.isBlank()) {
+            return@withContext Result.failure(Exception("Please enter your School Code."))
+        }
+        if (!sessionStore.isMasterConfigured()) {
+            return@withContext Result.failure(Exception("Server is not configured yet."))
+        }
+        return@withContext try {
+            val mUrl = sessionStore.getMasterSupabaseUrl()
+            val arr = masterGetArray("$mUrl/rest/v1/school_licenses?client_code=eq.${enc(code)}&select=*&limit=1")
+            if (arr.length() == 0) {
+                return@withContext Result.failure(
+                    Exception("School Code not found. Please check the code provided by your software provider.")
+                )
+            }
+            val o = arr.getJSONObject(0)
+            val customUrl = o.str("supabase_url").trim().trimEnd('/')
+            val customKey = o.str("supabase_anon_key").trim()
+            if (customKey.isNotBlank() && sessionStore.isServiceRoleKey(customKey)) {
+                return@withContext Result.failure(
+                    Exception("Security block: this school has an invalid secret key configured. Contact support.")
+                )
+            }
+            val hasCustomDb = customUrl.startsWith("https://") && customKey.length > 20
+            val modulesObj = o.optJSONObject("enabled_modules")
+            val profileEditAllowed = modulesObj?.optBoolean("profile_edit", false) == true
+
+            val tplObj = o.optJSONObject("template_settings")
+            val tpl = if (tplObj != null) {
+                TemplateSettings(
+                    idCardTemplate = tplObj.str("id_card_template").ifBlank { "royal_navy" },
+                    marksheetTemplate = tplObj.str("marksheet_template").ifBlank { "imperial_gold" },
+                    academicSession = tplObj.str("academic_session").ifBlank { "2026-27" },
+                    schoolMotto = tplObj.str("school_motto").ifBlank { "Knowledge · Discipline · Excellence" },
+                    principalLabel = tplObj.str("principal_label").ifBlank { "Principal / Headmaster" },
+                    showSeal = tplObj.optBoolean("show_seal", true)
+                )
+            } else {
+                TemplateSettings()
+            }
+
+            Result.success(
+                SchoolRouteInfo(
+                    clientCode = o.str("client_code").ifBlank { code }.uppercase(),
+                    supabaseUrl = if (hasCustomDb) customUrl else "",
+                    supabaseAnonKey = if (hasCustomDb) customKey else "",
+                    hasCustomDb = hasCustomDb,
+                    status = o.str("status").ifBlank { "active" }.lowercase(),
+                    expiryDate = o.str("expiry_date"),
+                    plan = o.str("plan").ifBlank { "Pro" },
+                    profileEditAllowed = profileEditAllowed,
+                    templateSettings = tpl
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Could not verify School Code."))
+        }
+    }
+
     // ==================== SCHOOL SETTINGS ====================
 
     suspend fun fetchSchoolSettings(token: String? = null): SchoolSettings? = withContext(Dispatchers.IO) {

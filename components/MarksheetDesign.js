@@ -7,6 +7,7 @@ import {
   GRADE_SCALE,
   getMarksheetTemplate,
   computeAutoRemark,
+  calculateDefaultGrade,
 } from '../lib/templates';
 
 /**
@@ -28,7 +29,7 @@ export function MarksheetCard({
   showSeal = true,
   principalLabel = 'Principal / Headmaster',
   portalUrl = 'https://ims-school.app',
-  calculateGrade = (p) => (p >= 90 ? 'A+' : p >= 80 ? 'A' : p >= 70 ? 'B+' : p >= 60 ? 'B' : p >= 45 ? 'C' : p >= 33 ? 'D' : 'F'),
+  calculateGrade = calculateDefaultGrade,
 }) {
   const tpl = getMarksheetTemplate(templateId);
   const autoRemark = computeAutoRemark(summary.percentage || 0, Boolean(summary.passed));
@@ -222,6 +223,13 @@ export function MarksheetCard({
                 </tr>
               </thead>
               <tbody>
+                {subjects.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="py-6 text-center text-slate-500 font-medium">
+                      No subjects configured for this class yet.
+                    </td>
+                  </tr>
+                )}
                 {subjects.map((sub, idx) => {
                   const oralMax = Number(sub.oral) || 0;
                   const theoryMax = Number(sub.theory) || 0;
@@ -230,8 +238,8 @@ export function MarksheetCard({
                   const theory = Number(marks[`${sub.name}_theory`]) || 0;
                   const total = oral + theory;
                   const subPct = subMax > 0 ? Math.min(100, (total / subMax) * 100) : 0;
-                  const subGrade = calculateGrade(subPct);
-                  const isPass = subPct >= 33;
+                  const subGrade = subMax > 0 ? calculateGrade(subPct) : '-';
+                  const isPass = subMax > 0 ? subPct >= 33 : true;
                   return (
                     <tr
                       key={idx}
@@ -260,7 +268,7 @@ export function MarksheetCard({
                             />
                           </div>
                           <span className="text-[9px] font-bold tnum w-7 text-right text-slate-600">
-                            {Math.round(subPct)}%
+                            {subMax > 0 ? `${Math.round(subPct)}%` : '—'}
                           </span>
                         </div>
                       </td>
@@ -268,8 +276,8 @@ export function MarksheetCard({
                         <span
                           className="inline-block px-2 py-[1px] rounded text-[9.5px] font-black"
                           style={{
-                            backgroundColor: isPass ? tpl.tintAlt : '#FFF1F2',
-                            color: isPass ? tpl.primary : '#BE123C',
+                            backgroundColor: subMax === 0 ? '#F1F5F9' : isPass ? tpl.tintAlt : '#FFF1F2',
+                            color: subMax === 0 ? '#64748B' : isPass ? tpl.primary : '#BE123C',
                           }}
                         >
                           {subGrade}

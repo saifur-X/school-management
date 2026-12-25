@@ -21,16 +21,20 @@ import com.saifurx.ims.data.Permissions
 import com.saifurx.ims.data.ReceiptDocument
 import com.saifurx.ims.data.ReceiptLineItem
 import com.saifurx.ims.data.ResetSelection
+import com.saifurx.ims.data.SchoolRouteInfo
 import com.saifurx.ims.data.SchoolSettings
 import com.saifurx.ims.data.SessionStore
+import com.saifurx.ims.data.SoftwareBrandConfig
 import com.saifurx.ims.data.StaffRecord
 import com.saifurx.ims.data.StudentPortalBundle
 import com.saifurx.ims.data.StudentRecord
 import com.saifurx.ims.data.SubjectConfig
 import com.saifurx.ims.data.SupabaseRepository
+import com.saifurx.ims.data.TemplateSettings
 import com.saifurx.ims.data.ThemePreference
 import com.saifurx.ims.data.UserRole
 import com.saifurx.ims.data.UserSession
+import com.saifurx.ims.pdf.NativePdfEngine
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +56,17 @@ data class AppUiState(
     val biometricLockEnabled: Boolean = true,
     val session: UserSession? = null,
     val school: SchoolSettings = SchoolSettings(),
+
+    // v5.5 - v5.7 White-Label Brand, Multi-DB School Routing, Profile Lock & Templates
+    val softwareBrand: SoftwareBrandConfig = SoftwareBrandConfig(),
+    val connectedSchoolCode: String = "",
+    val connectedSchoolHasCustomDb: Boolean = false,
+    val connectingSchool: Boolean = false,
+    val schoolConnectMessage: String? = null,
+    val schoolLicenseStatus: String = "active",
+    val profileEditAllowed: Boolean = false,
+    val templateSettings: TemplateSettings = TemplateSettings(),
+
     val students: List<StudentRecord> = emptyList(),
     val staffList: List<StaffRecord> = emptyList(),
     val transactions: List<ErpTransaction> = emptyList(),
@@ -239,12 +254,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             isUsingBuiltInConfig = store.isUsingBuiltInConfig(),
             themePref = store.getThemePreference(),
             biometricLockEnabled = store.isBiometricLockEnabled(),
-            school = store.loadSchoolCache() ?: SchoolSettings()
+            school = store.loadSchoolCache() ?: SchoolSettings(),
+            softwareBrand = store.loadSoftwareBrandCache(),
+            connectedSchoolCode = store.getActiveSchoolCode(),
+            connectedSchoolHasCustomDb = store.hasActiveCustomDb(),
+            profileEditAllowed = store.isProfileEditAllowed(),
+            templateSettings = store.loadTemplateSettingsCache()
         )
     )
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
 
     init {
+        NativePdfEngine.applyTemplateSettings(store.loadTemplateSettingsCache())
         repo.onSessionRefreshed = { freshSession ->
             _ui.update { it.copy(session = freshSession) }
         }
@@ -267,17 +288,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun bootstrap() {
         val savedSession = store.loadSession()
+        val activeCode = store.getActiveSchoolCode()
         _ui.update {
             it.copy(
                 initialized = true,
                 session = savedSession,
                 isConfigured = store.isConfigured(),
-                isUsingBuiltInConfig = store.isUsingBuiltInConfig()
+                isUsingBuiltInConfig = store.isUsingBuiltInConfig(),
+                connectedSchoolCode = activeCode,
+                connectedSchoolHasCustomDb = store.hasActiveCustomDb()
             )
         }
-        if (store.isConfigured()) {
+        if (store.isMasterConfigured()) {
+            refreshSoftwareBrand()
+            if (activeCode.isNotBlank()) {
+                connectSchoolCode(activeCode, silent = true)
+            }
+        }
+        if (store.isConfigured() && savedSession != null) {
             refreshSchoolBrand()
-            if (savedSession != null) refreshPortalData(savedSession)
+            refreshPortalData(savedSession)
         }
     }
 
@@ -309,10 +339,93 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Please enter a valid Supabase URL (https://...) and Anon Key.", isError = true)
             return
         }
-        store.saveCustomSupabaseConfig(cleanUrl, cleanKey)
-        _ui.update { it.copy(isConfigured = true, authError = null) }
-        showToast("Supabase server connected!")
-        refreshSchoolBrand()
+        if (store.isServiceRoleKey(cleanKey)) {
+            showToast("Security block: Paste ONLY the public anon key, never service_role.", isError = true)
+            return
+        }
+        try {
+            store.saveCustomSupabaseConfig(cleanUrl, cleanKey)
+            _ui.update { it.copy(isConfigured = true, authError = null) }
+            showToast("Supabase server connected!")
+            refreshSoftwareBrand()
+        } catch (e: Exception) {
+            showToast(e.message ?: "Invalid key.", isError = true)
+        }
+    }
+
+    fun refreshSoftwareBrand() {
+        viewModelScope.launch(safeHandler) {
+            val brand = repo.fetchSoftwareBrand()
+            if (brand != null) {
+                store.saveSoftwareBrandCache(brand)
+                _ui.update { it.copy(softwareBrand = brand) }
+            }
+        }
+    }
+
+    fun connectSchoolCode(rawCode: String, silent: Boolean = false) {
+        val code = rawCode.trim().uppercase()
+        if (code.isBlank()) {
+            if (!silent) _ui.update { it.copy(authError = "Please enter your School Code.") }
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            if (!silent) _ui.update { it.copy(connectingSchool = true, authError = null, schoolConnectMessage = null) }
+            repo.resolveSchoolByCode(code).onSuccess { route ->
+                runCatching {
+                    store.saveActiveSchoolRoute(
+                        clientCode = route.clientCode,
+                        supabaseUrl = if (route.hasCustomDb) route.supabaseUrl else "",
+                        supabaseAnonKey = if (route.hasCustomDb) route.supabaseAnonKey else ""
+                    )
+                    store.setProfileEditAllowed(route.profileEditAllowed)
+                    store.saveTemplateSettingsCache(route.templateSettings)
+                    NativePdfEngine.applyTemplateSettings(route.templateSettings)
+                }
+                val msg = if (route.hasCustomDb) {
+                    "Connected to private server (${route.clientCode})"
+                } else {
+                    "School Code verified (${route.clientCode})"
+                }
+                _ui.update {
+                    it.copy(
+                        connectingSchool = false,
+                        isConfigured = store.isConfigured(),
+                        connectedSchoolCode = route.clientCode,
+                        connectedSchoolHasCustomDb = route.hasCustomDb,
+                        schoolConnectMessage = msg,
+                        schoolLicenseStatus = route.status,
+                        profileEditAllowed = route.profileEditAllowed,
+                        templateSettings = route.templateSettings
+                    )
+                }
+            }.onFailure { err ->
+                _ui.update {
+                    it.copy(
+                        connectingSchool = false,
+                        authError = if (silent) it.authError else (err.message ?: "School Code not found.")
+                    )
+                }
+            }
+        }
+    }
+
+    fun switchSchool() {
+        store.clearActiveSchoolRoute()
+        NativePdfEngine.applyTemplateSettings(TemplateSettings())
+        _ui.update {
+            it.copy(
+                connectedSchoolCode = "",
+                connectedSchoolHasCustomDb = false,
+                schoolConnectMessage = null,
+                schoolLicenseStatus = "active",
+                profileEditAllowed = false,
+                templateSettings = TemplateSettings(),
+                school = SchoolSettings(),
+                authError = null,
+                isConfigured = store.isConfigured()
+            )
+        }
     }
 
     fun refreshSchoolBrand() {
@@ -327,7 +440,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ==================== AUTH ====================
 
+    private fun isSchoolSuspended(): Boolean {
+        if (_ui.value.schoolLicenseStatus.equals("suspended", ignoreCase = true)) {
+            _ui.update { it.copy(authError = "This school portal is currently suspended. Contact your software provider.") }
+            return true
+        }
+        return false
+    }
+
     fun loginAdmin(email: String, password: String) {
+        if (isSchoolSuspended()) return
         if (email.isBlank() || password.isBlank()) {
             _ui.update { it.copy(authError = "Please enter your email and password.") }
             return
@@ -345,6 +467,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loginTeacher(phone: String, password: String) {
+        if (isSchoolSuspended()) return
         if (phone.isBlank() || password.isBlank()) {
             _ui.update { it.copy(authError = "Please enter your mobile number and password.") }
             return
@@ -362,6 +485,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loginStudent(uniqueId: String, dob: String) {
+        if (isSchoolSuspended()) return
         if (uniqueId.isBlank() || dob.isBlank()) {
             _ui.update { it.copy(authError = "Please enter your Unique ID and Date of Birth.") }
             return
@@ -1028,6 +1152,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveSchoolProfile(updated: SchoolSettings, onDone: () -> Unit) {
+        if (!_ui.value.profileEditAllowed) {
+            showToast("School profile editing is locked by your software provider.", isError = true)
+            return
+        }
         if (updated.schoolName.isBlank()) {
             showToast("School name is required.", isError = true)
             return

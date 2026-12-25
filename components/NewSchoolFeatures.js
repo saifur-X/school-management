@@ -5,7 +5,7 @@ import {
   Palette, CalendarDays, DoorOpen, BookOpen, Cake,
   Save, Loader2, Plus, Trash2, CheckCircle2, Clock,
   RotateCcw, Printer, MessageCircle, Search, ArrowRightLeft,
-  Sparkles, RefreshCw, AlertCircle, BookMarked, UserCheck,
+  Sparkles, RefreshCw, BookMarked, UserCheck,
 } from 'lucide-react';
 import {
   ID_CARD_TEMPLATES,
@@ -256,7 +256,7 @@ export function TemplateStudioPanel({
                 student={SAMPLE_STUDENT}
                 subjects={SAMPLE_SUBJECTS}
                 marks={SAMPLE_MARKS}
-                summary={{ grandTotal: 355, maxTotal: 400, percentage: 88.75, grade: 'A', passed: true }}
+                summary={{ grandTotal: 355, maxTotal: 400, percentage: 88.75, grade: 'A+', passed: true }}
                 examName="Annual Examination"
                 rankText="1st"
                 templateId={draft.marksheet_template}
@@ -381,7 +381,9 @@ export function AcademicCalendarPanel({ school = {}, showToast }) {
   const filtered = filter === 'All' ? events : events.filter((e) => e.category === filter);
 
   const daysUntil = (dateStr) => {
-    const d = new Date(`${dateStr}T00:00:00`);
+    if (!dateStr) return null;
+    const d = new Date(`${String(dateStr).split('T')[0]}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return null;
     const now = new Date();
     now.setHours(0, 0, 0, 0);
     return Math.round((d - now) / 86400000);
@@ -475,8 +477,8 @@ export function AcademicCalendarPanel({ school = {}, showToast }) {
               </div>
               <div className="flex items-center justify-between pt-3 border-t border-line-subtle text-xs">
                 <span className="font-mono font-semibold text-ink">{ev.event_date}</span>
-                <span className={`font-bold ${diff < 0 ? 'text-ink-muted' : diff <= 7 ? 'text-rose-600' : 'text-accent'}`}>
-                  {diff === 0 ? 'Today' : diff > 0 ? `In ${diff}d` : `${Math.abs(diff)}d ago`}
+                <span className={`font-bold ${diff === null || diff < 0 ? 'text-ink-muted' : diff <= 7 ? 'text-rose-600' : 'text-accent'}`}>
+                  {diff === null ? 'Scheduled' : diff === 0 ? 'Today' : diff > 0 ? `In ${diff}d` : `${Math.abs(diff)}d ago`}
                 </span>
               </div>
             </div>
@@ -803,6 +805,9 @@ export function LibraryManagerPanel({ school = {}, students = [], showToast }) {
                 </div>
               );
             })}
+            {filteredBooks.length === 0 && (
+              <p className="py-6 text-center text-xs text-ink-muted">No books match your search.</p>
+            )}
           </div>
         </div>
 
@@ -847,15 +852,20 @@ export function BirthdaysWidget({ students = [], schoolName = 'Our School' }) {
     const list = [];
     students.forEach((s) => {
       if (!s.dob || (s.status && String(s.status).toLowerCase() !== 'active')) return;
-      const parts = String(s.dob).split('-');
+      const dateOnly = String(s.dob).split('T')[0].trim();
+      const parts = dateOnly.split('-');
       if (parts.length !== 3) return;
       const mo = Number(parts[1]) - 1;
-      const day = Number(parts[2]);
-      const next = new Date(now.getFullYear(), mo, day);
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      if (next < todayStart) next.setFullYear(now.getFullYear() + 1);
+      const rawDay = Number(parts[2]);
+      if (!Number.isInteger(mo) || !Number.isInteger(rawDay) || mo < 0 || mo > 11 || rawDay < 1 || rawDay > 31) return;
+      const year = now.getFullYear();
+      const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+      const dayForYear = (y) => (mo === 1 && rawDay === 29 && !isLeap(y) ? 28 : rawDay);
+      let next = new Date(year, mo, dayForYear(year));
+      const todayStart = new Date(year, now.getMonth(), now.getDate());
+      if (next < todayStart) next = new Date(year + 1, mo, dayForYear(year + 1));
       const diff = Math.round((next - todayStart) / 86400000);
-      if (diff <= 7) list.push({ ...s, daysLeft: diff });
+      if (diff >= 0 && diff <= 7) list.push({ ...s, daysLeft: diff });
     });
     return list.sort((a, b) => a.daysLeft - b.daysLeft).slice(0, 4);
   }, [students]);

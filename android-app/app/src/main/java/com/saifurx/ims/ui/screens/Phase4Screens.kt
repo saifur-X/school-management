@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
@@ -962,16 +963,33 @@ fun SchoolProfileScreen(
                     Text("School ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)
                     Text("Profile", fontSize = 23.sp, fontWeight = FontWeight.Bold,  fontFamily = FontFamily.SansSerif, color = palette.hotPink)
                 }
-                OutlinedButton(
-                    onClick = { isEditing = !isEditing },
-                    shape = CircleShape,
-                    border = BorderStroke(1.2.dp, palette.textPrimary),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    modifier = Modifier.height(36.dp)
-                ) {
-                    Icon(Icons.Rounded.Edit, null, tint = palette.hotPink, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(if (isEditing) "Cancel" else "Edit", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                if (isAdmin && state.profileEditAllowed) {
+                    OutlinedButton(
+                        onClick = { isEditing = !isEditing },
+                        shape = CircleShape,
+                        border = BorderStroke(1.2.dp, palette.textPrimary),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Icon(Icons.Rounded.Edit, null, tint = palette.hotPink, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(if (isEditing) "Cancel" else "Edit", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                    }
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = palette.amberTintBg,
+                        border = BorderStroke(0.8.dp, palette.amberText.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(Icons.Rounded.Lock, null, tint = palette.amberText, modifier = Modifier.size(13.dp))
+                            Text("Read-Only", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.amberText)
+                        }
+                    }
                 }
             }
         }

@@ -310,7 +310,7 @@ export function IdCardFront({
           <div className="w-[52px] text-center shrink-0">
             <div className="border-b border-slate-400 h-3" />
             <p className="text-[4.6px] font-bold uppercase tracking-wider text-slate-600 mt-[1px] truncate">
-              {principalLabel.split('/')[0].trim()}
+              {(principalLabel || 'Principal').split('/')[0].trim() || 'Principal'}
             </p>
           </div>
         </div>

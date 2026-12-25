@@ -106,15 +106,14 @@ jobs:
         continue-on-error: true
         with:
           tag_name: android-latest
-          name: "i MS Native Android App (v5.2.0 — Animated Pine & Teal SaaS ERP Redesign)"
+          name: "i MS Native Android App (v5.7.0 — White-Label, Multi-DB School Code & Template Sync)"
           body: |
-            100% Native **Kotlin + Jetpack Compose** Android APK for **i MS — School Management Portal** — synced with the v5.1+ Web ERP design system with fluid Compose animations.
-            - New floating capsule bottom navigation bar with spring-sliding pill & icon bounce
-            - Smooth `AnimatedContent` screen transitions across all tabs & role login forms
-            - Ambient animated brand splash loader, dual radar biometric lock rings, & time-aware hero greeting
-            - Animated gradient revenue card with shimmering progress bar & staggered growing chart bars
-            - Tactile spring press micro-interactions across quick actions, cards, and buttons
-            - Upgraded Rapid-Fire Camera Barcode Scanner with animated glowing laser viewfinder & scan flash feedback
-            - Built-in Fingerprint / Biometric App Lock, Smart Attendance, UPI OCR Auto-Verifier, ERP Billing, Mark Entry, Admit Cards, PVC ID Cards, Payroll & Notice PDFs
+            100% Native **Kotlin + Jetpack Compose** Android APK for **i MS School ERP** — synced with Web ERP **v5.7.0**.
+            - **White-Label Login Screen**: Displays only the software brand/logo before login — school logo & name appear strictly after signing in
+            - **Single-App Multi-Supabase Routing**: Enter your **School Code** to connect directly to your school's private Supabase project (with `service_role` / `sb_secret_` hard block)
+            - **Owner Profile Edit Lock**: Respects `profile_edit` permission (OFF by default — read-only lock badge when locked by provider)
+            - **School-Wise Templates**: Syncs `template_settings` (6 ID Card & 5 Marksheet color palettes) for native PDF generation
+            - **Unified Grading Scale**: Matches Web v5.7.0 (`A+: 80–100%`, `A: 70–79%`, `A-: 60–69%`, `B: 50–59%`, `C: 40–49%`, `D: 33–39%`, `F: <33%`)
+            - Built-in Biometric App Lock, Rapid-Fire Barcode Scanner, Smart Attendance, UPI OCR Auto-Verifier, ERP Billing, Mark Entry, Admit Cards, PVC ID Cards, Payroll & Notice PDFs
           files: dist-apk/i-MS-Native-Android.apk
           make_latest: true

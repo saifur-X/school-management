@@ -66,6 +66,22 @@ object NativePdfEngine {
     private const val COLOR_GREEN = 0xFF047857.toInt()
     private const val COLOR_ROSE = 0xFFBE123C.toInt()
 
+    @Volatile private var idPrimaryColor: Int = COLOR_FOREST
+    @Volatile private var idAccentColor: Int = COLOR_PINK
+    @Volatile private var msPrimaryColor: Int = COLOR_FOREST
+    @Volatile private var msAccentColor: Int = COLOR_PINK
+
+    fun applyTemplateSettings(tpl: com.saifurx.ims.data.TemplateSettings) {
+        val idTheme = com.saifurx.ims.data.TemplateCatalog.idTheme(tpl.idCardTemplate)
+        val msTheme = com.saifurx.ims.data.TemplateCatalog.marksheetTheme(tpl.marksheetTemplate)
+        runCatching {
+            idPrimaryColor = Color.parseColor(idTheme.primaryHex)
+            idAccentColor = Color.parseColor(idTheme.accentHex)
+            msPrimaryColor = Color.parseColor(msTheme.primaryHex)
+            msAccentColor = Color.parseColor(msTheme.accentHex)
+        }
+    }
+
     private val imgClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .followRedirects(true)
@@ -472,12 +488,12 @@ object NativePdfEngine {
 
             val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                color = COLOR_FOREST
+                color = msPrimaryColor
                 strokeWidth = 3f
             }
             c.drawRoundRect(RectF(20f, 20f, 822f, 575f), 10f, 10f, strokePaint)
 
-            val centerTitle = paint(COLOR_FOREST, 19.5f, bold = true).apply { textAlign = Paint.Align.CENTER }
+            val centerTitle = paint(msPrimaryColor, 19.5f, bold = true).apply { textAlign = Paint.Align.CENTER }
             val centerMuted = paint(COLOR_MUTED, 9.5f).apply { textAlign = Paint.Align.CENTER }
             val boldPaint = paint(COLOR_SLATE, 10.5f, bold = true)
             val bodyPaint = paint(COLOR_SLATE, 10.5f)
@@ -488,7 +504,7 @@ object NativePdfEngine {
                 fillPaint.color = Color.WHITE
                 c.drawRoundRect(RectF(42f, 34f, 100f, 92f), 10f, 10f, fillPaint)
                 strokePaint.strokeWidth = 1f
-                strokePaint.color = COLOR_LINE
+                strokePaint.color = msAccentColor
                 c.drawRoundRect(RectF(42f, 34f, 100f, 92f), 10f, 10f, strokePaint)
                 drawBitmapFit(c, logoBmp, RectF(46f, 38f, 96f, 88f))
             }
@@ -502,7 +518,7 @@ object NativePdfEngine {
                 421f, 70f, centerMuted
             )
 
-            fillPaint.color = COLOR_FOREST
+            fillPaint.color = msPrimaryColor
             c.drawRoundRect(RectF(215f, 79f, 627f, 101f), 11f, 11f, fillPaint)
             c.drawText(
                 "OFFICIAL ACADEMIC TRANSCRIPT — ${examName.uppercase()}",
@@ -644,15 +660,15 @@ object NativePdfEngine {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
-        // Forest green full card background
-        fill.color = COLOR_FOREST
+        // School-themed full card background
+        fill.color = idPrimaryColor
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), fill)
 
         // Cream top header (fits Logo + Top-Right QR + School Name + Address + Contact Phone & Email)
         val headerH = 66f
         fill.color = COLOR_CREAM
         c.drawRect(0f, 0f, w.toFloat(), headerH, fill)
-        fill.color = COLOR_PINK
+        fill.color = idAccentColor
         c.drawRect(0f, headerH - 2f, w.toFloat(), headerH + 0.5f, fill)
 
         // Top-right compact QR Code box (matches Chrome design)
@@ -1097,13 +1113,13 @@ object NativePdfEngine {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
-        fill.color = COLOR_FOREST
+        fill.color = idPrimaryColor
         c.drawRect(0f, 0f, w, h, fill)
 
         val headerH = 66f
         fill.color = COLOR_CREAM
         c.drawRect(0f, 0f, w, headerH, fill)
-        fill.color = COLOR_PINK
+        fill.color = idAccentColor
         c.drawRect(0f, headerH - 2f, w, headerH + 0.5f, fill)
 
         if (qrBmp != null) {

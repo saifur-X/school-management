@@ -17,6 +17,7 @@ import {
   getMarksheetTemplate,
   readCachedTemplateSettings,
   saveSchoolTemplateSettings,
+  calculateDefaultGrade,
 } from '../../lib/templates';
 
 export default function MarkEntryPage() {
@@ -269,15 +270,7 @@ export default function MarkEntryPage() {
     }
   };
 
-  const calculateGrade = (pct) => {
-    if (pct >= 80) return 'A+';
-    if (pct >= 70) return 'A';
-    if (pct >= 60) return 'A-';
-    if (pct >= 50) return 'B';
-    if (pct >= 40) return 'C';
-    if (pct >= 33) return 'D';
-    return 'F';
-  };
+  const calculateGrade = calculateDefaultGrade;
 
   const computeStudentSummary = (stId) => {
     const m = marks[stId] || {};

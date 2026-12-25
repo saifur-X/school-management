@@ -105,6 +105,8 @@ import java.util.Locale
 fun LoginScreen(
     state: AppUiState,
     onSetTheme: (ThemePreference) -> Unit,
+    onConnectSchoolCode: (String, Boolean) -> Unit,
+    onSwitchSchool: () -> Unit,
     onLoginAdmin: (String, String) -> Unit,
     onLoginTeacher: (String, String) -> Unit,
     onLoginStudent: (String, String) -> Unit,
@@ -115,6 +117,7 @@ fun LoginScreen(
     val context = LocalContext.current
 
     var selectedRole by remember { mutableStateOf(UserRole.ADMIN) }
+    var schoolCodeInput by remember(state.connectedSchoolCode) { mutableStateOf(state.connectedSchoolCode) }
     var email by remember { mutableStateOf("") }
     var adminPass by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
@@ -320,13 +323,17 @@ fun LoginScreen(
                                     .clip(RoundedCornerShape(22.dp))
                                     .border(1.5.dp, Color(0xFF5EEAD4), RoundedCornerShape(22.dp))
                             )
-                            SchoolLogoAvatar(logoUrl = state.school.logoUrl, size = 60.dp, cornerRadius = 17.dp)
+                            SchoolLogoAvatar(
+                                logoUrl = state.softwareBrand.softwareLogoUrl,
+                                size = 60.dp,
+                                cornerRadius = 17.dp
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Text(
-                            text = state.school.schoolName.ifBlank { "i MS" },
+                            text = state.softwareBrand.softwareName.ifBlank { "i MS School ERP" },
                             fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.4).sp,
@@ -339,32 +346,14 @@ fun LoginScreen(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        if (state.school.address.isNotBlank()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.LocationOn,
-                                    null,
-                                    tint = Color(0xFF5EEAD4),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = state.school.address,
-                                    fontSize = 12.sp,
-                                    color = Color(0xFFCCFBF1).copy(alpha = 0.88f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = "Institution Management System",
-                                fontSize = 12.5.sp,
-                                color = Color(0xFFCCFBF1).copy(alpha = 0.82f)
-                            )
-                        }
+                        Text(
+                            text = state.softwareBrand.softwareTagline.ifBlank { "Cloud School Management Platform" },
+                            fontSize = 12.5.sp,
+                            color = Color(0xFFCCFBF1).copy(alpha = 0.86f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
 
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -380,7 +369,11 @@ fun LoginScreen(
                             ) {
                                 PulseLiveDot(color = Color(0xFF5EEAD4), size = 4.5.dp)
                                 Text(
-                                    text = "Unified Campus ERP",
+                                    text = if (state.connectedSchoolCode.isNotBlank()) {
+                                        "Ready · ${state.connectedSchoolCode}"
+                                    } else {
+                                        "Unified Campus ERP"
+                                    },
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFFCCFBF1)
@@ -421,6 +414,92 @@ fun LoginScreen(
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text("Server setup needed", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.amberText)
                                 Text("Tap to connect your Supabase URL and Anon Key.", fontSize = 11.5.sp, color = palette.textPrimary, modifier = Modifier.padding(top = 2.dp))
+                            }
+                        }
+                    }
+
+                    // Single-App Multi-Supabase School Code Selector (NEVER displays school name/logo before login)
+                    if (state.connectedSchoolCode.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = palette.emeraldTintBg,
+                            border = BorderStroke(0.8.dp, palette.emeraldText.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.VerifiedUser,
+                                        null,
+                                        tint = palette.emeraldText,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = state.schoolConnectMessage
+                                            ?: "School Code verified (${state.connectedSchoolCode})",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.emeraldText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        schoolCodeInput = ""
+                                        onSwitchSchool()
+                                    }
+                                ) {
+                                    Text("Switch", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                                }
+                            }
+                        }
+                    } else if (state.isConfigured) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = schoolCodeInput,
+                                onValueChange = {
+                                    schoolCodeInput = it.uppercase()
+                                    onClearError()
+                                },
+                                placeholder = { Text("School Code (optional)", fontSize = 12.5.sp, color = palette.textMuted) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fieldColors,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { onConnectSchoolCode(schoolCodeInput, false) },
+                                enabled = !state.connectingSchool && schoolCodeInput.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.forestBg),
+                                modifier = Modifier.height(52.dp)
+                            ) {
+                                if (state.connectingSchool) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                } else {
+                                    Text("Connect", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
                             }
                         }
                     }

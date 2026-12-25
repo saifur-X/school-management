@@ -34,6 +34,69 @@ data class SchoolSettings(
     val upiId: String = ""
 )
 
+data class SoftwareBrandConfig(
+    val softwareName: String = "i MS School ERP",
+    val softwareLogoUrl: String = "",
+    val softwareTagline: String = "Cloud School Management Platform",
+    val maintenanceMode: Boolean = false,
+    val maintenanceMessage: String = "System is undergoing scheduled technical maintenance. All school data is safe.",
+    val supportName: String = "Software Provider",
+    val supportPhone: String = ""
+)
+
+data class TemplatePalette(
+    val id: String,
+    val name: String,
+    val primaryHex: String,
+    val accentHex: String
+)
+
+data class TemplateSettings(
+    val idCardTemplate: String = "royal_navy",
+    val marksheetTemplate: String = "imperial_gold",
+    val academicSession: String = "2026-27",
+    val schoolMotto: String = "Knowledge · Discipline · Excellence",
+    val principalLabel: String = "Principal / Headmaster",
+    val showSeal: Boolean = true
+)
+
+object TemplateCatalog {
+    val ID_CARD_THEMES = listOf(
+        TemplatePalette("royal_navy", "Royal Navy", "#0F2744", "#C9A227"),
+        TemplatePalette("emerald_pine", "Emerald Heritage", "#0E1F1C", "#0D6E5E"),
+        TemplatePalette("crimson_scholar", "Oxford Crimson", "#5C1A24", "#B8892D"),
+        TemplatePalette("swiss_ivory", "Swiss Minimal", "#1E293B", "#1D4ED8"),
+        TemplatePalette("heritage_amber", "Heritage Amber", "#232830", "#B45309"),
+        TemplatePalette("executive_indigo", "Executive Indigo", "#111827", "#3730A3")
+    )
+
+    val MARKSHEET_THEMES = listOf(
+        TemplatePalette("imperial_gold", "Imperial Gold", "#0F2744", "#B5891B"),
+        TemplatePalette("modern_pine", "Modern Pine", "#0E1F1C", "#0D6E5E"),
+        TemplatePalette("oxford_crimson", "Oxford Honours", "#5C1A24", "#A97C24"),
+        TemplatePalette("swiss_clean", "Swiss Ink-Saver", "#0F172A", "#1D4ED8"),
+        TemplatePalette("heritage_scroll", "Heritage Parchment", "#2B2118", "#B45309")
+    )
+
+    fun idTheme(id: String): TemplatePalette =
+        ID_CARD_THEMES.firstOrNull { it.id == id } ?: ID_CARD_THEMES.first()
+
+    fun marksheetTheme(id: String): TemplatePalette =
+        MARKSHEET_THEMES.firstOrNull { it.id == id } ?: MARKSHEET_THEMES.first()
+}
+
+data class SchoolRouteInfo(
+    val clientCode: String,
+    val supabaseUrl: String = "",
+    val supabaseAnonKey: String = "",
+    val hasCustomDb: Boolean = false,
+    val status: String = "active",
+    val expiryDate: String = "",
+    val plan: String = "Pro",
+    val profileEditAllowed: Boolean = false,
+    val templateSettings: TemplateSettings = TemplateSettings()
+)
+
 data class ClassConfig(
     val className: String,
     val academicYear: String = "2026",

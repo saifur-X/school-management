@@ -27,16 +27,80 @@ class SessionStore(context: Context) {
         prefs.edit().putBoolean("biometric_lock_enabled", enabled).apply()
     }
 
-    fun getSupabaseUrl(): String {
+    fun isServiceRoleKey(rawKey: String): Boolean {
+        val key = rawKey.trim()
+        if (key.isBlank()) return false
+        if (key.startsWith("sb_secret_")) return true
+        val parts = key.split(".")
+        if (parts.size != 3) return false
+        return try {
+            val payloadBytes = android.util.Base64.decode(
+                parts[1],
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+            )
+            val payload = JSONObject(String(payloadBytes, Charsets.UTF_8))
+            payload.optString("role", "") == "service_role"
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun getMasterSupabaseUrl(): String {
         val buildVal = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
         if (buildVal.isNotBlank()) return buildVal
         return (prefs.getString("custom_supabase_url", "") ?: "").trim().trimEnd('/')
     }
 
-    fun getSupabaseAnonKey(): String {
+    fun getMasterSupabaseAnonKey(): String {
         val buildVal = BuildConfig.SUPABASE_ANON_KEY.trim()
         if (buildVal.isNotBlank()) return buildVal
         return (prefs.getString("custom_supabase_key", "") ?: "").trim()
+    }
+
+    fun getActiveSchoolCode(): String =
+        (prefs.getString("active_school_code", "") ?: "").trim().uppercase()
+
+    fun hasActiveCustomDb(): Boolean {
+        val u = (prefs.getString("active_school_url", "") ?: "").trim()
+        val k = (prefs.getString("active_school_anon_key", "") ?: "").trim()
+        return u.startsWith("https://") && k.length > 20 && !isServiceRoleKey(k)
+    }
+
+    fun saveActiveSchoolRoute(clientCode: String, supabaseUrl: String, supabaseAnonKey: String) {
+        val cleanKey = supabaseAnonKey.trim()
+        if (cleanKey.isNotBlank() && isServiceRoleKey(cleanKey)) {
+            throw SecurityException("Security block: service_role key cannot be used in the app.")
+        }
+        prefs.edit()
+            .putString("active_school_code", clientCode.trim().uppercase())
+            .putString("active_school_url", supabaseUrl.trim().trimEnd('/'))
+            .putString("active_school_anon_key", cleanKey)
+            .apply()
+    }
+
+    fun clearActiveSchoolRoute() {
+        prefs.edit()
+            .remove("active_school_code")
+            .remove("active_school_url")
+            .remove("active_school_anon_key")
+            .remove("school_cache")
+            .remove("profile_edit_allowed")
+            .remove("template_settings_cache")
+            .apply()
+    }
+
+    fun getSupabaseUrl(): String {
+        if (hasActiveCustomDb()) {
+            return (prefs.getString("active_school_url", "") ?: "").trim().trimEnd('/')
+        }
+        return getMasterSupabaseUrl()
+    }
+
+    fun getSupabaseAnonKey(): String {
+        if (hasActiveCustomDb()) {
+            return (prefs.getString("active_school_anon_key", "") ?: "").trim()
+        }
+        return getMasterSupabaseAnonKey()
     }
 
     fun isUsingBuiltInConfig(): Boolean {
@@ -47,11 +111,85 @@ class SessionStore(context: Context) {
         return getSupabaseUrl().startsWith("https://") && getSupabaseAnonKey().length > 20
     }
 
+    fun isMasterConfigured(): Boolean {
+        return getMasterSupabaseUrl().startsWith("https://") && getMasterSupabaseAnonKey().length > 20
+    }
+
     fun saveCustomSupabaseConfig(url: String, anonKey: String) {
+        val cleanKey = anonKey.trim()
+        if (isServiceRoleKey(cleanKey)) {
+            throw SecurityException("Security block: service_role key cannot be used. Paste only the public anon key.")
+        }
         prefs.edit()
             .putString("custom_supabase_url", url.trim().trimEnd('/'))
-            .putString("custom_supabase_key", anonKey.trim())
+            .putString("custom_supabase_key", cleanKey)
             .apply()
+    }
+
+    fun saveSoftwareBrandCache(brand: SoftwareBrandConfig) {
+        val o = JSONObject().apply {
+            put("software_name", brand.softwareName)
+            put("software_logo_url", brand.softwareLogoUrl)
+            put("software_tagline", brand.softwareTagline)
+            put("maintenance_mode", brand.maintenanceMode)
+            put("maintenance_message", brand.maintenanceMessage)
+            put("support_name", brand.supportName)
+            put("support_phone", brand.supportPhone)
+        }
+        prefs.edit().putString("software_brand_cache", o.toString()).apply()
+    }
+
+    fun loadSoftwareBrandCache(): SoftwareBrandConfig {
+        val raw = prefs.getString("software_brand_cache", null) ?: return SoftwareBrandConfig()
+        return try {
+            val o = JSONObject(raw)
+            SoftwareBrandConfig(
+                softwareName = o.optString("software_name", "i MS School ERP").ifBlank { "i MS School ERP" },
+                softwareLogoUrl = o.optString("software_logo_url", ""),
+                softwareTagline = o.optString("software_tagline", "Cloud School Management Platform").ifBlank { "Cloud School Management Platform" },
+                maintenanceMode = o.optBoolean("maintenance_mode", false),
+                maintenanceMessage = o.optString("maintenance_message", "System is undergoing scheduled technical maintenance."),
+                supportName = o.optString("support_name", "Software Provider"),
+                supportPhone = o.optString("support_phone", "")
+            )
+        } catch (_: Exception) {
+            SoftwareBrandConfig()
+        }
+    }
+
+    fun saveTemplateSettingsCache(tpl: TemplateSettings) {
+        val o = JSONObject().apply {
+            put("id_card_template", tpl.idCardTemplate)
+            put("marksheet_template", tpl.marksheetTemplate)
+            put("academic_session", tpl.academicSession)
+            put("school_motto", tpl.schoolMotto)
+            put("principal_label", tpl.principalLabel)
+            put("show_seal", tpl.showSeal)
+        }
+        prefs.edit().putString("template_settings_cache", o.toString()).apply()
+    }
+
+    fun loadTemplateSettingsCache(): TemplateSettings {
+        val raw = prefs.getString("template_settings_cache", null) ?: return TemplateSettings()
+        return try {
+            val o = JSONObject(raw)
+            TemplateSettings(
+                idCardTemplate = o.optString("id_card_template", "royal_navy").ifBlank { "royal_navy" },
+                marksheetTemplate = o.optString("marksheet_template", "imperial_gold").ifBlank { "imperial_gold" },
+                academicSession = o.optString("academic_session", "2026-27").ifBlank { "2026-27" },
+                schoolMotto = o.optString("school_motto", "Knowledge · Discipline · Excellence"),
+                principalLabel = o.optString("principal_label", "Principal / Headmaster").ifBlank { "Principal / Headmaster" },
+                showSeal = o.optBoolean("show_seal", true)
+            )
+        } catch (_: Exception) {
+            TemplateSettings()
+        }
+    }
+
+    fun isProfileEditAllowed(): Boolean = prefs.getBoolean("profile_edit_allowed", false)
+
+    fun setProfileEditAllowed(allowed: Boolean) {
+        prefs.edit().putBoolean("profile_edit_allowed", allowed).apply()
     }
 
     fun saveSchoolCache(school: SchoolSettings) {

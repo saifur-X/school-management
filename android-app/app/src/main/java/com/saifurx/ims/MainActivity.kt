@@ -166,6 +166,8 @@ class MainActivity : FragmentActivity() {
                                 LoginScreen(
                                     state = state,
                                     onSetTheme = vm::setTheme,
+                                    onConnectSchoolCode = vm::connectSchoolCode,
+                                    onSwitchSchool = vm::switchSchool,
                                     onLoginAdmin = vm::loginAdmin,
                                     onLoginTeacher = vm::loginTeacher,
                                     onLoginStudent = vm::loginStudent,
