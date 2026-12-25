@@ -7,7 +7,7 @@ import {
   AlertCircle, CheckCircle2, Building2, Users, Sliders, Database,
   Activity, Download, Upload, Copy, Check, Plus, Trash2, Edit,
   RotateCcw, RefreshCw, PhoneCall, Mail, Clock, FileJson, Save,
-  MessageCircle, ExternalLink, LogOut, Sparkles, AlertTriangle, UserPlus, Globe, Palette,
+  MessageCircle, ExternalLink, LogOut, Sparkles, AlertTriangle, UserPlus, Globe, Palette, HardDrive,
 } from 'lucide-react';
 import {
   supabase,
@@ -37,6 +37,8 @@ import {
   LICENSE_STATUS_OPTIONS,
   BACKUP_TABLES,
   DEVELOPER_SQL_MIGRATION,
+  DEFAULT_DB_QUOTA_MB,
+  STORAGE_STATS_SQL_SNIPPET,
   getDeveloperSession,
   setDeveloperSession,
   clearDeveloperSession,
@@ -61,6 +63,11 @@ import {
   exportFullBackupJson,
   restoreBackupSafeUpsert,
   getEffectiveLicenseStatus,
+  hasPersonalDatabase,
+  formatBytes,
+  fetchSchoolStorageStats,
+  fetchSchoolProfileFromPersonalDb,
+  syncSchoolProfileToPersonalDb,
 } from '../../lib/developerControl';
 import {
   deriveSchoolPrefix,
@@ -74,15 +81,15 @@ import SectionHelpCard from '../../components/SectionHelpCard';
 const TABS = [
   { id: 'overview', label: 'Overview', icon: Activity },
   { id: 'clients', label: 'Clients & Keys', icon: Users },
-  { id: 'registration', label: 'This School', icon: Building2 },
-  { id: 'license', label: 'Software & Modules', icon: Sliders },
-  { id: 'backup', label: 'Backup & Security', icon: Database },
+  { id: 'registration', label: 'Manage School & DB', icon: HardDrive },
+  { id: 'license', label: 'Global Brand', icon: Sliders },
+  { id: 'backup', label: 'Security & Logs', icon: Database },
 ];
 
 const EMPTY_SCHOOL_PROFILE = {
   school_name: '', address: '', phone: '', email: '', logo_url: '', cover_url: '',
   estd_year: '', reg_no: '', principal_name: '', website: '', alternate_phone: '',
-  board: '', medium: '', upi_id: '', client_code: 'IMS-SCH-001', school_prefix: 'IMS',
+  board: '', medium: '', upi_id: '', client_code: '', school_prefix: '',
 };
 
 function makeEmptyLicenseDraft(existingLicenses = []) {
@@ -114,6 +121,7 @@ function makeEmptyLicenseDraft(existingLicenses = []) {
     admin_email: '',
     supabase_url: '',
     supabase_anon_key: '',
+    db_quota_mb: DEFAULT_DB_QUOTA_MB,
     template_settings: { ...DEFAULT_TEMPLATE_SETTINGS },
     plan: 'Pro',
     price: '',
@@ -159,6 +167,13 @@ export default function OwnerPanelPage() {
   const [dbTestResult, setDbTestResult] = useState(null);
   const [showAnonKey, setShowAnonKey] = useState(false);
 
+  // v6.1 Per-school personal DB storage & management states (Main DB = directory only!)
+  const [storageMap, setStorageMap] = useState({});
+  const [storageLoading, setStorageLoading] = useState({});
+  const [selectedSchoolCode, setSelectedSchoolCode] = useState('');
+  const [managedProfile, setManagedProfile] = useState(EMPTY_SCHOOL_PROFILE);
+  const [managedLoading, setManagedLoading] = useState(false);
+
   // Client onboarding modal/form & handover kit state (temp password kept in memory only, never saved to DB)
   const [editingLicense, setEditingLicense] = useState(null);
   const [handoverLicense, setHandoverLicense] = useState(null);
@@ -181,7 +196,7 @@ export default function OwnerPanelPage() {
   const [toast, setToast] = useState(null);
   const showToast = (msg, type = 'success') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
+    setTimeout(() => setToast(null), 3800);
   };
 
   const copyText = async (text, tag, label = 'Copied!') => {
@@ -195,32 +210,124 @@ export default function OwnerPanelPage() {
     }
   };
 
+  const refreshSchoolStorage = async (lic) => {
+    if (!lic?.client_code) return null;
+    const code = lic.client_code;
+    setStorageLoading((p) => ({ ...p, [code]: true }));
+    try {
+      const stats = await fetchSchoolStorageStats(lic);
+      setStorageMap((p) => ({ ...p, [code]: stats }));
+      if (code === selectedSchoolCode && stats?.counts) {
+        setHealthCounts(stats.counts);
+      }
+      return stats;
+    } finally {
+      setStorageLoading((p) => ({ ...p, [code]: false }));
+    }
+  };
+
+  const refreshAllStorage = async (listArg = null) => {
+    const list = Array.isArray(listArg) ? listArg : licenses;
+    const withDb = list.filter((l) => hasPersonalDatabase(l));
+    if (withDb.length === 0) return;
+    await Promise.all(withDb.map((lic) => refreshSchoolStorage(lic)));
+  };
+
+  const selectSchoolToManage = async (lic, switchTab = true) => {
+    if (!lic) return;
+    if (!hasPersonalDatabase(lic)) {
+      showToast('This school has no personal Supabase DB linked yet — click Edit to attach URL & anon key.', 'error');
+      setEditingLicense({
+        ...makeEmptyLicenseDraft(licenses),
+        ...lic,
+        enabled_modules: { ...DEFAULT_ENABLED_MODULES, ...(lic.enabled_modules || {}) },
+      });
+      setTab('clients');
+      return;
+    }
+    setSelectedSchoolCode(lic.client_code);
+    setActiveDbConn(
+      setActiveSchoolConnection({
+        client_code: lic.client_code,
+        supabase_url: lic.supabase_url,
+        supabase_anon_key: lic.supabase_anon_key,
+      })
+    );
+    if (switchTab) setTab('registration');
+    setManagedLoading(true);
+    try {
+      const [profRes, stats] = await Promise.all([
+        fetchSchoolProfileFromPersonalDb(lic),
+        refreshSchoolStorage(lic),
+      ]);
+      const base = {
+        ...EMPTY_SCHOOL_PROFILE,
+        school_name: lic.school_name || '',
+        reg_no: lic.reg_no || '',
+        board: lic.board || '',
+        medium: lic.medium || '',
+        estd_year: lic.estd_year || '',
+        principal_name: lic.principal_name || lic.contact_name || '',
+        phone: lic.contact_phone || '',
+        alternate_phone: lic.alternate_phone || '',
+        email: lic.contact_email || '',
+        website: lic.website || '',
+        upi_id: lic.upi_id || '',
+        logo_url: lic.logo_url || '',
+        cover_url: lic.cover_url || '',
+        address: lic.address || lic.city || '',
+        client_code: lic.client_code || '',
+        school_prefix: lic.school_prefix || '',
+      };
+      if (profRes?.ok && profRes.profile) {
+        setManagedProfile({ ...base, ...profRes.profile });
+        setSchool({ ...base, ...profRes.profile });
+      } else {
+        setManagedProfile(base);
+        setSchool(base);
+      }
+      if (stats?.counts) setHealthCounts(stats.counts);
+    } finally {
+      setManagedLoading(false);
+    }
+  };
+
   const loadAllOwnerData = async () => {
     setLoadingData(true);
     try {
       const conn = getActiveSchoolConnection();
       setActiveDbConn(conn);
-      const [cfgRes, licRes, counts, logs] = await Promise.all([
+      const [cfgRes, licRes, logs] = await Promise.all([
         loadDeveloperControls(),
         loadSchoolLicenses(),
-        fetchDatabaseHealthCounts(),
         loadDeveloperAuditLogs(50),
       ]);
       if (cfgRes?.config) {
         setDevConfig(cfgRes.config);
         setDraftConfig(cfgRes.config);
       }
+      const list = licRes?.licenses || [];
       setSchemaReady(Boolean(cfgRes?.schemaReady));
-      setLicenses(licRes?.licenses || []);
+      setLicenses(list);
       setLicensesTableReady(Boolean(licRes?.licensesTableReady));
-      setHealthCounts(counts || {});
       setAuditLogs(logs || []);
 
-      if (conn?.has_custom_db || isSupabaseConfigured) {
-        try {
-          const { data } = await supabase.from('school_settings').select('*').eq('id', 1).maybeSingle();
-          if (data) setSchool((prev) => ({ ...EMPTY_SCHOOL_PROFILE, ...data }));
-        } catch (_) {}
+      // Check live DB storage for all schools that have personal DBs (non-blocking)
+      if (list.some((l) => hasPersonalDatabase(l))) {
+        refreshAllStorage(list);
+      }
+
+      // If a dedicated school is currently selected, hydrate its profile strictly from its OWN personal DB
+      const activeLic = list.find((l) => l.client_code === (selectedSchoolCode || conn?.client_code) && hasPersonalDatabase(l));
+      if (activeLic) {
+        setSelectedSchoolCode(activeLic.client_code);
+        const profRes = await fetchSchoolProfileFromPersonalDb(activeLic);
+        if (profRes?.ok && profRes.profile) {
+          setManagedProfile({ ...EMPTY_SCHOOL_PROFILE, ...profRes.profile });
+          setSchool({ ...EMPTY_SCHOOL_PROFILE, ...profRes.profile });
+        }
+      } else {
+        setHealthCounts({});
       }
     } finally {
       setLoadingData(false);
@@ -365,38 +472,54 @@ export default function OwnerPanelPage() {
 
   const handleSaveThisSchool = async (e) => {
     e.preventDefault();
+    const targetLic = licenses.find((l) => l.client_code === selectedSchoolCode);
+    if (!targetLic || !hasPersonalDatabase(targetLic)) {
+      showToast('Select a registered school with its own personal Supabase DB first. Main DB never stores schools.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       const normalized = {
-        ...school,
-        logo_url: normalizeImageUrl(school.logo_url, 800),
-        cover_url: normalizeImageUrl(school.cover_url, 1600),
-        client_code: draftConfig.client_code || school.client_code || 'IMS-SCH-001',
+        ...managedProfile,
+        logo_url: normalizeImageUrl(managedProfile.logo_url, 800),
+        cover_url: normalizeImageUrl(managedProfile.cover_url, 1600),
       };
-      setSchool(normalized);
-      if (isSupabaseConfigured) {
-        let payload = { id: 1, ...normalized };
-        let { error } = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
-        for (const col of ['client_code', 'affiliation_note', 'upi_id']) {
-          if (error && String(error.message || '').toLowerCase().includes(col)) {
-            const p = { ...payload };
-            delete p[col];
-            payload = p;
-            const retry = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
-            error = retry.error;
-          }
-        }
-        if (error) {
-          showToast('Save failed: ' + error.message, 'error');
-          return;
-        }
+      const syncRes = await syncSchoolProfileToPersonalDb(targetLic, normalized);
+      if (!syncRes.ok) {
+        showToast('Personal DB save failed: ' + syncRes.error, 'error');
+        return;
       }
-      try { localStorage.setItem('school_brand_cache', JSON.stringify(normalized)); } catch (_) {}
-      await persistConfig(
-        { ...draftConfig, client_code: normalized.client_code },
-        'SCHOOL_REGISTERED',
-        `Updated registration for "${normalized.school_name || 'School'}" (${normalized.client_code})`
+      // Mirror school metadata & module toggles cleanly in Master Directory (no school rows stored in Master!)
+      const licUpdate = await upsertSchoolLicense({
+        ...targetLic,
+        school_name: normalized.school_name || targetLic.school_name,
+        logo_url: normalized.logo_url,
+        cover_url: normalized.cover_url,
+        estd_year: normalized.estd_year,
+        principal_name: normalized.principal_name,
+        address: normalized.address,
+        reg_no: normalized.reg_no,
+        board: normalized.board,
+        medium: normalized.medium,
+        upi_id: normalized.upi_id,
+        contact_phone: normalized.phone || targetLic.contact_phone,
+        alternate_phone: normalized.alternate_phone,
+        contact_email: normalized.email || targetLic.contact_email,
+        website: normalized.website,
+        db_quota_mb: Number(targetLic.db_quota_mb || DEFAULT_DB_QUOTA_MB),
+      });
+      setManagedProfile(normalized);
+      setSchool(normalized);
+      const licRes = await loadSchoolLicenses();
+      setLicenses(licRes.licenses);
+      await logDeveloperAudit(
+        'SCHOOL_PROFILE_UPDATED',
+        `Updated "${normalized.school_name}" (${targetLic.client_code}) inside its personal Supabase DB`,
+        ownerSession?.actor || 'Owner'
       );
+      setAuditLogs(await loadDeveloperAuditLogs(50));
+      if (licUpdate.savedToDb) showToast(`Saved to ${targetLic.school_name}'s personal DB!`);
+      else showToast('Saved to personal DB (directory synced locally).');
     } finally {
       setSaving(false);
     }
@@ -420,39 +543,85 @@ export default function OwnerPanelPage() {
   const handleResetToMasterDb = async () => {
     clearActiveSchoolConnection();
     setActiveDbConn(null);
+    setSelectedSchoolCode('');
+    setManagedProfile(EMPTY_SCHOOL_PROFILE);
+    setHealthCounts({});
     await loadAllOwnerData();
-    showToast('Switched back to Master DB.');
+    showToast('Disconnected from school DB. Viewing Master Directory only.');
   };
 
   const handleSaveClientLicense = async (e) => {
     e.preventDefault();
-    if (!editingLicense?.school_name?.trim()) return;
-    if (editingLicense.supabase_anon_key && isServiceRoleKey(editingLicense.supabase_anon_key)) {
-      showToast('BLOCKED: Never paste service_role key! Use the public anon key.', 'error');
-      return;
+    if (!editingLicense) return;
+
+    const cleanName = String(editingLicense.school_name || '').trim();
+    const cleanPfx = normalizeSchoolPrefix(editingLicense.school_prefix || '');
+    const cleanAdminId = String(editingLicense.admin_login_id || '').trim().toUpperCase();
+    const cleanUrl = String(editingLicense.supabase_url || '').trim();
+    const cleanKey = String(editingLicense.supabase_anon_key || '').trim();
+
+    if (!cleanName) return showToast('School Name is required.', 'error');
+    if (String(editingLicense.school_prefix || '').trim().length !== 3) {
+      return showToast('3-Letter School Prefix must be exactly 3 characters.', 'error');
     }
+    if (!cleanAdminId) return showToast('Admin Login ID is required.', 'error');
+    if (!cleanUrl || !cleanUrl.startsWith('https://')) {
+      return showToast('REQUIRED: Enter this school\'s personal Supabase Project URL (https://...).', 'error');
+    }
+    if (!cleanKey) {
+      return showToast('REQUIRED: Enter this school\'s personal Supabase public anon key. Schools cannot be created on the main DB.', 'error');
+    }
+    if (isServiceRoleKey(cleanKey)) {
+      return showToast('BLOCKED: Never paste service_role key! Use the public anon key.', 'error');
+    }
+
     setSaving(true);
+    setDbTestResult(null);
     try {
+      // Mandatory live DB check BEFORE registration completes
+      const testRes = await testSchoolSupabaseConnection(cleanUrl, cleanKey);
+      setDbTestResult(testRes);
+      if (!testRes.ok) {
+        showToast('Personal DB check failed — registration blocked until DB is ready.', 'error');
+        return;
+      }
+
       const isNew = !editingLicense.id;
       const prepared = {
         ...editingLicense,
+        school_name: cleanName,
+        school_prefix: cleanPfx,
+        admin_login_id: cleanAdminId,
+        supabase_url: cleanUrl,
+        supabase_anon_key: cleanKey,
+        db_quota_mb: Math.max(50, Number(editingLicense.db_quota_mb || DEFAULT_DB_QUOTA_MB)),
         logo_url: normalizeImageUrl(editingLicense.logo_url, 800),
         cover_url: normalizeImageUrl(editingLicense.cover_url, 1600),
       };
+
       const res = await upsertSchoolLicense(prepared);
+      // Immediately seed the school's official profile into ITS OWN personal Supabase DB
+      const seedRes = await syncSchoolProfileToPersonalDb(res.license);
+
       const licRes = await loadSchoolLicenses();
       setLicenses(licRes.licenses);
       setLicensesTableReady(licRes.licensesTableReady);
+      refreshSchoolStorage(res.license);
+
       await logDeveloperAudit(
         isNew ? 'LICENSE_ISSUED' : 'LICENSE_UPDATED',
-        `${isNew ? 'Issued' : 'Updated'} license ${res.license.license_key} for "${res.license.school_name}" (${res.license.plan})${res.license.supabase_url ? ' [Dedicated DB]' : ''}`,
+        `${isNew ? 'Registered' : 'Updated'} "${res.license.school_name}" (${res.license.client_code}) on dedicated personal DB${seedRes.ok ? ' [Profile Synced]' : ''}`,
         ownerSession?.actor || 'Owner'
       );
       setAuditLogs(await loadDeveloperAuditLogs(50));
       setEditingLicense(null);
       setDbTestResult(null);
       if (isNew) openHandoverModal(res.license, 'activation');
-      showToast(res.savedToDb ? 'Client license saved to Master DB!' : 'Saved locally — run v5.6 SQL to sync globally.');
+      if (!seedRes.ok) {
+        showToast(`Directory saved, but personal DB profile sync returned: ${seedRes.error}`, 'error');
+      } else {
+        showToast(res.savedToDb ? 'School registered & synced to its personal Supabase DB!' : 'School saved locally — run SQL on Master DB to sync directory.');
+      }
     } catch (err) {
       showToast(err?.message || 'Save failed.', 'error');
     } finally {
@@ -592,14 +761,19 @@ export default function OwnerPanelPage() {
   const handleExportBackup = async () => {
     setIsExporting(true);
     try {
+      const targetLic = licenses.find((l) => l.client_code === selectedSchoolCode && hasPersonalDatabase(l));
+      const targetClient = targetLic
+        ? createSchoolClient(targetLic.supabase_url, targetLic.supabase_anon_key, targetLic.client_code)
+        : null;
       const res = await exportFullBackupJson({
-        schoolName: school.school_name || 'i-MS-School',
+        schoolName: targetLic?.school_name || 'iMS-Master-Directory',
         actor: ownerSession?.actor || 'Owner',
         devConfig: draftConfig,
+        ...(targetClient ? { targetClient } : {}),
       });
       setDevConfig((p) => ({ ...p, last_backup_at: res.exportedAt, last_backup_summary: { total_records: res.totalRecords, counts: res.counts, filename: res.filename } }));
       setAuditLogs(await loadDeveloperAuditLogs(50));
-      showToast(`Backup downloaded: ${res.totalRecords} records (${res.filename})`);
+      showToast(`Backup downloaded (${targetLic ? targetLic.school_name : 'Master Directory'}): ${res.totalRecords} records`);
     } catch (err) {
       showToast('Backup failed: ' + (err?.message || 'Unknown error'), 'error');
     } finally {
@@ -631,7 +805,15 @@ export default function OwnerPanelPage() {
     if (!restorePreview?.data) return;
     setIsRestoring(true);
     try {
-      const res = await restoreBackupSafeUpsert(restorePreview.data, ownerSession?.actor || 'Owner');
+      const targetLic = licenses.find((l) => l.client_code === selectedSchoolCode && hasPersonalDatabase(l));
+      const targetClient = targetLic
+        ? createSchoolClient(targetLic.supabase_url, targetLic.supabase_anon_key, targetLic.client_code)
+        : null;
+      const res = await restoreBackupSafeUpsert(
+        restorePreview.data,
+        ownerSession?.actor || 'Owner',
+        targetClient || null
+      );
       setRestorePreview(null);
       await loadAllOwnerData();
       showToast(`Safe upsert restored ${res.totalRestored} rows (zero deletions)!`);
@@ -1202,8 +1384,8 @@ export default function OwnerPanelPage() {
             <span className="inline-flex items-center gap-2 font-semibold">
               <Database size={14} className="text-emerald-700 shrink-0" />
               <span>
-                Inspecting Dedicated School DB: <strong className="font-mono">{activeDbConn.client_code}</strong>{' '}
-                <span className="font-normal text-emerald-800/80">(This School, Health Counts, Backup &amp; Reset target this school&apos;s database)</span>
+                Managing Personal School DB: <strong className="font-mono">{activeDbConn.client_code}</strong>{' '}
+                <span className="font-normal text-emerald-800/80">(Profile, Storage, Backup &amp; Restore target this school&apos;s personal DB only)</span>
               </span>
             </span>
             <button
@@ -1211,7 +1393,7 @@ export default function OwnerPanelPage() {
               onClick={handleResetToMasterDb}
               className="px-3 py-1 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 font-bold text-[11px] transition shrink-0"
             >
-              Switch to Master DB
+              Disconnect School DB
             </button>
           </div>
         )}
@@ -1243,20 +1425,48 @@ export default function OwnerPanelPage() {
         {/* ================= OVERVIEW TAB ================= */}
         {tab === 'overview' && (() => {
           const totalClients = Math.max(licenses.length, 1);
+          const withDbLicenses = licenses.filter((l) => hasPersonalDatabase(l));
+          const missingDbCount = licenses.length - withDbLicenses.length;
           const activePct = Math.round((activeClients / totalClients) * 100);
           const pendingPct = Math.round((pendingClients / totalClients) * 100);
           const otherClients = Math.max(0, licenses.length - activeClients - pendingClients);
           const otherPct = Math.max(0, 100 - activePct - pendingPct);
+
+          const checkedStats = withDbLicenses.map((l) => storageMap[l.client_code]).filter((s) => s?.ok);
+          const totalUsedBytes = checkedStats.reduce((s, x) => s + (x.usedBytes || 0), 0);
+          const totalFreeBytes = checkedStats.reduce((s, x) => s + (x.freeBytes || 0), 0);
+          const totalQuotaBytes = checkedStats.reduce((s, x) => s + (x.quotaBytes || 0), 0);
+          const storageAlertCount = checkedStats.filter((x) => x.usedPct >= 80).length;
+
           return (
           <div className="space-y-5 tab-content-in">
+            {/* Master DB = Directory Only Notice */}
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+              <div className="flex items-center gap-2">
+                <ShieldCheck size={16} className="text-emerald-700 shrink-0" />
+                <span>
+                  <strong>Main DB = Directory Only (0 Schools Stored Here).</strong> Every school runs strictly on its own personal Supabase database (URL + public anon key mandatory).
+                </span>
+              </div>
+              {missingDbCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTab('clients')}
+                  className="px-2.5 py-1 rounded-full bg-rose-600 text-white font-bold text-[10.5px] shrink-0"
+                >
+                  {missingDbCount} School(s) Missing Personal DB
+                </button>
+              )}
+            </div>
+
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div style={{ '--stagger': 0 }} className="stagger-item editorial-panel kpi-card-pro rounded-2xl p-5">
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Sold Client Schools</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Client Schools</p>
                   <span className="p-1.5 rounded-lg bg-accent-soft text-accent"><Building2 size={14} /></span>
                 </div>
                 <p className="text-3xl font-extrabold text-ink mt-2 tabular-nums">{licenses.length}</p>
-                <p className="text-[11px] text-ink-secondary mt-1">{activeClients} active · {pendingClients} pending</p>
+                <p className="text-[11px] text-ink-secondary mt-1">{withDbLicenses.length} with personal DB · {activeClients} active</p>
               </div>
               <div style={{ '--stagger': 1 }} className="stagger-item editorial-panel kpi-card-pro rounded-2xl p-5">
                 <div className="flex items-center justify-between">
@@ -1268,19 +1478,29 @@ export default function OwnerPanelPage() {
               </div>
               <div style={{ '--stagger': 2 }} className="stagger-item editorial-panel kpi-card-pro rounded-2xl p-5">
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">This Portal Status</p>
-                  <span className="p-1.5 rounded-lg bg-accent-soft text-accent"><ShieldCheck size={14} /></span>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Combined Used / Free</p>
+                  <span className="p-1.5 rounded-lg bg-accent-soft text-accent"><HardDrive size={14} /></span>
                 </div>
-                <p className="text-2xl font-extrabold text-accent mt-2 capitalize">{effectiveStatus.replace('_', ' ')}</p>
-                <p className="text-[11px] font-mono text-ink-secondary mt-1">{devConfig.client_code} · {devConfig.license_plan}</p>
+                <p className="text-xl font-extrabold text-ink mt-2 tabular-nums">
+                  {checkedStats.length > 0 ? formatBytes(totalUsedBytes) : '—'}
+                </p>
+                <p className="text-[11px] text-ink-secondary mt-1">
+                  {checkedStats.length > 0
+                    ? `${formatBytes(totalFreeBytes)} free of ${formatBytes(totalQuotaBytes)}`
+                    : 'Click Refresh Storage'}
+                </p>
               </div>
               <div style={{ '--stagger': 3 }} className="stagger-item editorial-panel kpi-card-pro rounded-2xl p-5">
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Live DB Records</p>
-                  <span className="p-1.5 rounded-lg bg-accent-soft text-accent"><Database size={14} /></span>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Storage Alerts</p>
+                  <span className={`p-1.5 rounded-lg ${storageAlertCount > 0 ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                    {storageAlertCount > 0 ? <AlertTriangle size={14} /> : <CheckCircle2 size={14} />}
+                  </span>
                 </div>
-                <p className="text-3xl font-extrabold text-ink mt-2 tabular-nums">{totalDbRows.toLocaleString('en-IN')}</p>
-                <p className="text-[11px] text-ink-secondary mt-1">{BACKUP_TABLES.length} tables monitored</p>
+                <p className={`text-3xl font-extrabold mt-2 tabular-nums ${storageAlertCount > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                  {storageAlertCount}
+                </p>
+                <p className="text-[11px] text-ink-secondary mt-1">Schools above 80% full</p>
               </div>
             </div>
 
@@ -1303,14 +1523,14 @@ export default function OwnerPanelPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <div style={{ '--stagger': 5 }} className="stagger-item editorial-panel rounded-2xl p-6 flex flex-col justify-between gap-4">
                 <div>
                   <h2 className="text-base font-bold text-ink">Quick Sell &amp; Onboard Flow</h2>
                   <ol className="text-xs text-ink-secondary space-y-2 mt-2.5 list-decimal list-inside leading-relaxed">
-                    <li>Click <strong>Onboard New School</strong> to enter details, pick <strong>ID &amp; Marksheet templates</strong> &amp; link its Free Supabase DB.</li>
-                    <li>Send the auto-generated <strong>WhatsApp Handover Kit</strong> with School Code, License Key &amp; <code>/login?school=CODE</code>.</li>
-                    <li>School activates in 1 minute &amp; signs in with its own isolated Admin credentials.</li>
+                    <li>Create a free Supabase project for the school &amp; run <code>supabase_NEW_SCHOOL_FULL_SETUP.sql</code>.</li>
+                    <li>Click <strong>Onboard New School</strong>, enter school details, <strong>Supabase URL &amp; anon key (required)</strong>.</li>
+                    <li>Send the <strong>WhatsApp Handover Kit</strong> with Prefix, Admin ID, License Key &amp; Login Link.</li>
                   </ol>
                 </div>
                 <button
@@ -1322,28 +1542,81 @@ export default function OwnerPanelPage() {
                 </button>
               </div>
 
-              <div style={{ '--stagger': 6 }} className="stagger-item editorial-panel rounded-2xl p-6">
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="text-base font-bold text-ink">Database Safety Counts</h2>
+              <div style={{ '--stagger': 6 }} className="stagger-item editorial-panel rounded-2xl p-6 lg:col-span-2 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-ink">School Databases — Live Storage Monitor</h2>
+                    <p className="text-[11px] text-ink-muted">See how much space is used vs free in every school&apos;s personal Supabase project.</p>
+                  </div>
                   <button
                     type="button"
-                    onClick={loadAllOwnerData}
-                    disabled={loadingData}
+                    onClick={() => refreshAllStorage()}
                     className="btn-outline-forest px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
                   >
-                    <RefreshCw size={12} className={loadingData ? 'animate-spin' : ''} /> Refresh
+                    <RefreshCw size={12} /> Refresh All Storage
                   </button>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {BACKUP_TABLES.slice(0, 9).map((t) => (
-                    <div key={t.name} className="rounded-xl bg-surface-muted border border-line-subtle px-3 py-2 flex justify-between items-center text-[11px] hover:border-accent/30 transition">
-                      <span className="truncate text-ink-secondary">{t.label}</span>
-                      <span className="font-bold text-ink ml-2 tabular-nums">
-                        {typeof healthCounts[t.name] === 'number' ? healthCounts[t.name] : '—'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+
+                {licenses.length === 0 ? (
+                  <p className="text-xs text-ink-muted py-4 text-center">No client schools registered yet. Onboard your first school with its personal Supabase DB.</p>
+                ) : (
+                  <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                    {licenses.map((lic) => {
+                      const hasDb = hasPersonalDatabase(lic);
+                      const st = storageMap[lic.client_code];
+                      const busy = Boolean(storageLoading[lic.client_code]);
+                      const pct = st?.usedPct || 0;
+                      const barColor = pct >= 85 ? 'bg-rose-600' : pct >= 70 ? 'bg-amber-500' : 'bg-emerald-600';
+                      return (
+                        <div key={lic.license_key} className="rounded-xl bg-surface-muted border border-line-subtle p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="min-w-0">
+                              <span className="font-bold text-ink">{lic.school_name}</span>{' '}
+                              <span className="font-mono text-[10.5px] text-ink-muted">({lic.client_code})</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {!hasDb ? (
+                                <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">DB Missing</span>
+                              ) : st?.ok ? (
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  st.source === 'exact_postgres' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                                }`}>
+                                  {st.source === 'exact_postgres' ? 'Exact MB' : 'Estimated'}
+                                </span>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={() => selectSchoolToManage(lic, true)}
+                                className="btn-outline-forest px-2.5 py-1 text-[10.5px]"
+                              >
+                                Manage
+                              </button>
+                            </div>
+                          </div>
+
+                          {!hasDb ? (
+                            <p className="text-[11px] text-rose-700">Attach Supabase URL &amp; anon key in Clients &amp; Keys to activate this school.</p>
+                          ) : busy ? (
+                            <p className="text-[11px] text-ink-muted inline-flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> Checking personal DB storage...</p>
+                          ) : st?.ok ? (
+                            <div className="space-y-1">
+                              <div className="h-2 w-full rounded-full bg-white border border-line-subtle overflow-hidden">
+                                <div className={`h-full ${barColor} transition-all`} style={{ width: `${Math.max(2, pct)}%` }} />
+                              </div>
+                              <div className="flex flex-wrap justify-between gap-2 text-[10.5px] text-ink-secondary font-mono">
+                                <span>Used: <strong className="text-ink">{formatBytes(st.usedBytes)}</strong> ({pct}%)</span>
+                                <span>Free: <strong className="text-emerald-700">{formatBytes(st.freeBytes)}</strong> / {st.quotaMb} MB</span>
+                                <span>Students: <strong>{st.counts?.students ?? 0}</strong> · Rows: <strong>{st.totalRows}</strong></span>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-ink-muted">{st?.error || 'Click Refresh All Storage to measure.'}</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1754,11 +2027,16 @@ export default function OwnerPanelPage() {
                   </div>
                 </div>
 
-                {/* Dedicated Supabase Project (Single-Website Multi-DB Routing) */}
-                <div className="space-y-3 pt-3 border-t border-line-subtle rounded-xl bg-surface-muted/60 p-4 border">
+                {/* MANDATORY Personal Supabase Project (Main DB Never Stores Schools) */}
+                <div className={`space-y-3 pt-3 rounded-xl p-4 border-2 ${
+                  hasPersonalDatabase(editingLicense)
+                    ? 'bg-emerald-50/40 border-emerald-300'
+                    : 'bg-rose-50/40 border-rose-300'
+                }`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-bold text-ink flex items-center gap-1.5">
-                      <Database size={14} className="text-accent" /> Dedicated Supabase Database (Optional — 1 Free Project Per School)
+                      <Database size={14} className={hasPersonalDatabase(editingLicense) ? 'text-emerald-700' : 'text-rose-600'} />
+                      <span>Personal Supabase Database <span className="text-rose-600">* (REQUIRED)</span></span>
                     </p>
                     <button
                       type="button"
@@ -1767,17 +2045,18 @@ export default function OwnerPanelPage() {
                       className="btn-outline-forest px-3 py-1.5 text-[11px] inline-flex items-center gap-1 disabled:opacity-50"
                     >
                       {dbTestBusy ? <Loader2 size={12} className="animate-spin" /> : <Activity size={12} />}
-                      Test Connection
+                      Test &amp; Verify DB
                     </button>
                   </div>
-                  <p className="text-[10.5px] text-ink-muted leading-relaxed">
-                    Run <code className="font-mono font-semibold text-ink">supabase_NEW_SCHOOL_FULL_SETUP.sql</code> once in this school&apos;s own Supabase project, then paste its Project URL &amp; <strong>public anon key</strong> below. Students/Teachers/Admins will use this <strong>same single website</strong> via School Code <code className="font-mono font-semibold">{editingLicense.client_code}</code>. <strong>Never paste service_role key!</strong>
+                  <p className="text-[10.5px] text-ink-secondary leading-relaxed">
+                    <strong>No school is ever created on the Main DB.</strong> First run <code className="font-mono font-semibold text-ink">supabase_NEW_SCHOOL_FULL_SETUP.sql</code> inside this school&apos;s own Supabase project, then paste its Project URL &amp; <strong>public anon key</strong> below. Connection is verified automatically before registration finishes. <strong>Never paste service_role key!</strong>
                   </p>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                     <div>
-                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Supabase Project URL</label>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Supabase Project URL *</label>
                       <input
                         type="url"
+                        required
                         value={editingLicense.supabase_url || ''}
                         onChange={(e) => { setEditingLicense({ ...editingLicense, supabase_url: e.target.value }); setDbTestResult(null); }}
                         placeholder="https://xxxxxxxx.supabase.co"
@@ -1785,10 +2064,11 @@ export default function OwnerPanelPage() {
                       />
                     </div>
                     <div>
-                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Supabase Public Anon Key</label>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Public Anon Key *</label>
                       <div className="relative">
                         <input
                           type={showAnonKey ? 'text' : 'password'}
+                          required
                           value={editingLicense.supabase_anon_key || ''}
                           onChange={(e) => { setEditingLicense({ ...editingLicense, supabase_anon_key: e.target.value }); setDbTestResult(null); }}
                           placeholder="eyJhbGciOi... (anon public only)"
@@ -1802,6 +2082,19 @@ export default function OwnerPanelPage() {
                           {showAnonKey ? <EyeOff size={14} /> : <Eye size={14} />}
                         </button>
                       </div>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">DB Storage Quota (MB)</label>
+                      <select
+                        value={Number(editingLicense.db_quota_mb || DEFAULT_DB_QUOTA_MB)}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, db_quota_mb: Number(e.target.value) })}
+                        className="input-editorial font-mono text-xs"
+                      >
+                        <option value={500}>500 MB (Supabase Free Tier)</option>
+                        <option value={1024}>1024 MB (1 GB)</option>
+                        <option value={2048}>2048 MB (2 GB)</option>
+                        <option value={8192}>8192 MB (8 GB Pro Tier)</option>
+                      </select>
                     </div>
                   </div>
                   {dbTestResult && (
@@ -1932,7 +2225,11 @@ export default function OwnerPanelPage() {
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {licenses.map((lic) => {
-                  const hasCustomDb = Boolean(lic.supabase_url && lic.supabase_anon_key);
+                  const hasCustomDb = hasPersonalDatabase(lic);
+                  const st = storageMap[lic.client_code];
+                  const stBusy = Boolean(storageLoading[lic.client_code]);
+                  const pct = st?.usedPct || 0;
+                  const barColor = pct >= 85 ? 'bg-rose-600' : pct >= 70 ? 'bg-amber-500' : 'bg-emerald-600';
                   const loginLink = typeof window !== 'undefined'
                     ? `${window.location.origin}/login?school=${encodeURIComponent(lic.client_code || '')}`
                     : `/login?school=${encodeURIComponent(lic.client_code || '')}`;
@@ -1958,9 +2255,9 @@ export default function OwnerPanelPage() {
                           <p className="text-[11px] font-mono text-ink-muted truncate flex items-center gap-1.5">
                             <span>{lic.client_code}{lic.city ? ` · ${lic.city}` : ''}</span>
                             <span className={`px-1.5 py-0.2 rounded text-[9px] font-sans font-bold uppercase ${
-                              hasCustomDb ? 'bg-emerald-100 text-emerald-800' : 'bg-surface-muted text-ink-muted border border-line-subtle'
+                              hasCustomDb ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
                             }`}>
-                              {hasCustomDb ? 'Dedicated DB' : 'Master DB'}
+                              {hasCustomDb ? 'Personal DB' : 'DB Missing!'}
                             </span>
                           </p>
                         </div>
@@ -1976,6 +2273,51 @@ export default function OwnerPanelPage() {
                       }`}>
                         {lic.plan} · {String(lic.status).replace('_', ' ')}
                       </span>
+                    </div>
+
+                    {/* Live Personal DB Storage Bar */}
+                    <div className={`rounded-xl border px-3.5 py-2.5 space-y-1.5 ${
+                      !hasCustomDb ? 'bg-rose-50 border-rose-200' : 'bg-surface-muted border-line-subtle'
+                    }`}>
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-ink inline-flex items-center gap-1.5">
+                          <HardDrive size={12} className={hasCustomDb ? 'text-accent' : 'text-rose-600'} />
+                          Personal DB Storage
+                        </span>
+                        {hasCustomDb && (
+                          <button
+                            type="button"
+                            disabled={stBusy}
+                            onClick={() => refreshSchoolStorage(lic)}
+                            className="text-[10px] font-bold text-accent hover:underline inline-flex items-center gap-1"
+                          >
+                            <RefreshCw size={10} className={stBusy ? 'animate-spin' : ''} />
+                            {stBusy ? 'Checking...' : 'Check'}
+                          </button>
+                        )}
+                      </div>
+                      {!hasCustomDb ? (
+                        <p className="text-[10.5px] text-rose-700">
+                          No personal Supabase DB linked yet — click <strong>Edit</strong> to attach URL &amp; anon key.
+                        </p>
+                      ) : st?.ok ? (
+                        <>
+                          <div className="h-2 w-full rounded-full bg-white border border-line-subtle overflow-hidden">
+                            <div className={`h-full ${barColor} transition-all`} style={{ width: `${Math.max(2, pct)}%` }} />
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] font-mono text-ink-secondary">
+                            <span>Used: <strong className="text-ink">{formatBytes(st.usedBytes)}</strong> ({pct}%)</span>
+                            <span>Free: <strong className="text-emerald-700">{formatBytes(st.freeBytes)}</strong> / {st.quotaMb} MB</span>
+                            <span className={`font-sans px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                              st.source === 'exact_postgres' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {st.source === 'exact_postgres' ? 'Exact' : 'Est.'}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-[10.5px] text-ink-muted">{st?.error || 'Tap Check to load live DB used/free space.'}</p>
+                      )}
                     </div>
 
                     <div className="rounded-xl bg-surface-muted border border-line-subtle px-3.5 py-2.5 flex items-center justify-between gap-2">
@@ -2014,7 +2356,7 @@ export default function OwnerPanelPage() {
                       </p>
                       <p>Profile Edit: <strong className={lic.enabled_modules?.profile_edit === true ? 'text-emerald-700' : 'text-ink-muted'}>{lic.enabled_modules?.profile_edit === true ? 'Allowed' : 'Locked'}</strong></p>
                       <p>Price: <strong className="text-ink">₹{Number(lic.price || 0).toLocaleString('en-IN')}</strong></p>
-                      <p>Activations: <strong className="text-ink">{lic.activation_count || 0}</strong></p>
+                      <p>Students: <strong className="text-ink">{st?.counts?.students ?? '—'}</strong> · Staff: <strong className="text-ink">{st?.counts?.staff ?? '—'}</strong></p>
                       <p className="col-span-2 flex flex-wrap items-center gap-1.5 pt-1">
                         {(() => {
                           const idT = getIdTemplate(lic.template_settings?.id_card_template);
@@ -2038,17 +2380,24 @@ export default function OwnerPanelPage() {
                     <div className="flex flex-wrap gap-2 pt-3 border-t border-line-subtle">
                       <button
                         type="button"
-                        onClick={() => openHandoverModal(lic, 'activation')}
+                        onClick={() => selectSchoolToManage(lic, true)}
                         className="btn-primary px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
                       >
-                        <MessageCircle size={12} /> Handover Kit
+                        <HardDrive size={12} /> Manage School &amp; DB
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openHandoverModal(lic, 'activation')}
+                        className="btn-outline-forest px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
+                      >
+                        <MessageCircle size={12} /> Handover
                       </button>
                       <button
                         type="button"
                         onClick={() => openHandoverModal(lic, 'credentials')}
                         className="btn-outline-forest px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
                       >
-                        <UserPlus size={12} /> Admin Login
+                        <UserPlus size={12} /> Admin ID
                       </button>
                       <button
                         type="button"
@@ -2060,7 +2409,7 @@ export default function OwnerPanelPage() {
                         )}
                         className="btn-outline-forest px-3 py-1.5 text-[11px]"
                       >
-                        +1y Renew
+                        +1y
                       </button>
                       <button
                         type="button"
@@ -2076,23 +2425,16 @@ export default function OwnerPanelPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleApplyLicenseToThisInstance(lic)}
-                        className="btn-outline-forest px-3 py-1.5 text-[11px]"
-                      >
-                        {hasCustomDb ? 'Connect DB' : 'Apply Here'}
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => {
                           setDbTestResult(null);
                           setEditingLicense({
-                            ...makeEmptyLicenseDraft(),
+                            ...makeEmptyLicenseDraft(licenses),
                             ...lic,
                             enabled_modules: { ...DEFAULT_ENABLED_MODULES, ...(lic.enabled_modules || {}) },
                           });
                         }}
                         className="btn-outline-forest px-2.5 py-1.5 text-[11px]"
-                        title="Edit"
+                        title="Edit Registration & DB"
                       >
                         <Edit size={12} />
                       </button>
@@ -2113,58 +2455,333 @@ export default function OwnerPanelPage() {
           </div>
         )}
 
-        {/* ================= THIS SCHOOL REGISTRATION TAB ================= */}
-        {tab === 'registration' && (
-          <form onSubmit={handleSaveThisSchool} className="editorial-panel rounded-2xl p-6 sm:p-8 space-y-5 tab-content-in">
-            <div className="pb-3 border-b border-line-subtle flex flex-wrap items-center justify-between gap-2">
+        {/* ================= MANAGE SELECTED SCHOOL & PERSONAL DB TAB ================= */}
+        {tab === 'registration' && (() => {
+          const schoolsWithDb = licenses.filter((l) => hasPersonalDatabase(l));
+          const activeLic = schoolsWithDb.find((l) => l.client_code === selectedSchoolCode) || null;
+          const st = activeLic ? storageMap[activeLic.client_code] : null;
+          const stBusy = activeLic ? Boolean(storageLoading[activeLic.client_code]) : false;
+          const pct = st?.usedPct || 0;
+          const barColor = pct >= 85 ? 'bg-rose-600' : pct >= 70 ? 'bg-amber-500' : 'bg-emerald-600';
+
+          return (
+          <div className="space-y-5 tab-content-in">
+            {/* School Selector Bar */}
+            <div className="editorial-panel rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h1 className="text-lg font-bold text-ink">This Portal&apos;s Official School Registration</h1>
-                <p className="text-xs text-ink-muted">
-                  Shown after login inside the school portal. Profile editing stays locked unless you enable <strong>Allow School Profile Edit</strong> in Software &amp; Modules (UPI ID &amp; license stay Owner-locked always).
+                <h1 className="text-lg font-bold text-ink flex items-center gap-2">
+                  <HardDrive size={18} className="text-accent" /> Manage School &amp; Personal Database
+                </h1>
+                <p className="text-xs text-ink-muted mt-0.5">
+                  Main DB stores <strong>zero schools</strong>. Pick any registered school to inspect its personal DB storage, profile, modules, and backups.
                 </p>
               </div>
-              <span className="px-3 py-1 rounded-full bg-accent-soft text-accent-text text-[11px] font-semibold inline-flex items-center gap-1">
-                <Lock size={12} /> {draftConfig.enabled_modules?.profile_edit === true ? 'School Edit Enabled' : 'Owner Locked'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <select
+                  value={selectedSchoolCode}
+                  onChange={(e) => {
+                    const hit = schoolsWithDb.find((l) => l.client_code === e.target.value);
+                    if (hit) selectSchoolToManage(hit, false);
+                  }}
+                  className="input-editorial text-xs font-semibold min-w-[220px]"
+                >
+                  <option value="">Select a School DB...</option>
+                  {schoolsWithDb.map((l) => (
+                    <option key={l.client_code} value={l.client_code}>
+                      {l.school_name} ({l.client_code})
+                    </option>
+                  ))}
+                </select>
+                {activeLic && (
+                  <button
+                    type="button"
+                    onClick={() => refreshSchoolStorage(activeLic)}
+                    disabled={stBusy}
+                    className="btn-outline-forest px-3 py-2 text-xs inline-flex items-center gap-1"
+                  >
+                    <RefreshCw size={13} className={stBusy ? 'animate-spin' : ''} /> Refresh
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <input type="text" placeholder="Client Code" value={draftConfig.client_code || ''} onChange={(e) => setDraftConfig({ ...draftConfig, client_code: e.target.value })} className="input-editorial font-mono font-bold" />
-              <input type="text" placeholder="School Name *" value={school.school_name || ''} onChange={(e) => setSchool({ ...school, school_name: e.target.value })} className="input-editorial font-bold" required />
-              <input type="text" placeholder="Govt. Reg / Affiliation No." value={school.reg_no || ''} onChange={(e) => setSchool({ ...school, reg_no: e.target.value })} className="input-editorial" />
-              <input type="text" placeholder="Board (WBBSE / CBSE)" value={school.board || ''} onChange={(e) => setSchool({ ...school, board: e.target.value })} className="input-editorial" />
-              <select value={school.medium || ''} onChange={(e) => setSchool({ ...school, medium: e.target.value })} className="input-editorial">
-                <option value="">Select Medium</option>
-                <option value="Bengali">Bengali</option>
-                <option value="English">English</option>
-                <option value="Hindi">Hindi</option>
-                <option value="Arabic">Arabic</option>
-              </select>
-              <input type="text" placeholder="Established Year" value={school.estd_year || ''} onChange={(e) => setSchool({ ...school, estd_year: e.target.value })} className="input-editorial" />
-              <input type="text" placeholder="Principal Name" value={school.principal_name || ''} onChange={(e) => setSchool({ ...school, principal_name: e.target.value })} className="input-editorial" />
-              <input type="text" placeholder="Primary Phone" value={school.phone || ''} onChange={(e) => setSchool({ ...school, phone: e.target.value })} className="input-editorial font-mono" />
-              <input type="text" placeholder="Alternate / WhatsApp" value={school.alternate_phone || ''} onChange={(e) => setSchool({ ...school, alternate_phone: e.target.value })} className="input-editorial font-mono" />
-              <input type="email" placeholder="Official Email" value={school.email || ''} onChange={(e) => setSchool({ ...school, email: e.target.value })} className="input-editorial" />
-              <input type="url" placeholder="Website URL" value={school.website || ''} onChange={(e) => setSchool({ ...school, website: e.target.value })} className="input-editorial" />
-              <input type="text" placeholder="Locked School UPI ID (school@okaxis)" value={school.upi_id || ''} onChange={(e) => setSchool({ ...school, upi_id: e.target.value })} className="input-editorial font-mono" />
-              <div className="flex items-center gap-2">
-                <input type="text" placeholder="Logo URL (Drive / Direct)" value={school.logo_url || ''} onChange={(e) => setSchool({ ...school, logo_url: e.target.value })} className="input-editorial flex-1" />
-                {isGoogleDriveUrl(school.logo_url) && <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive</span>}
-                {school.logo_url && <img src={normalizeImageUrl(school.logo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="Logo" className="w-9 h-9 rounded-lg object-contain bg-white border border-line-subtle" />}
+            {!activeLic ? (
+              <div className="editorial-panel rounded-2xl p-10 text-center space-y-3">
+                <Database size={32} className="mx-auto text-ink-muted" />
+                <p className="text-sm font-bold text-ink">No Personal School DB Selected</p>
+                <p className="text-xs text-ink-muted max-w-md mx-auto">
+                  {schoolsWithDb.length === 0
+                    ? 'Register your first school in Clients & Keys with its own Supabase URL & public anon key.'
+                    : 'Choose a school from the dropdown above (or click "Manage School & DB" on any client card).'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => { setTab('clients'); if (schoolsWithDb.length === 0) setEditingLicense(makeEmptyLicenseDraft(licenses)); }}
+                  className="btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Users size={13} /> {schoolsWithDb.length === 0 ? 'Onboard New School' : 'Go to Clients & Keys'}
+                </button>
               </div>
-              <div className="flex items-center gap-2">
-                <input type="text" placeholder="Cover Banner URL (Drive / Direct)" value={school.cover_url || ''} onChange={(e) => setSchool({ ...school, cover_url: e.target.value })} className="input-editorial flex-1" />
-                {school.cover_url && <img src={normalizeImageUrl(school.cover_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(school.cover_url, false)} alt="Cover" className="w-12 h-9 rounded-lg object-cover border border-line-subtle" />}
+            ) : managedLoading ? (
+              <div className="editorial-panel rounded-2xl p-12 text-center text-xs text-ink-muted">
+                <Loader2 size={20} className="animate-spin mx-auto mb-2 text-accent" />
+                Loading {activeLic.school_name}&apos;s personal Supabase DB...
               </div>
-              <textarea rows={3} placeholder="Full Postal Address" value={school.address || ''} onChange={(e) => setSchool({ ...school, address: e.target.value })} className="input-editorial md:col-span-2 resize-none" />
-            </div>
+            ) : (
+              <>
+                {/* 1. LIVE STORAGE USAGE & FREE SPACE GAUGE */}
+                <div className="editorial-panel rounded-2xl p-6 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-base font-bold text-ink">{activeLic.school_name} — Live Database Storage</h2>
+                        {st?.ok && (
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            st.source === 'exact_postgres'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {st.source === 'exact_postgres' ? 'Exact Postgres Bytes' : 'Estimated (Row-Based)'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-ink-muted font-mono mt-0.5 truncate max-w-xl">
+                        {activeLic.supabase_url}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {st?.source !== 'exact_postgres' && (
+                        <button
+                          type="button"
+                          onClick={() => copyText(STORAGE_STATS_SQL_SNIPPET, 'rpc_sql', 'v6.1 Storage RPC SQL copied! Run it inside this school DB.')}
+                          className="btn-outline-forest px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
+                        >
+                          {copiedId === 'rpc_sql' ? <Check size={12} /> : <Copy size={12} />}
+                          Copy Exact-MB SQL
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isExporting}
+                        onClick={handleExportBackup}
+                        className="btn-primary px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
+                      >
+                        <Download size={12} /> Backup This School
+                      </button>
+                    </div>
+                  </div>
 
-            <button type="submit" disabled={saving} className="btn-primary w-full py-3.5 text-sm inline-flex items-center justify-center gap-2">
-              {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-              Save Official School Registration
-            </button>
-          </form>
-        )}
+                  {st?.ok ? (
+                    <>
+                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="rounded-xl bg-surface-muted border border-line-subtle p-3.5">
+                          <p className="text-[10.5px] font-semibold uppercase text-ink-muted">Used Space</p>
+                          <p className="text-xl font-extrabold text-ink mt-1 tabular-nums">{formatBytes(st.usedBytes)}</p>
+                          <p className="text-[10.5px] text-ink-secondary">{pct}% full</p>
+                        </div>
+                        <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3.5">
+                          <p className="text-[10.5px] font-semibold uppercase text-emerald-800">Free Space Left</p>
+                          <p className="text-xl font-extrabold text-emerald-800 mt-1 tabular-nums">{formatBytes(st.freeBytes)}</p>
+                          <p className="text-[10.5px] text-emerald-700">of {st.quotaMb} MB quota</p>
+                        </div>
+                        <div className="rounded-xl bg-surface-muted border border-line-subtle p-3.5">
+                          <p className="text-[10.5px] font-semibold uppercase text-ink-muted">Total Rows</p>
+                          <p className="text-xl font-extrabold text-ink mt-1 tabular-nums">{st.totalRows.toLocaleString('en-IN')}</p>
+                          <p className="text-[10.5px] text-ink-secondary">Students: {st.counts?.students ?? 0} · Staff: {st.counts?.staff ?? 0}</p>
+                        </div>
+                        <div className="rounded-xl bg-surface-muted border border-line-subtle p-3.5">
+                          <p className="text-[10.5px] font-semibold uppercase text-ink-muted">File / Bucket Storage</p>
+                          <p className="text-xl font-extrabold text-ink mt-1 tabular-nums">
+                            {st.source === 'exact_postgres' ? formatBytes(st.fileUsedBytes) : '—'}
+                          </p>
+                          <p className="text-[10.5px] text-ink-secondary">1 GB free tier limit</p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="h-3.5 w-full rounded-full bg-surface-muted border border-line-subtle overflow-hidden">
+                          <div className={`h-full ${barColor} transition-all duration-500`} style={{ width: `${Math.max(2, pct)}%` }} />
+                        </div>
+                        <div className="flex justify-between text-[11px] text-ink-muted font-mono">
+                          <span>0 MB</span>
+                          <span>{formatBytes(st.usedBytes)} used ({pct}%)</span>
+                          <span>{st.quotaMb} MB max</span>
+                        </div>
+                      </div>
+
+                      {st.source === 'estimated' && (
+                        <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[11px] text-amber-950">
+                          <strong>Estimate Mode:</strong> Showing exact row counts + estimated byte usage (~9 MB base Postgres overhead). Click <strong>Copy Exact-MB SQL</strong> above and run it once in this school&apos;s Supabase SQL Editor to see exact real-time <code>pg_database_size()</code> MB &amp; file bucket bytes!
+                        </div>
+                      )}
+
+                      <div>
+                        <p className="text-xs font-bold text-ink mb-2">All {BACKUP_TABLES.length} Tables Breakdown</p>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                          {BACKUP_TABLES.map((t) => {
+                            const tblSizeObj = (st.tables || []).find((x) => x.table_name === t.name);
+                            const rowCnt = typeof st.counts?.[t.name] === 'number' ? st.counts[t.name] : '—';
+                            return (
+                              <div key={t.name} className="rounded-xl bg-surface-muted border border-line-subtle px-3 py-2 text-[11px]">
+                                <p className="truncate font-semibold text-ink-secondary">{t.label}</p>
+                                <div className="flex justify-between items-center mt-0.5 font-mono text-[10.5px]">
+                                  <span className="font-bold text-ink">{rowCnt} rows</span>
+                                  <span className="text-ink-muted">{tblSizeObj ? formatBytes(tblSizeObj.bytes) : '—'}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-xs text-rose-800">
+                      {st?.error || 'Click Refresh to check live storage usage.'}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. LABELED OFFICIAL SCHOOL PROFILE (Saved ONLY inside this School's Personal DB) */}
+                <form onSubmit={handleSaveThisSchool} className="editorial-panel rounded-2xl p-6 sm:p-7 space-y-5">
+                  <div className="pb-3 border-b border-line-subtle flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-bold text-ink">Official School Profile ({activeLic.client_code})</h2>
+                      <p className="text-xs text-ink-muted">
+                        Saved strictly to this school&apos;s personal DB (shown on Header, ID Card, Marksheet &amp; Receipts).
+                      </p>
+                    </div>
+                    <span className="px-3 py-1 rounded-full bg-accent-soft text-accent-text text-[11px] font-semibold inline-flex items-center gap-1">
+                      <Lock size={12} /> {activeLic.enabled_modules?.profile_edit === true ? 'School Edit Enabled' : 'Owner Locked'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Client Code (Read-Only)</label>
+                      <input type="text" readOnly value={activeLic.client_code || ''} className="input-editorial font-mono font-bold bg-surface-muted opacity-80" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Name *</label>
+                      <input type="text" value={managedProfile.school_name || ''} onChange={(e) => setManagedProfile({ ...managedProfile, school_name: e.target.value })} className="input-editorial font-bold" required />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Govt. Reg / Affiliation No.</label>
+                      <input type="text" value={managedProfile.reg_no || ''} onChange={(e) => setManagedProfile({ ...managedProfile, reg_no: e.target.value })} placeholder="e.g. WBBSE-12345" className="input-editorial" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Education Board</label>
+                      <input type="text" value={managedProfile.board || ''} onChange={(e) => setManagedProfile({ ...managedProfile, board: e.target.value })} placeholder="WBBSE / CBSE / ICSE" className="input-editorial" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Medium of Instruction</label>
+                      <select value={managedProfile.medium || ''} onChange={(e) => setManagedProfile({ ...managedProfile, medium: e.target.value })} className="input-editorial">
+                        <option value="">Select Medium</option>
+                        <option value="Bengali">Bengali</option>
+                        <option value="English">English</option>
+                        <option value="Hindi">Hindi</option>
+                        <option value="Arabic">Arabic</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Established Year</label>
+                      <input type="text" value={managedProfile.estd_year || ''} onChange={(e) => setManagedProfile({ ...managedProfile, estd_year: e.target.value })} placeholder="e.g. 2012" className="input-editorial" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Principal / Headmaster Name</label>
+                      <input type="text" value={managedProfile.principal_name || ''} onChange={(e) => setManagedProfile({ ...managedProfile, principal_name: e.target.value })} className="input-editorial" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Primary Phone / WhatsApp</label>
+                      <input type="text" value={managedProfile.phone || ''} onChange={(e) => setManagedProfile({ ...managedProfile, phone: e.target.value })} className="input-editorial font-mono" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Alternate / Office Phone</label>
+                      <input type="text" value={managedProfile.alternate_phone || ''} onChange={(e) => setManagedProfile({ ...managedProfile, alternate_phone: e.target.value })} className="input-editorial font-mono" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Official Contact Email</label>
+                      <input type="email" value={managedProfile.email || ''} onChange={(e) => setManagedProfile({ ...managedProfile, email: e.target.value })} className="input-editorial" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Website URL</label>
+                      <input type="url" value={managedProfile.website || ''} onChange={(e) => setManagedProfile({ ...managedProfile, website: e.target.value })} placeholder="https://..." className="input-editorial" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Owner-Locked School UPI ID</label>
+                      <input type="text" value={managedProfile.upi_id || ''} onChange={(e) => setManagedProfile({ ...managedProfile, upi_id: e.target.value })} placeholder="school@okaxis" className="input-editorial font-mono" />
+                    </div>
+                    <div className="md:col-span-2 lg:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Logo URL (Drive / Direct)</label>
+                        <div className="flex items-center gap-2">
+                          <input type="text" value={managedProfile.logo_url || ''} onChange={(e) => setManagedProfile({ ...managedProfile, logo_url: e.target.value })} className="input-editorial flex-1" />
+                          {isGoogleDriveUrl(managedProfile.logo_url) && <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Drive</span>}
+                          {managedProfile.logo_url && <img src={normalizeImageUrl(managedProfile.logo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(managedProfile.logo_url, false)} alt="Logo" className="w-9 h-9 rounded-lg object-contain bg-white border border-line-subtle" />}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Cover Banner URL (Drive / Direct)</label>
+                        <div className="flex items-center gap-2">
+                          <input type="text" value={managedProfile.cover_url || ''} onChange={(e) => setManagedProfile({ ...managedProfile, cover_url: e.target.value })} className="input-editorial flex-1" />
+                          {managedProfile.cover_url && <img src={normalizeImageUrl(managedProfile.cover_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(managedProfile.cover_url, false)} alt="Cover" className="w-12 h-9 rounded-lg object-cover border border-line-subtle" />}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="md:col-span-2 lg:col-span-3">
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Full Postal Address</label>
+                      <textarea rows={2} value={managedProfile.address || ''} onChange={(e) => setManagedProfile({ ...managedProfile, address: e.target.value })} className="input-editorial resize-none" />
+                    </div>
+                  </div>
+
+                  <button type="submit" disabled={saving} className="btn-primary w-full py-3.5 text-sm inline-flex items-center justify-center gap-2">
+                    {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                    Save Profile to {activeLic.school_name}&apos;s Personal DB
+                  </button>
+                </form>
+
+                {/* 3. PER-SCHOOL MODULE PERMISSIONS & ACCESS LOCKS */}
+                <div className="editorial-panel rounded-2xl p-6 space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold text-ink">Module Permissions for {activeLic.school_name}</h2>
+                    <p className="text-xs text-ink-muted">Toggle features ON/OFF instantly for this school (updates its license record immediately).</p>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                    {DEVELOPER_MODULE_CATALOG.map((m) => {
+                      const on = m.key === 'profile_edit'
+                        ? activeLic.enabled_modules?.[m.key] === true
+                        : activeLic.enabled_modules?.[m.key] !== false;
+                      return (
+                        <button
+                          key={m.key}
+                          type="button"
+                          onClick={() => handleQuickLicenseAction(
+                            activeLic,
+                            { enabled_modules: { ...(activeLic.enabled_modules || DEFAULT_ENABLED_MODULES), [m.key]: !on } },
+                            'MODULE_TOGGLED',
+                            `${!on ? 'Enabled' : 'Disabled'} "${m.label}" for ${activeLic.school_name}`
+                          )}
+                          className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-xs font-medium text-left transition ${
+                            on
+                              ? 'bg-accent-soft border-accent/35 text-ink'
+                              : m.key === 'profile_edit'
+                                ? 'bg-amber-50 border-amber-200 text-amber-900'
+                                : 'bg-surface-muted border-line-subtle text-ink-muted'
+                          }`}
+                        >
+                          <span className="truncate">{m.label}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase shrink-0 ${on ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-slate-700'}`}>
+                            {on ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+          );
+        })()}
 
         {/* ================= SOFTWARE BRAND, LICENSE & MODULES TAB ================= */}
         {tab === 'license' && (

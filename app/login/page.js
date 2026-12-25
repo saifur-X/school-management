@@ -93,11 +93,15 @@ export default function Login() {
       if (urlCode) {
         const res = await resolveSchoolByCode(urlCode);
         if (isMounted && res.found && res.license) {
-          setActiveSchoolConnection({
-            client_code: res.client_code,
-            supabase_url: res.hasCustomDb ? res.license.supabase_url : '',
-            supabase_anon_key: res.hasCustomDb ? res.license.supabase_anon_key : '',
-          });
+          if (res.hasCustomDb) {
+            setActiveSchoolConnection({
+              client_code: res.client_code,
+              supabase_url: res.license.supabase_url,
+              supabase_anon_key: res.license.supabase_anon_key,
+            });
+          } else {
+            clearActiveSchoolConnection();
+          }
           setPresetSchool({
             client_code: res.client_code,
             school_prefix: res.license.school_prefix || extractPrefixFromId(res.client_code),
@@ -107,17 +111,19 @@ export default function Login() {
         }
       } else {
         const existing = getActiveSchoolConnection();
-        if (existing?.client_code && isMounted) {
+        if (existing?.client_code && existing?.has_custom_db && isMounted) {
           setPresetSchool({
             client_code: existing.client_code,
             school_prefix: extractPrefixFromId(existing.client_code),
-            has_custom_db: existing.has_custom_db,
+            has_custom_db: true,
             status: 'active',
           });
+        } else if (existing?.client_code && !existing?.has_custom_db) {
+          clearActiveSchoolConnection();
         }
       }
 
-      if (isSupabaseConfigured || getActiveSchoolConnection()?.has_custom_db) {
+      if (getActiveSchoolConnection()?.has_custom_db) {
         try {
           const { data: { session } } = await supabase.auth.getSession();
           if (session && isMounted) router.replace('/');
@@ -178,22 +184,33 @@ export default function Login() {
         }
       }
 
-      // Connect browser strictly to THAT school's isolated database (zero cross-school mixing)
-      if (schoolInfo?.license) {
-        if (String(schoolInfo.status || '').toLowerCase() === 'suspended') {
-          setErrorMsg('This school portal is temporarily suspended. Please contact your school or software provider.');
-          setIsLoading(false);
-          return;
-        }
-        setActiveSchoolConnection({
-          client_code: schoolInfo.client_code,
-          supabase_url: schoolInfo.hasCustomDb ? schoolInfo.license.supabase_url : '',
-          supabase_anon_key: schoolInfo.hasCustomDb ? schoolInfo.license.supabase_anon_key : '',
-        });
+      // STRICT ISOLATION: Never connect any school to the Master DB!
+      if (!schoolInfo?.license) {
+        setErrorMsg('Could not find a registered school matching this ID. Please check your 3-letter prefixed ID (e.g. DPS260001 or DPS-ADM-01).');
+        setIsLoading(false);
+        return;
+      }
+      if (String(schoolInfo.status || '').toLowerCase() === 'suspended') {
+        setErrorMsg('This school portal is temporarily suspended. Please contact your school or software provider.');
+        setIsLoading(false);
+        return;
+      }
+      if (!schoolInfo.hasCustomDb) {
+        clearActiveSchoolConnection();
+        setErrorMsg('This school does not have its personal database linked yet. No school can run on the main database — please contact your software provider.');
+        setIsLoading(false);
+        return;
       }
 
-      const activeClientCode = schoolInfo?.client_code || presetSchool?.client_code || '';
-      const activePrefix = schoolInfo?.school_prefix || detectedPrefix || '';
+      // Connect browser strictly to THAT school's own personal Supabase project
+      setActiveSchoolConnection({
+        client_code: schoolInfo.client_code,
+        supabase_url: schoolInfo.license.supabase_url,
+        supabase_anon_key: schoolInfo.license.supabase_anon_key,
+      });
+
+      const activeClientCode = schoolInfo.client_code;
+      const activePrefix = schoolInfo.school_prefix || detectedPrefix || '';
 
       // Clear stale role sessions before signing into the new account
       const finishLogin = (roleKey, savedMeta) => {
@@ -203,44 +220,35 @@ export default function Login() {
       };
 
       // Step 2: Check SCHOOL ADMIN ID + SHA-256 Password (zero email required!)
-      if (schoolInfo?.license) {
-        const lic = schoolInfo.license;
-        const expectedAdminId = String(schoolInfo.admin_login_id || lic.admin_login_id || '').trim().toUpperCase();
-        if (expectedAdminId && upperId === expectedAdminId) {
-          if (!lic.admin_password_hash) {
-            setErrorMsg('Admin password is not set yet. Complete /activate first or contact your software provider.');
-            setIsLoading(false);
-            return;
-          }
-          const ok = await verifyCredential(cleanPass, lic.admin_password_hash);
-          if (!ok) {
-            setErrorMsg('Incorrect Admin ID or Password.');
-            setIsLoading(false);
-            return;
-          }
-          localStorage.removeItem('teacher_session');
-          localStorage.removeItem('student_session');
-          setAdminSession({
-            loginId: expectedAdminId,
-            clientCode: schoolInfo.client_code,
-            schoolPrefix: activePrefix,
-            actor: lic.principal_name || 'School Admin',
-          });
-          finishLogin('admin', {
-            userId: expectedAdminId,
-            displayLabel: lic.principal_name || 'Admin',
-            role: 'admin',
-            schoolPrefix: activePrefix,
-            clientCode: schoolInfo.client_code,
-          });
+      const lic = schoolInfo.license;
+      const expectedAdminId = String(schoolInfo.admin_login_id || lic.admin_login_id || '').trim().toUpperCase();
+      if (expectedAdminId && upperId === expectedAdminId) {
+        if (!lic.admin_password_hash) {
+          setErrorMsg('Admin password is not set yet. Complete /activate first or contact your software provider.');
+          setIsLoading(false);
           return;
         }
-      }
-
-      // If no school could be identified when Supabase has a custom DB missing, inform clearly
-      if (!isSupabaseConfigured && !getActiveSchoolConnection()?.has_custom_db) {
-        setErrorMsg('Database is not connected. Open this site with your School ID or contact support.');
-        setIsLoading(false);
+        const ok = await verifyCredential(cleanPass, lic.admin_password_hash);
+        if (!ok) {
+          setErrorMsg('Incorrect Admin ID or Password.');
+          setIsLoading(false);
+          return;
+        }
+        localStorage.removeItem('teacher_session');
+        localStorage.removeItem('student_session');
+        setAdminSession({
+          loginId: expectedAdminId,
+          clientCode: schoolInfo.client_code,
+          schoolPrefix: activePrefix,
+          actor: lic.principal_name || 'School Admin',
+        });
+        finishLogin('admin', {
+          userId: expectedAdminId,
+          displayLabel: lic.principal_name || 'Admin',
+          role: 'admin',
+          schoolPrefix: activePrefix,
+          clientCode: schoolInfo.client_code,
+        });
         return;
       }
 

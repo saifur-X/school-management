@@ -87,6 +87,11 @@ function ActivatePortalInner() {
         setVerifying(false);
         return;
       }
+      if (!String(lic.supabase_url || '').trim() || !String(lic.supabase_anon_key || '').trim()) {
+        setErrorMsg('No personal Supabase database is linked to this school yet. Ask your software provider to attach your Supabase URL & anon key in the Owner Panel.');
+        setVerifying(false);
+        return;
+      }
       const pfx = normalizeSchoolPrefix(
         lic.school_prefix || extractPrefixFromId(lic.client_code) || deriveSchoolPrefix(lic.school_name)
       );

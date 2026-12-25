@@ -588,6 +588,68 @@ BEGIN
 END $$;
 
 -- =========================================================================
+-- v6.1 ADDITION: Exact Database Storage Usage & Free Space RPC
+-- =========================================================================
+ALTER TABLE public.school_licenses
+  ADD COLUMN IF NOT EXISTS db_quota_mb INTEGER DEFAULT 500;
+
+CREATE OR REPLACE FUNCTION public.get_db_storage_stats()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_total_bytes BIGINT := 0;
+  v_public_bytes BIGINT := 0;
+  v_storage_bytes BIGINT := 0;
+  v_tables JSONB := '[]'::jsonb;
+BEGIN
+  SELECT pg_database_size(current_database()) INTO v_total_bytes;
+
+  SELECT COALESCE(SUM(pg_total_relation_size(c.oid)), 0)
+    INTO v_public_bytes
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relkind = 'r';
+
+  SELECT COALESCE(
+    jsonb_agg(t ORDER BY (t->>'bytes')::bigint DESC),
+    '[]'::jsonb
+  ) INTO v_tables
+  FROM (
+    SELECT jsonb_build_object(
+      'table_name', c.relname,
+      'bytes', pg_total_relation_size(c.oid),
+      'row_estimate', GREATEST(c.reltuples::bigint, 0)
+    ) AS t
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind = 'r'
+  ) sub;
+
+  BEGIN
+    SELECT COALESCE(SUM((metadata->>'size')::bigint), 0)
+      INTO v_storage_bytes
+    FROM storage.objects
+    WHERE metadata ? 'size' AND (metadata->>'size') ~ '^[0-9]+$';
+  EXCEPTION WHEN OTHERS THEN
+    v_storage_bytes := 0;
+  END;
+
+  RETURN jsonb_build_object(
+    'total_bytes', v_total_bytes,
+    'public_tables_bytes', v_public_bytes,
+    'storage_objects_bytes', v_storage_bytes,
+    'tables', v_tables,
+    'measured_at', NOW()
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_db_storage_stats() TO anon, authenticated;
+
+-- =========================================================================
 -- SETUP COMPLETE! Next:
 --   1. Supabase -> Project Settings -> API: copy Project URL & anon key
 --   2. Open https://<your-site>/owner to register schools (auto 3-letter prefix,
