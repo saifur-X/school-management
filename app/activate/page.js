@@ -131,7 +131,14 @@ function ActivatePortalInner() {
 
       let provRes = null;
       if (setupAdminNow) {
-        provRes = await provisionSchoolAdminAuth(adminEmail.trim().toLowerCase(), adminPassword.trim());
+        provRes = await provisionSchoolAdminAuth(
+          adminEmail.trim().toLowerCase(),
+          adminPassword.trim(),
+          {
+            supabaseUrl: verifiedLicense.supabase_url,
+            supabaseAnonKey: verifiedLicense.supabase_anon_key,
+          }
+        );
       }
       setAuthOutcome(provRes);
       setActivatedResult(activated);
@@ -500,18 +507,21 @@ function ActivatePortalInner() {
 
               <div className="rounded-xl bg-surface-muted border border-line-subtle p-4 text-left text-xs space-y-1.5 max-w-md mx-auto">
                 <p className="font-bold text-ink">Ready to Sign In:</p>
+                <p className="text-ink-secondary">
+                  School Code: <strong className="font-mono text-accent">{activatedResult.client_code}</strong>
+                </p>
                 {(adminEmail || activatedResult.admin_email) && (
                   <p className="text-ink-secondary">
                     Admin Email: <strong className="font-mono text-ink">{adminEmail || activatedResult.admin_email}</strong>
                   </p>
                 )}
                 <p className="text-ink-secondary">
-                  Open <strong>/login</strong>, choose the <strong>Admin</strong> tab, and sign in with your email &amp; password.
+                  Your portal is automatically connected to your school&apos;s private database. Choose the <strong>Admin</strong> tab on login.
                 </p>
               </div>
 
               <Link
-                href="/login"
+                href={`/login?school=${encodeURIComponent(activatedResult.client_code || '')}`}
                 className="btn-primary inline-flex items-center justify-center gap-2 px-8 py-3.5 text-sm"
               >
                 <span>Go to Login</span>

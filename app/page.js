@@ -44,7 +44,7 @@ import {
 import {
   DEFAULT_DEVELOPER_CONTROLS,
   DEVELOPER_MODULE_CATALOG,
-  loadDeveloperControls,
+  loadEffectiveSchoolConfig,
   isModuleLicensed,
   getEffectiveLicenseStatus,
 } from '../lib/developerControl';
@@ -539,7 +539,7 @@ export default function Dashboard() {
 
   const fetchDeveloperSettings = async () => {
     try {
-      const res = await loadDeveloperControls();
+      const res = await loadEffectiveSchoolConfig();
       if (res?.config) setDevConfig(res.config);
     } catch (_) {}
   };

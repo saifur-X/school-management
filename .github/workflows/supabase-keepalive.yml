@@ -1,0 +1,71 @@
+name: Supabase Free-Tier Keep-Alive
+
+# Prevents separate Free-tier school Supabase projects from auto-pausing
+# after 7 days of school holidays/inactivity.
+#
+# Setup (one-time):
+#   GitHub Repo -> Settings -> Secrets and variables -> Actions -> New repository secret
+#   Name:  SUPABASE_KEEPALIVE_TARGETS
+#   Value: One school per line in "PROJECT_URL|ANON_KEY" format:
+#     https://school-a-ref.supabase.co|eyJhbGciOi...
+#     https://school-b-ref.supabase.co|eyJhbGciOi...
+#
+# When SUPABASE_KEEPALIVE_TARGETS is not configured yet, this job skips safely.
+
+on:
+  schedule:
+    # Runs every 3 days at 04:00 UTC (09:30 AM IST)
+    - cron: '0 4 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-schools:
+    name: Ping Active School Supabase Projects
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send lightweight health query to each school DB
+        env:
+          TARGETS: ${{ secrets.SUPABASE_KEEPALIVE_TARGETS }}
+        run: |
+          if [ -z "$TARGETS" ]; then
+            echo "SUPABASE_KEEPALIVE_TARGETS secret is not set yet — skipping cleanly."
+            exit 0
+          fi
+
+          IDX=0
+          FAILED=0
+          while IFS= read -r RAW_LINE || [ -n "$RAW_LINE" ]; do
+            LINE="$(echo "$RAW_LINE" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            [ -z "$LINE" ] && continue
+            case "$LINE" in \#*) continue ;; esac
+
+            IDX=$((IDX + 1))
+            URL="${LINE%%|*}"
+            KEY="${LINE#*|}"
+            URL="${URL%/}"
+
+            if [ -z "$URL" ] || [ -z "$KEY" ] || [ "$URL" = "$KEY" ]; then
+              echo "::warning::Target #$IDX is malformed (expected URL|ANON_KEY)."
+              FAILED=$((FAILED + 1))
+              continue
+            fi
+
+            HTTP_CODE="$(curl -sS -o /dev/null -w '%{http_code}' \
+              --max-time 15 \
+              -H "apikey: ${KEY}" \
+              -H "Authorization: Bearer ${KEY}" \
+              "${URL}/rest/v1/school_settings?select=id&limit=1" || echo "000")"
+
+            if [ "$HTTP_CODE" -ge 200 ] && [ "$HTTP_CODE" -lt 400 ]; then
+              echo "Target #$IDX -> HTTP $HTTP_CODE (OK - Awake)"
+            else
+              echo "::warning::Target #$IDX -> HTTP $HTTP_CODE (Check project status or secret)"
+              FAILED=$((FAILED + 1))
+            fi
+          done <<< "$TARGETS"
+
+          echo "Pinged $IDX school Supabase project(s)."
+          if [ "$FAILED" -gt 0 ]; then
+            echo "::warning::$FAILED target(s) returned non-2xx/3xx."
+          fi

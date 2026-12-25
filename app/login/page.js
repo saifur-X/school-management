@@ -1,19 +1,26 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  getActiveSchoolConnection,
+  setActiveSchoolConnection,
+  clearActiveSchoolConnection,
+} from '../../lib/supabase';
 import { normalizeImageUrl, handleImgError } from '../../lib/imageUrl';
 import { useRouter } from 'next/navigation';
 import {
   School, User, Lock, Phone, Mail, Loader2, ShieldCheck,
   GraduationCap, Briefcase, AlertCircle, ArrowRight, Eye, EyeOff,
-  MapPin, PhoneCall, CheckCircle2, AlertTriangle, KeyRound,
+  PhoneCall, CheckCircle2, AlertTriangle, KeyRound, Building2,
 } from 'lucide-react';
 import Link from 'next/link';
 import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
 import ThemeToggle from '../../components/ThemeToggle';
 import {
   loadDeveloperControls,
+  resolveSchoolByCode,
   getEffectiveLicenseStatus,
   DEFAULT_DEVELOPER_CONTROLS,
 } from '../../lib/developerControl';
@@ -31,12 +38,93 @@ export default function Login() {
 
   const [brandLoaded, setBrandLoaded] = useState(false);
 
+  // Single-website multi-Supabase school selector (NEVER shows school name/logo before login)
+  const [schoolCodeInput, setSchoolCodeInput] = useState('');
+  const [connectedSchool, setConnectedSchool] = useState(null); // { client_code, has_custom_db, status }
+  const [connectingSchool, setConnectingSchool] = useState(false);
+  const [schoolMsg, setSchoolMsg] = useState('');
+
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [uniqueId, setUniqueId] = useState('');
   const [dob, setDob] = useState('');
+
+  const connectSchoolCode = async (rawCode, silent = false) => {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) {
+      if (!silent) setErrorMsg('Please enter your School Code first.');
+      return null;
+    }
+    setConnectingSchool(true);
+    setSchoolMsg('');
+    if (!silent) setErrorMsg('');
+    try {
+      const res = await resolveSchoolByCode(code);
+      if (!res.found || !res.license) {
+        if (!silent) setErrorMsg(res.error || 'School Code not found.');
+        return null;
+      }
+      const conn = setActiveSchoolConnection({
+        client_code: res.client_code,
+        supabase_url: res.hasCustomDb ? res.license.supabase_url : '',
+        supabase_anon_key: res.hasCustomDb ? res.license.supabase_anon_key : '',
+      });
+      const stateObj = {
+        client_code: res.client_code,
+        has_custom_db: Boolean(conn?.has_custom_db),
+        status: res.status || 'active',
+        expiry_date: res.license.expiry_date || '',
+      };
+      setConnectedSchool(stateObj);
+      setSchoolCodeInput(res.client_code);
+      setDevStatus((prev) => ({
+        ...prev,
+        client_code: res.client_code,
+        license_status: res.status || prev.license_status,
+        license_expiry: res.license.expiry_date || prev.license_expiry,
+      }));
+      setSchoolMsg(
+        res.hasCustomDb
+          ? `Connected to private server (${res.client_code})`
+          : `School Code verified (${res.client_code})`
+      );
+      return stateObj;
+    } catch (err) {
+      if (!silent) setErrorMsg(err?.message || 'Could not connect to School Code.');
+      return null;
+    } finally {
+      setConnectingSchool(false);
+    }
+  };
+
+  const handleSwitchSchool = () => {
+    clearActiveSchoolConnection();
+    try { localStorage.removeItem('school_brand_cache'); } catch (_) {}
+    setConnectedSchool(null);
+    setSchoolCodeInput('');
+    setSchoolMsg('');
+    setErrorMsg('');
+  };
+
+  const ensureSchoolConnectedIfEntered = async () => {
+    const typed = schoolCodeInput.trim().toUpperCase();
+    if (typed && (!connectedSchool || connectedSchool.client_code !== typed)) {
+      const res = await connectSchoolCode(typed, false);
+      if (!res) return { ok: false };
+      if (String(res.status || '').toLowerCase() === 'suspended') {
+        setErrorMsg('This school portal is currently suspended. Contact your software provider.');
+        return { ok: false };
+      }
+      return { ok: true, school: res };
+    }
+    if (connectedSchool && String(connectedSchool.status || '').toLowerCase() === 'suspended') {
+      setErrorMsg('This school portal is currently suspended. Contact your software provider.');
+      return { ok: false };
+    }
+    return { ok: true, school: connectedSchool };
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -51,23 +139,61 @@ export default function Login() {
       }
     }
 
-    // Load cached software brand immediately (never school brand on login!)
+    // Load global Owner software brand immediately (never school brand on login!)
     loadDeveloperControls()
       .then((devRes) => {
         if (isMounted && devRes?.config) {
-          setDevStatus(devRes.config);
+          setDevStatus((prev) => ({
+            ...devRes.config,
+            license_status: connectedSchool?.status || devRes.config.license_status,
+          }));
         }
       })
       .finally(() => {
         if (isMounted) setBrandLoaded(true);
       });
 
-    if (!isSupabaseConfigured) {
-      setBrandLoaded(true);
-      return;
-    }
+    // Auto-connect from ?school=CODE link or saved local connection
+    const initSchoolRouting = async () => {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      const urlCode = params.get('school')?.trim().toUpperCase();
+      if (urlCode) {
+        await connectSchoolCode(urlCode, false);
+      } else {
+        const existing = getActiveSchoolConnection();
+        if (existing?.client_code && isMounted) {
+          setConnectedSchool({
+            client_code: existing.client_code,
+            has_custom_db: existing.has_custom_db,
+            status: 'active',
+          });
+          setSchoolCodeInput(existing.client_code);
+          // Refresh status silently without flashing errors
+          resolveSchoolByCode(existing.client_code).then((r) => {
+            if (isMounted && r.found && r.license) {
+              setConnectedSchool({
+                client_code: r.client_code,
+                has_custom_db: r.hasCustomDb,
+                status: r.status || 'active',
+                expiry_date: r.license.expiry_date || '',
+              });
+              setDevStatus((prev) => ({
+                ...prev,
+                client_code: r.client_code,
+                license_status: r.status || prev.license_status,
+                license_expiry: r.license.expiry_date || prev.license_expiry,
+              }));
+            }
+          }).catch(() => {});
+        }
+      }
 
-    const checkAdminSession = async () => {
+      if (!isSupabaseConfigured && !getActiveSchoolConnection()?.has_custom_db) {
+        if (isMounted) setBrandLoaded(true);
+        return;
+      }
+
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (session && isMounted) {
@@ -76,7 +202,7 @@ export default function Login() {
       } catch (_) {}
     };
 
-    checkAdminSession();
+    initSchoolRouting();
 
     return () => {
       isMounted = false;
@@ -90,6 +216,11 @@ export default function Login() {
     setLoadingText('Verifying...');
     setErrorMsg('');
     try {
+      const gate = await ensureSchoolConnectedIfEntered();
+      if (!gate.ok) {
+        setIsLoading(false);
+        return;
+      }
       const { data, error } = await supabase
         .from('staff')
         .select('*')
@@ -126,6 +257,11 @@ export default function Login() {
     setLoadingText('Signing in...');
     setErrorMsg('');
     try {
+      const gate = await ensureSchoolConnectedIfEntered();
+      if (!gate.ok) {
+        setIsLoading(false);
+        return;
+      }
       const { error } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password: adminPassword.trim(),
@@ -152,6 +288,11 @@ export default function Login() {
     setLoadingText('Verifying...');
     setErrorMsg('');
     try {
+      const gate = await ensureSchoolConnectedIfEntered();
+      if (!gate.ok) {
+        setIsLoading(false);
+        return;
+      }
       const { data, error } = await supabase
         .from('students')
         .select('*')
@@ -190,9 +331,66 @@ export default function Login() {
 
   const renderFormContent = () => (
     <div className="w-full">
-      <div className="mb-5">
+      <div className="mb-4">
         <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">Sign in to your portal</h2>
-        <p className="text-xs text-ink-muted mt-1">Select your role to continue securely</p>
+        <p className="text-xs text-ink-muted mt-1">Connect with your School Code &amp; select your role</p>
+      </div>
+
+      {/* Silent School Code Selector (routes single website to each school's own DB) */}
+      <div className="mb-4">
+        {connectedSchool ? (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-accent-soft/70 border border-accent/25 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink min-w-0">
+              <CheckCircle2 size={14} className="text-accent shrink-0" />
+              <span className="truncate">
+                School Code: <strong className="font-mono text-accent">{connectedSchool.client_code}</strong>
+              </span>
+              {connectedSchool.has_custom_db && (
+                <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold uppercase shrink-0">
+                  Private DB
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={handleSwitchSchool}
+              className="text-[11px] font-bold text-accent hover:underline shrink-0"
+            >
+              Change
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Building2 className="absolute left-3 top-2.5 text-ink-muted" size={14} />
+                <input
+                  type="text"
+                  placeholder="School Code (e.g. IMS-2026-AB12)"
+                  value={schoolCodeInput}
+                  onChange={(e) => setSchoolCodeInput(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      connectSchoolCode(schoolCodeInput);
+                    }
+                  }}
+                  className="input-editorial pl-9 py-2 text-xs font-mono uppercase"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={connectingSchool || !schoolCodeInput.trim()}
+                onClick={() => connectSchoolCode(schoolCodeInput)}
+                className="btn-outline-forest px-3.5 py-2 text-xs font-semibold shrink-0 disabled:opacity-50 inline-flex items-center gap-1"
+              >
+                {connectingSchool ? <Loader2 size={13} className="animate-spin" /> : null}
+                Connect
+              </button>
+            </div>
+            {schoolMsg && <p className="text-[10.5px] text-emerald-700 font-medium px-1">{schoolMsg}</p>}
+          </div>
+        )}
       </div>
 
       {/* Sliding Role Switcher */}

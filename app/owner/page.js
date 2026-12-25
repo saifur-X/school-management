@@ -9,7 +9,15 @@ import {
   RotateCcw, RefreshCw, PhoneCall, Mail, Clock, FileJson, Save,
   MessageCircle, ExternalLink, LogOut, Sparkles, AlertTriangle, UserPlus, Globe,
 } from 'lucide-react';
-import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import {
+  supabase,
+  isSupabaseConfigured,
+  isServiceRoleKey,
+  getActiveSchoolConnection,
+  setActiveSchoolConnection,
+  clearActiveSchoolConnection,
+  createSchoolClient,
+} from '../../lib/supabase';
 import { normalizeImageUrl, isGoogleDriveUrl, handleImgError } from '../../lib/imageUrl';
 import ThemeToggle from '../../components/ThemeToggle';
 import SystemResetModal from '../../components/SystemResetModal';
@@ -35,6 +43,7 @@ import {
   addDaysIso,
   buildHandoverMessage,
   buildCredentialsMessage,
+  testSchoolSupabaseConnection,
   provisionSchoolAdminAuth,
   hashPasskey,
   verifyPasskey,
@@ -82,6 +91,8 @@ function makeEmptyLicenseDraft() {
     contact_email: '',
     website: '',
     admin_email: '',
+    supabase_url: '',
+    supabase_anon_key: '',
     plan: 'Pro',
     price: '',
     status: 'pending_activation',
@@ -121,6 +132,10 @@ export default function OwnerPanelPage() {
   const [loadingData, setLoadingData] = useState(false);
   const [saving, setSaving] = useState(false);
   const [copiedId, setCopiedId] = useState('');
+  const [activeDbConn, setActiveDbConn] = useState(null);
+  const [dbTestBusy, setDbTestBusy] = useState(false);
+  const [dbTestResult, setDbTestResult] = useState(null);
+  const [showAnonKey, setShowAnonKey] = useState(false);
 
   // Client onboarding modal/form & handover kit state (temp password kept in memory only, never saved to DB)
   const [editingLicense, setEditingLicense] = useState(null);
@@ -161,6 +176,8 @@ export default function OwnerPanelPage() {
   const loadAllOwnerData = async () => {
     setLoadingData(true);
     try {
+      const conn = getActiveSchoolConnection();
+      setActiveDbConn(conn);
       const [cfgRes, licRes, counts, logs] = await Promise.all([
         loadDeveloperControls(),
         loadSchoolLicenses(),
@@ -177,10 +194,10 @@ export default function OwnerPanelPage() {
       setHealthCounts(counts || {});
       setAuditLogs(logs || []);
 
-      if (isSupabaseConfigured) {
+      if (conn?.has_custom_db || isSupabaseConfigured) {
         try {
           const { data } = await supabase.from('school_settings').select('*').eq('id', 1).maybeSingle();
-          if (data) setSchool((prev) => ({ ...prev, ...data }));
+          if (data) setSchool((prev) => ({ ...EMPTY_SCHOOL_PROFILE, ...data }));
         } catch (_) {}
       }
     } finally {
@@ -358,9 +375,35 @@ export default function OwnerPanelPage() {
     }
   };
 
+  const handleTestClientDb = async () => {
+    if (!editingLicense || dbTestBusy) return;
+    setDbTestBusy(true);
+    setDbTestResult(null);
+    try {
+      const res = await testSchoolSupabaseConnection(
+        editingLicense.supabase_url,
+        editingLicense.supabase_anon_key
+      );
+      setDbTestResult(res);
+    } finally {
+      setDbTestBusy(false);
+    }
+  };
+
+  const handleResetToMasterDb = async () => {
+    clearActiveSchoolConnection();
+    setActiveDbConn(null);
+    await loadAllOwnerData();
+    showToast('Switched back to Master DB.');
+  };
+
   const handleSaveClientLicense = async (e) => {
     e.preventDefault();
     if (!editingLicense?.school_name?.trim()) return;
+    if (editingLicense.supabase_anon_key && isServiceRoleKey(editingLicense.supabase_anon_key)) {
+      showToast('BLOCKED: Never paste service_role key! Use the public anon key.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       const isNew = !editingLicense.id;
@@ -375,13 +418,16 @@ export default function OwnerPanelPage() {
       setLicensesTableReady(licRes.licensesTableReady);
       await logDeveloperAudit(
         isNew ? 'LICENSE_ISSUED' : 'LICENSE_UPDATED',
-        `${isNew ? 'Issued' : 'Updated'} license ${res.license.license_key} for "${res.license.school_name}" (${res.license.plan})`,
+        `${isNew ? 'Issued' : 'Updated'} license ${res.license.license_key} for "${res.license.school_name}" (${res.license.plan})${res.license.supabase_url ? ' [Dedicated DB]' : ''}`,
         ownerSession?.actor || 'Owner'
       );
       setAuditLogs(await loadDeveloperAuditLogs(50));
       setEditingLicense(null);
+      setDbTestResult(null);
       if (isNew) openHandoverModal(res.license, 'activation');
-      showToast(res.savedToDb ? 'Client license saved to Supabase!' : 'Saved locally — run v5.5 SQL to sync globally.');
+      showToast(res.savedToDb ? 'Client license saved to Master DB!' : 'Saved locally — run v5.6 SQL to sync globally.');
+    } catch (err) {
+      showToast(err?.message || 'Save failed.', 'error');
     } finally {
       setSaving(false);
     }
@@ -398,6 +444,19 @@ export default function OwnerPanelPage() {
   };
 
   const handleApplyLicenseToThisInstance = async (lic) => {
+    const hasCustomDb = Boolean(
+      lic.supabase_url &&
+      lic.supabase_anon_key &&
+      !isServiceRoleKey(lic.supabase_anon_key)
+    );
+
+    const conn = setActiveSchoolConnection({
+      client_code: lic.client_code,
+      supabase_url: hasCustomDb ? lic.supabase_url : '',
+      supabase_anon_key: hasCustomDb ? lic.supabase_anon_key : '',
+    });
+    setActiveDbConn(conn);
+
     const fullAddress = lic.address || lic.city || '';
     const mergedSchool = {
       ...school,
@@ -419,20 +478,35 @@ export default function OwnerPanelPage() {
     };
     setSchool(mergedSchool);
 
-    if (isSupabaseConfigured) {
+    const targetDb = hasCustomDb
+      ? createSchoolClient(lic.supabase_url, lic.supabase_anon_key, lic.client_code)
+      : supabase;
+
+    if (targetDb && (hasCustomDb || isSupabaseConfigured)) {
       let payload = { id: 1, ...mergedSchool };
-      let { error } = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
+      let { error } = await targetDb.from('school_settings').upsert(payload, { onConflict: 'id' });
       for (const col of ['client_code', 'affiliation_note', 'upi_id', 'cover_url', 'estd_year', 'principal_name', 'website', 'alternate_phone', 'board', 'medium']) {
         if (error && String(error.message || '').toLowerCase().includes(col)) {
           const p = { ...payload };
           delete p[col];
           payload = p;
-          const retry = await supabase.from('school_settings').upsert(payload, { onConflict: 'id' });
+          const retry = await targetDb.from('school_settings').upsert(payload, { onConflict: 'id' });
           error = retry.error;
         }
       }
     }
     try { localStorage.setItem('school_brand_cache', JSON.stringify(mergedSchool)); } catch (_) {}
+
+    if (hasCustomDb) {
+      await logDeveloperAudit(
+        'DEDICATED_DB_CONNECTED',
+        `Connected Owner Panel to "${lic.school_name}" (${lic.client_code}) dedicated DB & synced profile`,
+        ownerSession?.actor || 'Owner'
+      );
+      await loadAllOwnerData();
+      showToast(`Connected to ${lic.school_name}'s dedicated Supabase DB!`);
+      return;
+    }
 
     const nextModules = { ...DEFAULT_ENABLED_MODULES, ...(lic.enabled_modules || {}) };
     await persistConfig(
@@ -454,7 +528,10 @@ export default function OwnerPanelPage() {
     setCredBusy(true);
     setCredResult(null);
     try {
-      const res = await provisionSchoolAdminAuth(credEmail, credPass);
+      const res = await provisionSchoolAdminAuth(credEmail, credPass, {
+        supabaseUrl: handoverLicense.supabase_url,
+        supabaseAnonKey: handoverLicense.supabase_anon_key,
+      });
       setCredResult(res);
       if (res.status === 'ready' || res.status === 'confirm_needed' || res.status === 'exists') {
         const cleanEmail = String(credEmail || '').trim().toLowerCase();
@@ -734,6 +811,7 @@ export default function OwnerPanelPage() {
     if (!handoverLicense) return;
     const msg = buildCredentialsMessage({
       schoolName: handoverLicense.school_name,
+      clientCode: handoverLicense.client_code,
       adminEmail: credEmail.trim(),
       tempPassword: credPass.trim(),
       softwareName: devConfig.software_name,
@@ -971,6 +1049,7 @@ export default function OwnerPanelPage() {
                       onClick={() => copyText(
                         buildCredentialsMessage({
                           schoolName: handoverLicense.school_name,
+                          clientCode: handoverLicense.client_code,
                           adminEmail: credEmail.trim(),
                           tempPassword: credPass.trim(),
                           softwareName: devConfig.software_name,
@@ -1078,24 +1157,43 @@ export default function OwnerPanelPage() {
           })}
         </div>
 
+        {activeDbConn?.has_custom_db && (
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <Database size={14} className="text-emerald-700 shrink-0" />
+              <span>
+                Inspecting Dedicated School DB: <strong className="font-mono">{activeDbConn.client_code}</strong>{' '}
+                <span className="font-normal text-emerald-800/80">(This School, Health Counts, Backup &amp; Reset target this school&apos;s database)</span>
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={handleResetToMasterDb}
+              className="px-3 py-1 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 font-bold text-[11px] transition shrink-0"
+            >
+              Switch to Master DB
+            </button>
+          </div>
+        )}
+
         {(!schemaReady || !licensesTableReady) && (
           <div className="rounded-2xl bg-amber-50 border border-amber-300 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <AlertTriangle size={18} className="text-amber-700 shrink-0 mt-0.5" />
               <div className="text-xs text-amber-950">
-                <p className="font-bold">Run One-Time Safe SQL Migration (v5.5.0)</p>
+                <p className="font-bold">Run One-Time Safe SQL Migration (v5.6.0)</p>
                 <p className="text-amber-900/80 mt-0.5">
-                  Paste <code className="font-mono font-semibold">supabase_v5.5_branding_profiles_auth.sql</code> in Supabase SQL Editor to sync software branding, full school profiles &amp; license keys. Zero data loss!
+                  Paste <code className="font-mono font-semibold">supabase_v5.6_multi_db_directory.sql</code> on your <strong>Master Supabase DB</strong> to route separate school databases from this single website. Zero data loss!
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => copyText(DEVELOPER_SQL_MIGRATION, 'sql', 'v5.5 Safe SQL copied!')}
+              onClick={() => copyText(DEVELOPER_SQL_MIGRATION, 'sql', 'v5.6 Safe SQL copied!')}
               className="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
             >
               {copiedId === 'sql' ? <Check size={14} /> : <Copy size={14} />}
-              {copiedId === 'sql' ? 'Copied!' : 'Copy v5.5 SQL'}
+              {copiedId === 'sql' ? 'Copied!' : 'Copy v5.6 SQL'}
             </button>
           </div>
         )}
@@ -1491,16 +1589,78 @@ export default function OwnerPanelPage() {
                       </div>
                     </div>
                     <div className="md:col-span-3">
-                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Notes / Separate Deployment URL</label>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Notes</label>
                       <input
                         type="text"
                         value={editingLicense.notes || ''}
                         onChange={(e) => setEditingLicense({ ...editingLicense, notes: e.target.value })}
-                        placeholder="Custom domain, payment terms, AMC reminders..."
+                        placeholder="Payment terms, AMC reminders, special setup notes..."
                         className="input-editorial"
                       />
                     </div>
                   </div>
+                </div>
+
+                {/* Dedicated Supabase Project (Single-Website Multi-DB Routing) */}
+                <div className="space-y-3 pt-3 border-t border-line-subtle rounded-xl bg-surface-muted/60 p-4 border">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-ink flex items-center gap-1.5">
+                      <Database size={14} className="text-accent" /> Dedicated Supabase Database (Optional — 1 Free Project Per School)
+                    </p>
+                    <button
+                      type="button"
+                      disabled={dbTestBusy || !editingLicense.supabase_url?.trim() || !editingLicense.supabase_anon_key?.trim()}
+                      onClick={handleTestClientDb}
+                      className="btn-outline-forest px-3 py-1.5 text-[11px] inline-flex items-center gap-1 disabled:opacity-50"
+                    >
+                      {dbTestBusy ? <Loader2 size={12} className="animate-spin" /> : <Activity size={12} />}
+                      Test Connection
+                    </button>
+                  </div>
+                  <p className="text-[10.5px] text-ink-muted leading-relaxed">
+                    Run <code className="font-mono font-semibold text-ink">supabase_NEW_SCHOOL_FULL_SETUP.sql</code> once in this school&apos;s own Supabase project, then paste its Project URL &amp; <strong>public anon key</strong> below. Students/Teachers/Admins will use this <strong>same single website</strong> via School Code <code className="font-mono font-semibold">{editingLicense.client_code}</code>. <strong>Never paste service_role key!</strong>
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Supabase Project URL</label>
+                      <input
+                        type="url"
+                        value={editingLicense.supabase_url || ''}
+                        onChange={(e) => { setEditingLicense({ ...editingLicense, supabase_url: e.target.value }); setDbTestResult(null); }}
+                        placeholder="https://xxxxxxxx.supabase.co"
+                        className="input-editorial font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Supabase Public Anon Key</label>
+                      <div className="relative">
+                        <input
+                          type={showAnonKey ? 'text' : 'password'}
+                          value={editingLicense.supabase_anon_key || ''}
+                          onChange={(e) => { setEditingLicense({ ...editingLicense, supabase_anon_key: e.target.value }); setDbTestResult(null); }}
+                          placeholder="eyJhbGciOi... (anon public only)"
+                          className="input-editorial font-mono text-xs pr-9"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowAnonKey(!showAnonKey)}
+                          className="absolute right-2.5 top-2.5 text-ink-muted hover:text-ink"
+                        >
+                          {showAnonKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  {dbTestResult && (
+                    <div className={`rounded-lg border px-3 py-2 text-[11.5px] font-medium flex items-center gap-2 ${
+                      dbTestResult.ok
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-rose-50 border-rose-200 text-rose-900'
+                    }`}>
+                      {dbTestResult.ok ? <CheckCircle2 size={14} className="shrink-0" /> : <AlertCircle size={14} className="shrink-0" />}
+                      <span>{dbTestResult.message}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1540,7 +1700,7 @@ export default function OwnerPanelPage() {
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2 border-t border-line-subtle">
-                  <button type="button" onClick={() => setEditingLicense(null)} className="btn-outline-forest px-4 py-2 text-xs">Cancel</button>
+                  <button type="button" onClick={() => { setEditingLicense(null); setDbTestResult(null); }} className="btn-outline-forest px-4 py-2 text-xs">Cancel</button>
                   <button type="submit" disabled={saving} className="btn-primary px-5 py-2 text-xs inline-flex items-center gap-1.5">
                     {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                     {editingLicense.id ? 'Save Registration & License' : 'Issue License & Get Handover Kit'}
@@ -1554,12 +1714,17 @@ export default function OwnerPanelPage() {
                 <KeyRound size={32} className="mx-auto text-ink-muted mb-2" />
                 <p className="text-sm font-bold text-ink">No client licenses issued yet</p>
                 <p className="text-xs text-ink-muted mt-1 max-w-md mx-auto">
-                  Click &quot;Onboard New School&quot; to register full school details, generate a unique activation key, and share WhatsApp handover + login credentials.
+                  Click &quot;Onboard New School&quot; to register full school details, link its own Supabase Free DB, generate an activation key, and share WhatsApp handover + login link.
                 </p>
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {licenses.map((lic) => (
+                {licenses.map((lic) => {
+                  const hasCustomDb = Boolean(lic.supabase_url && lic.supabase_anon_key);
+                  const loginLink = typeof window !== 'undefined'
+                    ? `${window.location.origin}/login?school=${encodeURIComponent(lic.client_code || '')}`
+                    : `/login?school=${encodeURIComponent(lic.client_code || '')}`;
+                  return (
                   <div key={lic.license_key} className="editorial-panel rounded-2xl p-5 space-y-3.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-3 min-w-0">
@@ -1578,8 +1743,13 @@ export default function OwnerPanelPage() {
                         )}
                         <div className="min-w-0">
                           <h3 className="text-base font-bold text-ink truncate">{lic.school_name}</h3>
-                          <p className="text-[11px] font-mono text-ink-muted truncate">
-                            {lic.client_code}{lic.city ? ` · ${lic.city}` : ''}
+                          <p className="text-[11px] font-mono text-ink-muted truncate flex items-center gap-1.5">
+                            <span>{lic.client_code}{lic.city ? ` · ${lic.city}` : ''}</span>
+                            <span className={`px-1.5 py-0.2 rounded text-[9px] font-sans font-bold uppercase ${
+                              hasCustomDb ? 'bg-emerald-100 text-emerald-800' : 'bg-surface-muted text-ink-muted border border-line-subtle'
+                            }`}>
+                              {hasCustomDb ? 'Dedicated DB' : 'Master DB'}
+                            </span>
                           </p>
                         </div>
                       </div>
@@ -1598,14 +1768,25 @@ export default function OwnerPanelPage() {
 
                     <div className="rounded-xl bg-surface-muted border border-line-subtle px-3.5 py-2.5 flex items-center justify-between gap-2">
                       <code className="text-xs font-mono font-bold text-accent tracking-wider truncate">{lic.license_key}</code>
-                      <button
-                        type="button"
-                        onClick={() => copyText(lic.license_key, lic.license_key, 'License Key copied!')}
-                        className="text-ink-muted hover:text-accent p-1 shrink-0"
-                        title="Copy key"
-                      >
-                        {copiedId === lic.license_key ? <Check size={14} /> : <Copy size={14} />}
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => copyText(loginLink, `link_${lic.client_code}`, 'Direct Login Link copied!')}
+                          className="text-[10px] font-semibold text-ink-secondary hover:text-accent px-2 py-1 rounded bg-surface border border-line-subtle inline-flex items-center gap-1"
+                          title="Copy /login?school= link"
+                        >
+                          {copiedId === `link_${lic.client_code}` ? <Check size={11} /> : <ExternalLink size={11} />}
+                          Login Link
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyText(lic.license_key, lic.license_key, 'License Key copied!')}
+                          className="text-ink-muted hover:text-accent p-1 shrink-0"
+                          title="Copy key"
+                        >
+                          {copiedId === lic.license_key ? <Check size={14} /> : <Copy size={14} />}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-xs text-ink-secondary">
@@ -1661,15 +1842,18 @@ export default function OwnerPanelPage() {
                         onClick={() => handleApplyLicenseToThisInstance(lic)}
                         className="btn-outline-forest px-3 py-1.5 text-[11px]"
                       >
-                        Apply Here
+                        {hasCustomDb ? 'Connect DB' : 'Apply Here'}
                       </button>
                       <button
                         type="button"
-                        onClick={() => setEditingLicense({
-                          ...makeEmptyLicenseDraft(),
-                          ...lic,
-                          enabled_modules: { ...DEFAULT_ENABLED_MODULES, ...(lic.enabled_modules || {}) },
-                        })}
+                        onClick={() => {
+                          setDbTestResult(null);
+                          setEditingLicense({
+                            ...makeEmptyLicenseDraft(),
+                            ...lic,
+                            enabled_modules: { ...DEFAULT_ENABLED_MODULES, ...(lic.enabled_modules || {}) },
+                          });
+                        }}
                         className="btn-outline-forest px-2.5 py-1.5 text-[11px]"
                         title="Edit"
                       >
@@ -1685,7 +1869,8 @@ export default function OwnerPanelPage() {
                       </button>
                     </div>
                   </div>
-                ))}
+                );
+                })}
               </div>
             )}
           </div>
