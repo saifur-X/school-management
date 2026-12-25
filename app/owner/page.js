@@ -52,7 +52,7 @@ import {
   buildHandoverMessage,
   buildCredentialsMessage,
   testSchoolSupabaseConnection,
-  provisionSchoolAdminAuth,
+  provisionSchoolAdminIdCredentials,
   hashPasskey,
   verifyPasskey,
   logDeveloperAudit,
@@ -62,6 +62,14 @@ import {
   restoreBackupSafeUpsert,
   getEffectiveLicenseStatus,
 } from '../../lib/developerControl';
+import {
+  deriveSchoolPrefix,
+  normalizeSchoolPrefix,
+  generateSchoolCode,
+  generateAdminLoginId,
+  generateSimplePassword,
+} from '../../lib/idSystem';
+import SectionHelpCard from '../../components/SectionHelpCard';
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: Activity },
@@ -74,13 +82,18 @@ const TABS = [
 const EMPTY_SCHOOL_PROFILE = {
   school_name: '', address: '', phone: '', email: '', logo_url: '', cover_url: '',
   estd_year: '', reg_no: '', principal_name: '', website: '', alternate_phone: '',
-  board: '', medium: '', upi_id: '', client_code: 'IMS-SCH-001',
+  board: '', medium: '', upi_id: '', client_code: 'IMS-SCH-001', school_prefix: 'IMS',
 };
 
-function makeEmptyLicenseDraft() {
+function makeEmptyLicenseDraft(existingLicenses = []) {
+  const takenPrefixes = (existingLicenses || []).map((l) => l.school_prefix || '').filter(Boolean);
+  const takenCodes = (existingLicenses || []).map((l) => l.client_code || '').filter(Boolean);
+  const prefix = deriveSchoolPrefix('New School', takenPrefixes);
   return {
     id: null,
-    client_code: generateClientCode(),
+    school_prefix: prefix,
+    client_code: generateSchoolCode(prefix, takenCodes),
+    admin_login_id: generateAdminLoginId(prefix),
     license_key: generateLicenseKey('Pro'),
     school_name: '',
     logo_url: '',
@@ -224,7 +237,7 @@ export default function OwnerPanelPage() {
       setDraftConfig(cfg);
       setSchemaReady(Boolean(cfgRes.schemaReady));
       setAuthMode(cfg.dev_passkey_hash ? 'login' : 'setup');
-      setLoginEmail(cfg.dev_owner_email || '');
+      setLoginEmail(cfg.dev_owner_id || cfg.dev_owner_email || 'OWNER');
 
       const existing = getDeveloperSession();
       if (existing?.active) {
@@ -252,25 +265,27 @@ export default function OwnerPanelPage() {
     setAuthBusy(true);
     try {
       const hash = await hashPasskey(setupPass.trim());
+      const cleanOwnerId = (setupEmail.trim() || 'OWNER').toUpperCase().replace(/\s+/g, '');
       const nextCfg = {
         ...devConfig,
         dev_passkey_hash: hash,
-        dev_owner_email: setupEmail.trim().toLowerCase(),
+        dev_owner_id: cleanOwnerId,
+        dev_owner_email: setupEmail.includes('@') ? setupEmail.trim().toLowerCase() : (devConfig.dev_owner_email || ''),
         dev_support_name: setupName.trim() || 'Software Owner',
         dev_support_phone: setupPhone.trim(),
       };
       const saved = await saveDeveloperControls(nextCfg);
       const sess = setDeveloperSession({
         actor: nextCfg.dev_support_name,
-        email: nextCfg.dev_owner_email,
+        email: cleanOwnerId,
       });
-      await logDeveloperAudit('OWNER_CLAIMED', `Standalone Owner Panel initialized (${nextCfg.dev_owner_email || 'owner'})`, nextCfg.dev_support_name);
+      await logDeveloperAudit('OWNER_CLAIMED', `Standalone Owner Panel initialized (ID: ${cleanOwnerId})`, nextCfg.dev_support_name);
       setDevConfig(saved.config);
       setDraftConfig(saved.config);
       setSchemaReady(saved.schemaReady);
       setOwnerSession(sess);
       await loadAllOwnerData();
-      showToast('Owner Panel activated! Welcome.');
+      showToast(`Owner Panel activated! Your Developer ID: ${cleanOwnerId}`);
     } catch (err) {
       setAuthError(err?.message || 'Setup failed.');
     } finally {
@@ -282,9 +297,11 @@ export default function OwnerPanelPage() {
     e.preventDefault();
     if (authBusy) return;
     setAuthError('');
-    const expectedEmail = String(devConfig.dev_owner_email || '').trim().toLowerCase();
-    if (expectedEmail && loginEmail.trim().toLowerCase() !== expectedEmail) {
-      setAuthError('Owner email does not match registered owner account.');
+    const entered = loginEmail.trim().toUpperCase();
+    const expectedId = String(devConfig.dev_owner_id || 'OWNER').trim().toUpperCase();
+    const expectedEmail = String(devConfig.dev_owner_email || '').trim().toUpperCase();
+    if (entered && entered !== expectedId && (!expectedEmail || entered !== expectedEmail)) {
+      setAuthError(`Developer Login ID does not match registered owner ID.`);
       return;
     }
     setAuthBusy(true);
@@ -297,9 +314,9 @@ export default function OwnerPanelPage() {
       }
       const sess = setDeveloperSession({
         actor: devConfig.dev_support_name || 'Owner',
-        email: devConfig.dev_owner_email || loginEmail.trim(),
+        email: expectedId || entered,
       });
-      await logDeveloperAudit('OWNER_UNLOCK', 'Owner signed in to standalone /owner panel', sess.actor);
+      await logDeveloperAudit('OWNER_UNLOCK', `Owner signed in to standalone /owner panel (${expectedId})`, sess.actor);
       setOwnerSession(sess);
       setLoginPass('');
       await loadAllOwnerData();
@@ -329,7 +346,7 @@ export default function OwnerPanelPage() {
         setAuditLogs(logs);
       }
       if (res.savedToDb) showToast('Saved securely to Supabase!');
-      else if (!res.schemaReady) showToast('Saved locally — run v5.5 SQL migration to sync across devices.', 'error');
+      else if (!res.schemaReady) showToast('Saved locally — run v6.0 SQL migration to sync across devices.', 'error');
       else showToast('Warning: ' + (res.error?.message || 'Save issue'), 'error');
     } finally {
       setSaving(false);
@@ -337,10 +354,11 @@ export default function OwnerPanelPage() {
   };
 
   const openHandoverModal = (lic, initialTab = 'activation') => {
+    const pfx = normalizeSchoolPrefix(lic?.school_prefix || deriveSchoolPrefix(lic?.school_name));
     setHandoverLicense(lic);
     setHandoverTab(initialTab);
-    setCredEmail(String(lic?.admin_email || lic?.contact_email || '').trim());
-    setCredPass(generateTempPassword());
+    setCredEmail(String(lic?.admin_login_id || generateAdminLoginId(pfx)).trim().toUpperCase());
+    setCredPass(generateSimplePassword(pfx));
     setCredShowPass(true);
     setCredResult(null);
   };
@@ -537,23 +555,22 @@ export default function OwnerPanelPage() {
     setCredBusy(true);
     setCredResult(null);
     try {
-      const res = await provisionSchoolAdminAuth(credEmail, credPass, {
-        supabaseUrl: handoverLicense.supabase_url,
-        supabaseAnonKey: handoverLicense.supabase_anon_key,
-        clientCode: handoverLicense.client_code,
+      const pfx = normalizeSchoolPrefix(handoverLicense.school_prefix || deriveSchoolPrefix(handoverLicense.school_name));
+      const finalAdminId = String(credEmail || handoverLicense.admin_login_id || generateAdminLoginId(pfx)).trim().toUpperCase();
+      const res = await provisionSchoolAdminIdCredentials({
+        license: handoverLicense,
+        adminLoginId: finalAdminId,
+        password: credPass,
       });
       setCredResult(res);
-      if (res.status === 'ready' || res.status === 'confirm_needed' || res.status === 'exists') {
-        const cleanEmail = String(credEmail || '').trim().toLowerCase();
-        if (cleanEmail && cleanEmail !== handoverLicense.admin_email) {
-          const updated = await upsertSchoolLicense({ ...handoverLicense, admin_email: cleanEmail });
-          setHandoverLicense(updated.license);
-          const licRes = await loadSchoolLicenses();
-          setLicenses(licRes.licenses);
-        }
+      if (res.status === 'ready') {
+        const licRes = await loadSchoolLicenses();
+        setLicenses(licRes.licenses);
+        const refreshed = licRes.licenses.find((l) => l.license_key === handoverLicense.license_key);
+        if (refreshed) setHandoverLicense(refreshed);
         await logDeveloperAudit(
-          'ADMIN_ACCOUNT_PROVISIONED',
-          `Admin auth (${res.status}) for ${handoverLicense.school_name} (${cleanEmail})`,
+          'ADMIN_ID_PROVISIONED',
+          `Admin ID & password set for ${handoverLicense.school_name} (${finalAdminId})`,
           ownerSession?.actor || 'Owner'
         );
         setAuditLogs(await loadDeveloperAuditLogs(50));
@@ -679,8 +696,8 @@ export default function OwnerPanelPage() {
             </div>
             <p className="text-xs text-slate-300/80 leading-relaxed">
               {authMode === 'setup'
-                ? 'Create your private Owner email & Master Password (8+ chars). Schools never see this route and cannot use their passwords here.'
-                : 'Private vendor portal for issuing school licenses, controlling modules, branding, and zero-loss backups.'}
+                ? 'Create your private Developer Login ID (e.g. OWNER) & Master Password (8+ chars). No email required. Schools never see this route.'
+                : 'Private vendor portal for issuing school prefixes, license keys, module permissions, and zero-loss backups.'}
             </p>
           </div>
 
@@ -711,11 +728,11 @@ export default function OwnerPanelPage() {
                     className="w-full rounded-xl bg-white/[0.06] border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-400 font-mono focus:outline-none focus:border-teal-400"
                   />
                   <input
-                    type="email"
-                    placeholder="Owner Email"
+                    type="text"
+                    placeholder="Developer ID (default: OWNER)"
                     value={setupEmail}
-                    onChange={(e) => setSetupEmail(e.target.value)}
-                    className="w-full rounded-xl bg-white/[0.06] border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-teal-400"
+                    onChange={(e) => setSetupEmail(e.target.value.toUpperCase())}
+                    className="w-full rounded-xl bg-white/[0.06] border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-400 font-mono focus:outline-none focus:border-teal-400"
                   />
                 </div>
                 <div className="relative">
@@ -751,14 +768,14 @@ export default function OwnerPanelPage() {
             ) : (
               <form onSubmit={handleOwnerLogin} className="space-y-4">
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">Owner Email / ID</label>
+                  <label className="text-[11px] font-semibold text-slate-300 block mb-1">Developer Login ID</label>
                   <input
-                    type="email"
-                    placeholder="owner@yourdomain.com"
+                    type="text"
+                    placeholder="OWNER"
                     value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    className="w-full rounded-xl bg-white/[0.06] border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-teal-400"
-                    required={Boolean(devConfig.dev_owner_email)}
+                    onChange={(e) => setLoginEmail(e.target.value.toUpperCase())}
+                    className="w-full rounded-xl bg-white/[0.06] border border-white/15 px-3.5 py-2.5 text-xs text-white placeholder:text-slate-400 font-mono focus:outline-none focus:border-teal-400"
+                    required
                   />
                 </div>
                 <div>
@@ -819,10 +836,12 @@ export default function OwnerPanelPage() {
 
   const openWhatsAppCredentials = () => {
     if (!handoverLicense) return;
+    const pfx = normalizeSchoolPrefix(handoverLicense.school_prefix || deriveSchoolPrefix(handoverLicense.school_name));
     const msg = buildCredentialsMessage({
       schoolName: handoverLicense.school_name,
       clientCode: handoverLicense.client_code,
-      adminEmail: credEmail.trim(),
+      schoolPrefix: pfx,
+      adminLoginId: credEmail.trim().toUpperCase(),
       tempPassword: credPass.trim(),
       softwareName: devConfig.software_name,
       supportName: devConfig.dev_support_name,
@@ -841,7 +860,7 @@ export default function OwnerPanelPage() {
       <SystemResetModal
         isOpen={isResetOpen}
         onClose={() => setIsResetOpen(false)}
-        adminEmail={devConfig.dev_owner_email || ''}
+        adminEmail={devConfig.dev_owner_id || devConfig.dev_owner_email || 'OWNER'}
         schoolName={school.school_name || 'i-MS-School'}
         devConfig={devConfig}
         counts={{
@@ -858,13 +877,13 @@ export default function OwnerPanelPage() {
         <div className={`fixed bottom-5 right-5 z-[120] px-4 py-3 rounded-xl text-xs font-semibold shadow-xl border animate-fade-in ${
           toast.type === 'error'
             ? 'bg-rose-600 text-white border-rose-500'
-            : 'bg-[#0E1F1C] text-white border-teal-400/35'
+            : 'bg-[#0E1F1C] text-white border-teal-500/40'
         }`}>
           {toast.msg}
         </div>
       )}
 
-      {/* Handover Kit & Admin Credentials Modal */}
+      {/* Handover Kit & Credentials Modal */}
       {handoverLicense && (
         <div
           className="fixed inset-0 z-[100] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
@@ -888,7 +907,7 @@ export default function OwnerPanelPage() {
                   <Sparkles size={18} className="text-teal-300 shrink-0" />
                 )}
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold truncate">Handover Kit &amp; School Admin Login</h3>
+                  <h3 className="text-sm font-bold truncate">Handover Kit &amp; School Admin ID</h3>
                   <p className="text-[11px] text-slate-300/80 truncate">{handoverLicense.school_name}</p>
                 </div>
               </div>
@@ -917,21 +936,28 @@ export default function OwnerPanelPage() {
                     : 'border-transparent text-ink-muted hover:text-ink'
                 }`}
               >
-                <UserPlus size={13} /> Admin Login Credentials
+                <UserPlus size={13} /> Admin ID &amp; Password
               </button>
             </div>
 
             <div className="p-5 space-y-4 overflow-y-auto">
               {handoverTab === 'activation' ? (
                 <>
-                  <div className="rounded-xl bg-surface-muted border border-line-subtle p-3.5 font-mono text-xs space-y-1">
-                    <p>Client Code: <strong className="text-ink">{handoverLicense.client_code}</strong></p>
-                    <p>License Key: <strong className="text-accent">{handoverLicense.license_key}</strong></p>
-                    <p>Plan / Expiry: <strong>{handoverLicense.plan}</strong> · {handoverLicense.expiry_date || 'Perpetual'}</p>
-                    {handoverLicense.admin_email && (
-                      <p>Admin Email: <strong className="text-ink">{handoverLicense.admin_email}</strong></p>
-                    )}
-                  </div>
+                  {(() => {
+                    const pfx = normalizeSchoolPrefix(handoverLicense.school_prefix || deriveSchoolPrefix(handoverLicense.school_name));
+                    const admId = String(handoverLicense.admin_login_id || generateAdminLoginId(pfx)).toUpperCase();
+                    const yy = String(new Date().getFullYear()).slice(-2);
+                    return (
+                      <div className="rounded-xl bg-surface-muted border border-line-subtle p-3.5 font-mono text-xs space-y-1">
+                        <p>3-Letter School Prefix: <strong className="text-accent">{pfx}</strong></p>
+                        <p>School Code: <strong className="text-ink">{handoverLicense.client_code}</strong></p>
+                        <p>Admin Login ID: <strong className="text-ink">{admId}</strong></p>
+                        <p>Student ID Format: <strong className="text-emerald-700">{pfx}{yy}0001</strong> · Teacher: <strong>{pfx}T{yy}001</strong></p>
+                        <p>License Key: <strong className="text-accent">{handoverLicense.license_key}</strong></p>
+                        <p>Plan / Expiry: <strong>{handoverLicense.plan}</strong> · {handoverLicense.expiry_date || 'Perpetual'}</p>
+                      </div>
+                    );
+                  })()}
                   <pre className="rounded-xl bg-surface-muted border border-line-subtle p-3.5 text-[11px] whitespace-pre-wrap font-sans text-ink-secondary max-h-52 overflow-y-auto">
                     {buildHandoverMessage({
                       license: handoverLicense,
@@ -971,37 +997,37 @@ export default function OwnerPanelPage() {
                   <p className="text-[11px] text-ink-muted text-center">
                     Schools can set their own Admin password during <code className="font-mono">/activate</code> — or switch to{' '}
                     <button type="button" onClick={() => setHandoverTab('credentials')} className="text-accent font-semibold hover:underline">
-                      Admin Login Credentials
+                      Admin ID &amp; Password
                     </button>{' '}
-                    to create it for them now.
+                    to create or reset it right now (zero email verification needed!).
                   </p>
                 </>
               ) : (
                 <>
-                  <div className="rounded-xl bg-accent-soft/60 border border-accent/25 px-3.5 py-2.5 text-[11px] text-ink-secondary">
-                    Password stays <strong>only in this screen</strong> (never stored in database). Click <strong>Create Auth Account Now</strong> to register this school in Supabase Auth, then send credentials on WhatsApp.
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-[11px] text-emerald-950">
+                    <strong>Zero Email Required:</strong> Passwords are stored strictly as a salted SHA-256 hash — no Gmail confirmation or <code>localhost:3000</code> errors. The school signs in on <code>/login</code> using just this ID &amp; Password.
                   </div>
 
                   <div className="space-y-3">
                     <div>
-                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Admin Login Email *</label>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Admin Login ID *</label>
                       <input
-                        type="email"
+                        type="text"
                         value={credEmail}
-                        onChange={(e) => setCredEmail(e.target.value)}
-                        placeholder="principal@school.com"
-                        className="input-editorial"
+                        onChange={(e) => setCredEmail(e.target.value.toUpperCase())}
+                        placeholder="e.g. DPS-ADM-01"
+                        className="input-editorial font-mono font-bold tracking-wide"
                       />
                     </div>
                     <div>
-                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Temporary Password (6+ chars) *</label>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Admin Password (6+ chars) *</label>
                       <div className="flex gap-2">
                         <div className="relative flex-1">
                           <input
                             type={credShowPass ? 'text' : 'password'}
                             value={credPass}
                             onChange={(e) => setCredPass(e.target.value)}
-                            placeholder="Temp password"
+                            placeholder="Set password"
                             className="input-editorial font-mono font-semibold pr-9"
                           />
                           <button
@@ -1014,7 +1040,11 @@ export default function OwnerPanelPage() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => { setCredPass(generateTempPassword()); setCredResult(null); }}
+                          onClick={() => {
+                            const pfx = normalizeSchoolPrefix(handoverLicense.school_prefix || deriveSchoolPrefix(handoverLicense.school_name));
+                            setCredPass(generateSimplePassword(pfx));
+                            setCredResult(null);
+                          }}
                           className="btn-outline-forest px-3 text-xs inline-flex items-center gap-1 shrink-0"
                         >
                           <RefreshCw size={12} /> Generate
@@ -1030,18 +1060,14 @@ export default function OwnerPanelPage() {
                     className="btn-primary w-full py-2.5 text-xs flex items-center justify-center gap-1.5 disabled:opacity-60"
                   >
                     {credBusy ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
-                    Create Auth Account Now
+                    Save Admin ID &amp; Password
                   </button>
 
                   {credResult && (
                     <div className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-start gap-2 ${
                       credResult.status === 'ready'
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                        : credResult.status === 'confirm_needed' || credResult.status === 'offline'
-                          ? 'bg-amber-50 border-amber-200 text-amber-950'
-                          : credResult.status === 'exists'
-                            ? 'bg-blue-50 border-blue-200 text-blue-900'
-                            : 'bg-rose-50 border-rose-200 text-rose-900'
+                        : 'bg-rose-50 border-rose-200 text-rose-900'
                     }`}>
                       {credResult.status === 'ready' ? (
                         <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-emerald-700" />
@@ -1056,23 +1082,27 @@ export default function OwnerPanelPage() {
                     <button
                       type="button"
                       disabled={!credEmail.trim() || credPass.trim().length < 6}
-                      onClick={() => copyText(
-                        buildCredentialsMessage({
-                          schoolName: handoverLicense.school_name,
-                          clientCode: handoverLicense.client_code,
-                          adminEmail: credEmail.trim(),
-                          tempPassword: credPass.trim(),
-                          softwareName: devConfig.software_name,
-                          supportName: devConfig.dev_support_name,
-                          supportPhone: devConfig.dev_support_phone,
-                        }),
-                        'creds',
-                        'Admin credentials copied!'
-                      )}
+                      onClick={() => {
+                        const pfx = normalizeSchoolPrefix(handoverLicense.school_prefix || deriveSchoolPrefix(handoverLicense.school_name));
+                        copyText(
+                          buildCredentialsMessage({
+                            schoolName: handoverLicense.school_name,
+                            clientCode: handoverLicense.client_code,
+                            schoolPrefix: pfx,
+                            adminLoginId: credEmail.trim().toUpperCase(),
+                            tempPassword: credPass.trim(),
+                            softwareName: devConfig.software_name,
+                            supportName: devConfig.dev_support_name,
+                            supportPhone: devConfig.dev_support_phone,
+                          }),
+                          'creds',
+                          'Admin ID & Password copied!'
+                        );
+                      }}
                       className="btn-outline-forest py-2.5 text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
                     >
                       {copiedId === 'creds' ? <Check size={14} /> : <Copy size={14} />}
-                      Copy Credentials
+                      Copy ID &amp; Password
                     </button>
                     <button
                       type="button"
@@ -1080,12 +1110,12 @@ export default function OwnerPanelPage() {
                       onClick={openWhatsAppCredentials}
                       className="btn-primary py-2.5 text-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
                     >
-                      <MessageCircle size={14} /> Send Credentials
+                      <MessageCircle size={14} /> Send on WhatsApp
                     </button>
                   </div>
 
                   <p className="text-[10.5px] text-ink-muted leading-relaxed">
-                    <strong>Tip:</strong> In Supabase → Authentication → <em>URL Configuration</em>, set <strong>Site URL</strong> to your live website (never <code>localhost:3000</code>) and add <code>https://your-site/**</code> to Redirect URLs. Under <em>Providers → Email</em>, turn OFF <em>&quot;Confirm email&quot;</em> for instant login without Gmail verification!
+                    <strong>Note:</strong> Share this ID &amp; Password directly with the school principal. They can change the password anytime from the dashboard sidebar after signing in.
                   </p>
                 </>
               )}
@@ -1186,24 +1216,26 @@ export default function OwnerPanelPage() {
           </div>
         )}
 
+        <SectionHelpCard moduleKey="owner" />
+
         {(!schemaReady || !licensesTableReady) && (
           <div className="rounded-2xl bg-amber-50 border border-amber-300 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <AlertTriangle size={18} className="text-amber-700 shrink-0 mt-0.5" />
               <div className="text-xs text-amber-950">
-                <p className="font-bold">Run One-Time Safe SQL Migration (v5.6.0)</p>
+                <p className="font-bold">Run One-Time Safe SQL Migration (v6.0.0)</p>
                 <p className="text-amber-900/80 mt-0.5">
-                  Paste <code className="font-mono font-semibold">supabase_v5.6_multi_db_directory.sql</code> on your <strong>Master Supabase DB</strong> to route separate school databases from this single website. Zero data loss!
+                  Paste <code className="font-mono font-semibold">supabase_v6.0_id_login_isolation.sql</code> on your <strong>Master Supabase DB</strong> (and existing school DBs) to enable 3-letter ID prefixes, ID-only login, and cloud Calendar/Library/Gate Pass. Zero data loss!
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => copyText(DEVELOPER_SQL_MIGRATION, 'sql', 'v5.6 Safe SQL copied!')}
+              onClick={() => copyText(DEVELOPER_SQL_MIGRATION, 'sql', 'Safe SQL copied!')}
               className="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
             >
               {copiedId === 'sql' ? <Check size={14} /> : <Copy size={14} />}
-              {copiedId === 'sql' ? 'Copied!' : 'Copy v5.6 SQL'}
+              {copiedId === 'sql' ? 'Copied!' : 'Copy Setup SQL'}
             </button>
           </div>
         )}
@@ -1283,7 +1315,7 @@ export default function OwnerPanelPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => { setTab('clients'); setEditingLicense(makeEmptyLicenseDraft()); }}
+                  onClick={() => { setTab('clients'); setEditingLicense(makeEmptyLicenseDraft(licenses)); }}
                   className="btn-primary py-3 text-xs flex items-center justify-center gap-1.5"
                 >
                   <Plus size={14} /> Onboard New School Client
@@ -1330,7 +1362,7 @@ export default function OwnerPanelPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setEditingLicense(makeEmptyLicenseDraft())}
+                onClick={() => setEditingLicense(makeEmptyLicenseDraft(licenses))}
                 className="btn-primary px-4 py-2.5 text-xs inline-flex items-center gap-1.5"
               >
                 <Plus size={15} /> Onboard New School
@@ -1345,7 +1377,7 @@ export default function OwnerPanelPage() {
                       {editingLicense.id ? 'Edit School Registration & License' : 'Register New School Client & Issue Key'}
                     </h2>
                     <p className="text-[11px] text-ink-muted mt-0.5">
-                      Enter full school details below — they auto-apply when the school activates their License Key.
+                      Each school gets a unique <strong>3-letter prefix</strong> so Student, Teacher &amp; Admin IDs never collide with any other school.
                     </p>
                   </div>
                   <button
@@ -1357,27 +1389,85 @@ export default function OwnerPanelPage() {
                   </button>
                 </div>
 
-                {/* License Identity */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                  <div>
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Client Code</label>
-                    <input
-                      type="text"
-                      value={editingLicense.client_code || ''}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, client_code: e.target.value.toUpperCase() })}
-                      className="input-editorial font-mono font-bold"
-                    />
-                  </div>
-                  <div className="md:col-span-2">
-                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Generated License Key</label>
-                    <input
-                      type="text"
-                      value={editingLicense.license_key || ''}
-                      onChange={(e) => setEditingLicense({ ...editingLicense, license_key: e.target.value.toUpperCase() })}
-                      className="input-editorial font-mono font-bold text-accent tracking-wider"
-                    />
-                  </div>
-                </div>
+                {/* License Identity & Live Prefixed ID Preview */}
+                {(() => {
+                  const pfx = normalizeSchoolPrefix(editingLicense.school_prefix || deriveSchoolPrefix(editingLicense.school_name));
+                  const conflict = licenses.some(
+                    (l) =>
+                      String(l.school_prefix || '').toUpperCase() === pfx &&
+                      String(l.id || '') !== String(editingLicense.id || '') &&
+                      l.license_key !== editingLicense.license_key
+                  );
+                  const yy = String(new Date().getFullYear()).slice(-2);
+                  return (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-3.5">
+                        <div>
+                          <label className="text-[11px] font-semibold text-ink-secondary block mb-1">3-Letter School Prefix *</label>
+                          <input
+                            type="text"
+                            maxLength={3}
+                            value={editingLicense.school_prefix || ''}
+                            onChange={(e) => {
+                              const raw = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+                              const nextPfx = raw.length === 3 ? raw : (editingLicense.school_prefix || raw);
+                              setEditingLicense({
+                                ...editingLicense,
+                                school_prefix: raw,
+                                ...(raw.length === 3 && !editingLicense.id
+                                  ? {
+                                      client_code: generateSchoolCode(raw, licenses.map((l) => l.client_code)),
+                                      admin_login_id: generateAdminLoginId(raw),
+                                    }
+                                  : {}),
+                              });
+                            }}
+                            placeholder="DPS"
+                            className={`input-editorial font-mono font-extrabold tracking-widest uppercase ${conflict ? 'border-rose-500' : ''}`}
+                            required
+                          />
+                          {conflict && (
+                            <p className="text-[10px] font-semibold text-rose-600 mt-0.5">Prefix already used by another school!</p>
+                          )}
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Code</label>
+                          <input
+                            type="text"
+                            value={editingLicense.client_code || ''}
+                            onChange={(e) => setEditingLicense({ ...editingLicense, client_code: e.target.value.toUpperCase() })}
+                            className="input-editorial font-mono font-bold"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Admin Login ID *</label>
+                          <input
+                            type="text"
+                            value={editingLicense.admin_login_id || generateAdminLoginId(pfx)}
+                            onChange={(e) => setEditingLicense({ ...editingLicense, admin_login_id: e.target.value.toUpperCase() })}
+                            className="input-editorial font-mono font-bold text-ink"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-semibold text-ink-secondary block mb-1">License Key</label>
+                          <input
+                            type="text"
+                            value={editingLicense.license_key || ''}
+                            onChange={(e) => setEditingLicense({ ...editingLicense, license_key: e.target.value.toUpperCase() })}
+                            className="input-editorial font-mono font-bold text-accent tracking-wider"
+                          />
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-accent-soft/50 border border-accent/25 px-3.5 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-secondary">
+                        <span className="font-bold text-accent">Auto ID Preview:</span>
+                        <span className="font-mono">Admin: <strong className="text-ink">{editingLicense.admin_login_id || generateAdminLoginId(pfx)}</strong></span>
+                        <span className="font-mono">Teacher: <strong className="text-ink">{pfx}T{yy}001</strong></span>
+                        <span className="font-mono">Student: <strong className="text-emerald-700">{pfx}{yy}0001</strong></span>
+                        <span className="text-[10.5px] text-ink-muted">(Zero cross-school mixing!)</span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Full School Profile */}
                 <div className="space-y-3 pt-2 border-t border-line-subtle">
@@ -1390,8 +1480,23 @@ export default function OwnerPanelPage() {
                       <input
                         type="text"
                         value={editingLicense.school_name || ''}
-                        onChange={(e) => setEditingLicense({ ...editingLicense, school_name: e.target.value })}
-                        placeholder="e.g. Greenfield Public School"
+                        onChange={(e) => {
+                          const nextName = e.target.value;
+                          if (!editingLicense.id && nextName.trim().length >= 3) {
+                            const takenP = licenses.map((l) => l.school_prefix || '').filter(Boolean);
+                            const autoPfx = deriveSchoolPrefix(nextName, takenP);
+                            setEditingLicense({
+                              ...editingLicense,
+                              school_name: nextName,
+                              school_prefix: autoPfx,
+                              client_code: generateSchoolCode(autoPfx, licenses.map((l) => l.client_code)),
+                              admin_login_id: generateAdminLoginId(autoPfx),
+                            });
+                          } else {
+                            setEditingLicense({ ...editingLicense, school_name: nextName });
+                          }
+                        }}
+                        placeholder="e.g. Delhi Public School"
                         className="input-editorial font-semibold"
                         required
                       />
@@ -1584,15 +1689,15 @@ export default function OwnerPanelPage() {
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                     <div>
-                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">School Admin Login Email</label>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Admin Login ID (ID-Only Login)</label>
                       <input
-                        type="email"
-                        value={editingLicense.admin_email || ''}
-                        onChange={(e) => setEditingLicense({ ...editingLicense, admin_email: e.target.value })}
-                        placeholder="admin@school.com"
-                        className="input-editorial"
+                        type="text"
+                        value={editingLicense.admin_login_id || generateAdminLoginId(normalizeSchoolPrefix(editingLicense.school_prefix || deriveSchoolPrefix(editingLicense.school_name)))}
+                        onChange={(e) => setEditingLicense({ ...editingLicense, admin_login_id: e.target.value.toUpperCase() })}
+                        placeholder="DPS-ADM-01"
+                        className="input-editorial font-mono font-bold"
                       />
-                      <p className="text-[10px] text-ink-muted mt-0.5">Used on /activate &amp; Supabase Auth login</p>
+                      <p className="text-[10px] text-ink-muted mt-0.5">No email login required — used on /login &amp; /activate</p>
                     </div>
                     <div>
                       <label className="text-[11px] font-semibold text-ink-secondary block mb-1">Contact Person</label>
@@ -1899,7 +2004,14 @@ export default function OwnerPanelPage() {
                     <div className="grid grid-cols-2 gap-2 text-xs text-ink-secondary">
                       <p className="flex items-center gap-1.5 truncate"><PhoneCall size={12} className="text-accent shrink-0" /> {lic.contact_phone || 'No phone'}</p>
                       <p className="flex items-center gap-1.5 truncate"><Clock size={12} className="text-accent shrink-0" /> {lic.expiry_date || 'Perpetual'}</p>
-                      <p className="flex items-center gap-1.5 truncate"><Mail size={12} className="text-accent shrink-0" /> {lic.admin_email || lic.contact_email || 'No admin email'}</p>
+                      <p className="flex items-center gap-1.5 truncate font-mono text-[11px]">
+                        <KeyRound size={12} className="text-accent shrink-0" />
+                        <span>
+                          <strong>{normalizeSchoolPrefix(lic.school_prefix || deriveSchoolPrefix(lic.school_name))}</strong>
+                          {' · '}
+                          {lic.admin_login_id || generateAdminLoginId(normalizeSchoolPrefix(lic.school_prefix || deriveSchoolPrefix(lic.school_name)))}
+                        </span>
+                      </p>
                       <p>Profile Edit: <strong className={lic.enabled_modules?.profile_edit === true ? 'text-emerald-700' : 'text-ink-muted'}>{lic.enabled_modules?.profile_edit === true ? 'Allowed' : 'Locked'}</strong></p>
                       <p>Price: <strong className="text-ink">₹{Number(lic.price || 0).toLocaleString('en-IN')}</strong></p>
                       <p>Activations: <strong className="text-ink">{lic.activation_count || 0}</strong></p>
@@ -2292,10 +2404,22 @@ export default function OwnerPanelPage() {
               <h2 className="text-base font-bold text-ink">Private Owner Credentials (Separate From School)</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold text-ink-secondary block">Owner Email / ID</label>
+                  <label className="text-xs font-semibold text-ink-secondary block">Developer Login ID (No Email Required)</label>
                   <div className="flex gap-2">
-                    <input type="email" value={draftConfig.dev_owner_email || ''} onChange={(e) => setDraftConfig({ ...draftConfig, dev_owner_email: e.target.value.toLowerCase() })} className="input-editorial flex-1" />
-                    <button type="button" onClick={() => persistConfig(draftConfig, 'OWNER_EMAIL_UPDATED', 'Updated Owner Email')} className="btn-outline-forest px-4 text-xs">Save</button>
+                    <input
+                      type="text"
+                      value={draftConfig.dev_owner_id || 'OWNER'}
+                      onChange={(e) => setDraftConfig({ ...draftConfig, dev_owner_id: e.target.value.toUpperCase().replace(/\s+/g, '') })}
+                      className="input-editorial flex-1 font-mono font-bold uppercase"
+                      placeholder="OWNER"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => persistConfig(draftConfig, 'OWNER_ID_UPDATED', `Updated Developer Login ID to ${draftConfig.dev_owner_id || 'OWNER'}`)}
+                      className="btn-outline-forest px-4 text-xs"
+                    >
+                      Save
+                    </button>
                   </div>
                 </div>
                 <form onSubmit={handleRotatePassword} className="space-y-2">

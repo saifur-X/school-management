@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { supabase } from '../lib/supabase';
+import { supabase, getActiveSchoolConnection } from '../lib/supabase';
 import { normalizeImageUrl, getPhotoSrc, isGoogleDriveUrl, handleImgError } from '../lib/imageUrl';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -61,6 +61,18 @@ import {
   isModuleLicensed,
   getEffectiveLicenseStatus,
 } from '../lib/developerControl';
+import SectionHelpCard from '../components/SectionHelpCard';
+import {
+  generateStudentUniqueId,
+  generateStaffLoginId,
+  hashCredential,
+  getAdminSession,
+  clearAdminSession,
+  scopedStorageKey,
+  rowMatchesSchool,
+  normalizeSchoolPrefix,
+  deriveSchoolPrefix,
+} from '../lib/idSystem';
 
 const DEFAULT_CLASSES = [
   'Nursery', 'KG', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5',
@@ -182,6 +194,17 @@ export default function Dashboard() {
     estd_year: '', reg_no: '', principal_name: '', website: '', alternate_phone: '', board: '', medium: '', upi_id: '',
   });
   const [editSchool, setEditSchool] = useState(false);
+
+  const activeClientCode = useMemo(() => {
+    const connCode = typeof window !== 'undefined' ? getActiveSchoolConnection()?.client_code : '';
+    return String(devConfig.client_code || school.client_code || connCode || '').trim().toUpperCase();
+  }, [devConfig.client_code, school.client_code]);
+
+  const activeSchoolPrefix = useMemo(() => {
+    return normalizeSchoolPrefix(
+      devConfig.school_prefix || school.school_prefix || deriveSchoolPrefix(school.school_name || 'IMS')
+    );
+  }, [devConfig.school_prefix, school.school_prefix, school.school_name]);
 
   const [classList, setClassList] = useState(DEFAULT_CLASSES);
   const [customClassInput, setCustomClassInput] = useState('');
@@ -356,9 +379,11 @@ export default function Dashboard() {
 
     if (typeof window !== 'undefined') {
       setPortalUrl(window.location.origin);
-      // Hydrate school branding immediately from cache (0ms header render)
+      // Hydrate school branding immediately from school-scoped cache (0ms header render)
       try {
-        const cached = localStorage.getItem('school_brand_cache');
+        const initCode = getActiveSchoolConnection()?.client_code || '';
+        const cached = localStorage.getItem(scopedStorageKey('school_brand_cache', initCode))
+          || (!initCode ? localStorage.getItem('school_brand_cache') : null);
         if (cached) {
           setSchool((prev) => ({ ...prev, ...JSON.parse(cached) }));
           setSchoolLoaded(true);
@@ -420,7 +445,26 @@ export default function Dashboard() {
         }
       }
 
-      // Admin Supabase Auth check
+      // v6.0 ID-Based School Admin Session (no email required)
+      const idAdmin = getAdminSession();
+      if (idAdmin?.active) {
+        setSession({
+          id_auth: true,
+          user: { email: idAdmin.loginId, id: idAdmin.loginId },
+          ...idAdmin,
+        });
+        Promise.all([
+          fetchSchoolDetails(),
+          fetchDeveloperSettings(),
+          loadClassConfigs(),
+          fetchData(),
+          fetchStaff(),
+          fetchNotices(),
+        ]);
+        return;
+      }
+
+      // Legacy Admin Supabase Auth fallback
       const { data: { session: adminSession } } = await supabase.auth.getSession();
       if (adminSession) {
         setSession(adminSession);
@@ -513,19 +557,21 @@ export default function Dashboard() {
 
   const fetchData = async () => {
     setLoading(true);
+    const curCode = getActiveSchoolConnection()?.client_code || activeClientCode;
+    const curPfx = activeSchoolPrefix;
     const [{ data: stData }, { data: txData }] = await Promise.all([
       supabase.from('students').select('*').order('student_class', { ascending: true }).order('roll_no', { ascending: true }),
       supabase.from('erp_transactions').select('*').order('created_at', { ascending: false }),
     ]);
-    setStudents(stData || []);
-    setAllErpTransactions(txData || []);
+    setStudents((stData || []).filter((r) => rowMatchesSchool(r, curCode, curPfx)));
+    setAllErpTransactions((txData || []).filter((r) => rowMatchesSchool(r, curCode, curPfx)));
     try {
       const todayIso = new Date().toISOString().split('T')[0];
       const [{ data: uData }, { data: mData }] = await Promise.all([
         supabase.from('upi_payments').select('*').order('created_at', { ascending: false }),
         supabase.from('attendance').select('class_name').eq('date', todayIso),
       ]);
-      if (uData) setUpiRequests(uData);
+      if (uData) setUpiRequests(uData.filter((r) => rowMatchesSchool(r, curCode, curPfx)));
       if (mData) setTodayMarkedClasses(Array.from(new Set(mData.map((r) => r.class_name).filter(Boolean))));
     } catch (_) {}
     setLastSyncedAt(Date.now());
@@ -533,13 +579,15 @@ export default function Dashboard() {
   };
 
   const fetchStaff = async () => {
+    const curCode = getActiveSchoolConnection()?.client_code || activeClientCode;
     const { data } = await supabase.from('staff').select('*').order('id', { ascending: true });
-    if (data) setStaffList(data);
+    if (data) setStaffList(data.filter((r) => rowMatchesSchool(r, curCode, activeSchoolPrefix)));
   };
 
   const fetchNotices = async () => {
+    const curCode = getActiveSchoolConnection()?.client_code || activeClientCode;
     const { data } = await supabase.from('notices').select('*').order('created_at', { ascending: false });
-    if (data) setNotices(data);
+    if (data) setNotices(data.filter((r) => rowMatchesSchool(r, curCode, activeSchoolPrefix)));
   };
 
   const fetchSchoolDetails = async () => {
@@ -548,7 +596,9 @@ export default function Dashboard() {
       if (data) {
         setSchool((prev) => ({ ...prev, ...data }));
         try {
-          localStorage.setItem('school_brand_cache', JSON.stringify(data));
+          const curCode = getActiveSchoolConnection()?.client_code || data.client_code || '';
+          localStorage.setItem(scopedStorageKey('school_brand_cache', curCode), JSON.stringify(data));
+          if (!curCode) localStorage.setItem('school_brand_cache', JSON.stringify(data));
         } catch (_) {}
       }
     } finally {
@@ -603,7 +653,9 @@ export default function Dashboard() {
   const loadAttendance = async (cls, date, mode = attendanceMode) => {
     if (!date) return;
     try {
-      const localDay = localStorage.getItem(`day_type_${date}`);
+      const curCode = getActiveSchoolConnection()?.client_code || activeClientCode;
+      const dayKey = scopedStorageKey(`day_type_${date}`, curCode);
+      const localDay = localStorage.getItem(dayKey);
       setDayType(localDay || 'Class Day');
       const { data: dayData } = await supabase
         .from('attendance_day_types')
@@ -612,7 +664,7 @@ export default function Dashboard() {
         .maybeSingle();
       if (dayData?.day_type) {
         setDayType(dayData.day_type);
-        localStorage.setItem(`day_type_${date}`, dayData.day_type);
+        localStorage.setItem(dayKey, dayData.day_type);
       }
     } catch (_) {}
 
@@ -638,7 +690,8 @@ export default function Dashboard() {
 
   const handleSelectDayType = async (type) => {
     setDayType(type);
-    localStorage.setItem(`day_type_${attendanceDate}`, type);
+    const curCode = getActiveSchoolConnection()?.client_code || activeClientCode;
+    localStorage.setItem(scopedStorageKey(`day_type_${attendanceDate}`, curCode), type);
     showToast(`আজকের দিনটি "${type}" হিসেবে চিহ্নিত হয়েছে!`);
     try {
       await supabase.from('attendance_day_types').upsert({ date: attendanceDate, day_type: type }, { onConflict: 'date' });
@@ -829,17 +882,23 @@ export default function Dashboard() {
     return classSts.length === 0 ? 1 : Math.max(...classSts.map((s) => Number(s.roll_no) || 0)) + 1;
   };
 
-  const getNextUniqueId = async () => {
-    const { data } = await supabase
-      .from('students')
-      .select('unique_id')
-      .not('unique_id', 'is', null)
-      .order('unique_id', { ascending: true })
-      .limit(1);
-    if (data && data.length > 0 && !Number.isNaN(Number(data[0].unique_id))) {
-      return Number(data[0].unique_id) - 1;
-    }
-    return 99999;
+  const getNextUniqueId = async (extraIds = []) => {
+    const existing = [
+      ...students.map((s) => String(s.unique_id || '')),
+      ...(extraIds || []).map((id) => String(id || '')),
+    ];
+    try {
+      const { data } = await supabase
+        .from('students')
+        .select('unique_id')
+        .not('unique_id', 'is', null);
+      if (Array.isArray(data)) {
+        data.forEach((row) => {
+          if (row?.unique_id) existing.push(String(row.unique_id));
+        });
+      }
+    } catch (_) {}
+    return generateStudentUniqueId(activeSchoolPrefix, existing);
   };
 
   const handleInputChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -895,29 +954,38 @@ export default function Dashboard() {
     } else {
       const roll = getNextRollForClass(formData.studentClass);
       const newUniqueId = await getNextUniqueId();
-      const { error } = await supabase.from('students').insert([
-        {
-          name: formData.name,
-          father_name: formData.fatherName,
-          mother_name: formData.motherName,
-          dob: formData.dob,
-          unique_id: newUniqueId,
-          roll_no: roll,
-          student_class: formData.studentClass,
-          phone: formData.phone,
-          blood_group: formData.bloodGroup,
-          address: formData.address,
-          gender: formData.gender,
-          status: 'Active',
-          photo_url: normalizeImageUrl(formData.photoUrl, 1000) || null,
-          email: `student_${formData.studentClass.replace(/\s+/g, '')}_${roll}@school.com`,
-          aadhar_no: formData.aadharNo,
-          religion: formData.religion,
-          category: formData.category,
-        },
-      ]);
+      let payload = {
+        name: formData.name,
+        father_name: formData.fatherName,
+        mother_name: formData.motherName,
+        dob: formData.dob,
+        unique_id: newUniqueId,
+        roll_no: roll,
+        student_class: formData.studentClass,
+        phone: formData.phone,
+        blood_group: formData.bloodGroup,
+        address: formData.address,
+        gender: formData.gender,
+        status: 'Active',
+        photo_url: normalizeImageUrl(formData.photoUrl, 1000) || null,
+        aadhar_no: formData.aadharNo,
+        religion: formData.religion,
+        category: formData.category,
+        client_code: activeClientCode || null,
+        school_prefix: activeSchoolPrefix || null,
+      };
+      let { error } = await supabase.from('students').insert([payload]);
+      for (const optCol of ['client_code', 'school_prefix']) {
+        if (error && String(error.message || '').toLowerCase().includes(optCol)) {
+          const nextP = { ...payload };
+          delete nextP[optCol];
+          payload = nextP;
+          const retry = await supabase.from('students').insert([payload]);
+          error = retry.error;
+        }
+      }
       if (!error) {
-        showToast(`স্টুডেন্ট ভর্তি সম্পন্ন! Unique ID: ${newUniqueId}`);
+        showToast(`স্টুডেন্ট ভর্তি সম্পন্ন! Unique Login ID: ${newUniqueId}`);
         resetStudentForm();
         fetchData();
       } else showToast('ভর্তি ব্যর্থ: ' + error.message, 'error');
@@ -931,36 +999,59 @@ export default function Dashboard() {
       return showToast('নাম, মোবাইল নম্বর ও পাসওয়ার্ড আবশ্যক!', 'error');
     }
     setIsProcessing(true);
-    const basePayload = {
+    const staffIdCode = staffData.staff_id_code
+      ? String(staffData.staff_id_code).trim().toUpperCase()
+      : generateStaffLoginId(
+          activeSchoolPrefix,
+          staffList.map((s) => s.staff_id_code).filter(Boolean)
+        );
+    const pwHash = await hashCredential(staffData.password.trim());
+
+    let payload = {
       name: staffData.name,
       role: staffData.role,
       phone: staffData.phone.trim(),
       password: staffData.password.trim(),
+      password_hash: pwHash,
+      staff_id_code: staffIdCode,
       salary: Number(staffData.salary) || 0,
       status: staffData.status || 'Active',
-    };
-    const fullPayload = {
-      ...basePayload,
       permissions: staffData.permissions || getPresetForRole(staffData.role),
+      client_code: activeClientCode || null,
+      school_prefix: activeSchoolPrefix || null,
     };
 
     let { error } = staffData.id
-      ? await supabase.from('staff').update(fullPayload).eq('id', staffData.id)
-      : await supabase.from('staff').insert([fullPayload]);
+      ? await supabase.from('staff').update(payload).eq('id', staffData.id)
+      : await supabase.from('staff').insert([payload]);
 
-    if (error && String(error.message || '').toLowerCase().includes('permissions')) {
-      const retry = staffData.id
-        ? await supabase.from('staff').update(basePayload).eq('id', staffData.id)
-        : await supabase.from('staff').insert([basePayload]);
-      error = retry.error;
-      if (!error) {
-        showToast('Staff saved! Access toggles er jonno Supabase-e permissions column add koro.', 'error');
+    const optCols = ['password_hash', 'staff_id_code', 'client_code', 'school_prefix', 'permissions'];
+    let missingPerm = false;
+    for (const col of optCols) {
+      if (error && String(error.message || '').toLowerCase().includes(col)) {
+        if (col === 'permissions') missingPerm = true;
+        const nextP = { ...payload };
+        delete nextP[col];
+        payload = nextP;
+        const retry = staffData.id
+          ? await supabase.from('staff').update(payload).eq('id', staffData.id)
+          : await supabase.from('staff').insert([payload]);
+        error = retry.error;
       }
-    } else if (!error) {
-      showToast(staffData.id ? 'Staff Profile & Access Updated!' : 'New Staff / Teacher Added!');
     }
 
-    if (error) showToast('Error: ' + error.message, 'error');
+    if (error) {
+      showToast('Error: ' + error.message, 'error');
+    } else if (missingPerm) {
+      showToast('Staff saved! Prefixed ID & access toggles er jonno Supabase-e v6.0 SQL run koro.', 'error');
+    } else {
+      showToast(
+        staffData.id
+          ? `Staff Profile Updated! Login ID: ${staffIdCode}`
+          : `New Staff Added! Login ID: ${staffIdCode}`
+      );
+    }
+
     setIsStaffModalOpen(false);
     fetchStaff();
     setIsProcessing(false);
@@ -972,14 +1063,24 @@ export default function Dashboard() {
       return showToast('নোটিশের শিরোনাম ও বিস্তারিত আবশ্যক!', 'error');
     }
     setIsProcessing(true);
-    const { error } = await supabase.from('notices').insert([
-      {
-        title: noticeFormData.title,
-        content: noticeFormData.content,
-        target_class: noticeFormData.target_class || 'All',
-        publish_date: noticeFormData.publish_date || new Date().toISOString().split('T')[0],
-      },
-    ]);
+    let payload = {
+      title: noticeFormData.title,
+      content: noticeFormData.content,
+      target_class: noticeFormData.target_class || 'All',
+      publish_date: noticeFormData.publish_date || new Date().toISOString().split('T')[0],
+      client_code: activeClientCode || null,
+      school_prefix: activeSchoolPrefix || null,
+    };
+    let { error } = await supabase.from('notices').insert([payload]);
+    for (const col of ['client_code', 'school_prefix']) {
+      if (error && String(error.message || '').toLowerCase().includes(col)) {
+        const nextP = { ...payload };
+        delete nextP[col];
+        payload = nextP;
+        const retry = await supabase.from('notices').insert([payload]);
+        error = retry.error;
+      }
+    }
     if (!error) {
       showToast('নতুন নোটিশ সফলভাবে পাবলিশ হয়েছে!');
       setIsNoticeModalOpen(false);
@@ -1145,7 +1246,9 @@ export default function Dashboard() {
       if (!error) {
         setSchool(normalizedSchool);
         try {
-          localStorage.setItem('school_brand_cache', JSON.stringify(normalizedSchool));
+          const curCode = getActiveSchoolConnection()?.client_code || activeClientCode || normalizedSchool.client_code || '';
+          localStorage.setItem(scopedStorageKey('school_brand_cache', curCode), JSON.stringify(normalizedSchool));
+          if (!curCode) localStorage.setItem('school_brand_cache', JSON.stringify(normalizedSchool));
         } catch (_) {}
         showToast('School profile updated successfully!');
         setEditSchool(false);
@@ -1170,7 +1273,7 @@ export default function Dashboard() {
         matchClass &&
         (st.name?.toLowerCase().includes(q) ||
           String(st.roll_no).includes(q) ||
-          (st.unique_id && String(st.unique_id).includes(q)))
+          (st.unique_id && String(st.unique_id).toLowerCase().includes(q)))
       );
     });
     if (studentStatusTab === 'Passout') {
@@ -1236,7 +1339,11 @@ export default function Dashboard() {
       try {
         const rows = String(e.target.result || '').split(/\r?\n/).slice(1);
         let count = 0;
-        let nextUid = await getNextUniqueId();
+        const assignedIds = [...students.map((s) => String(s.unique_id || ''))];
+        try {
+          const { data: uidRows } = await supabase.from('students').select('unique_id').not('unique_id', 'is', null);
+          if (Array.isArray(uidRows)) uidRows.forEach((r) => r?.unique_id && assignedIds.push(String(r.unique_id)));
+        } catch (_) {}
         const classOffsets = {};
         for (const row of rows) {
           if (!row.trim()) continue;
@@ -1246,25 +1353,36 @@ export default function Dashboard() {
             const offset = classOffsets[cls] || 0;
             const roll = getNextRollForClass(cls) + offset;
             classOffsets[cls] = offset + 1;
-            const { error } = await supabase.from('students').insert([
-              {
-                name: cols[0],
-                student_class: cls,
-                dob: cols[2] || '2010-01-01',
-                father_name: cols[3] || '',
-                phone: cols[4] || '',
-                roll_no: roll,
-                unique_id: nextUid,
-                status: 'Active',
-              },
-            ]);
+            const newUid = generateStudentUniqueId(activeSchoolPrefix, assignedIds);
+            let payload = {
+              name: cols[0],
+              student_class: cls,
+              dob: cols[2] || '2010-01-01',
+              father_name: cols[3] || '',
+              phone: cols[4] || '',
+              roll_no: roll,
+              unique_id: newUid,
+              status: 'Active',
+              client_code: activeClientCode || null,
+              school_prefix: activeSchoolPrefix || null,
+            };
+            let { error } = await supabase.from('students').insert([payload]);
+            for (const optCol of ['client_code', 'school_prefix']) {
+              if (error && String(error.message || '').toLowerCase().includes(optCol)) {
+                const nextP = { ...payload };
+                delete nextP[optCol];
+                payload = nextP;
+                const retry = await supabase.from('students').insert([payload]);
+                error = retry.error;
+              }
+            }
             if (!error) {
-              nextUid -= 1;
+              assignedIds.push(newUid);
               count++;
             }
           }
         }
-        showToast(`${count} Students Imported Successfully!`);
+        showToast(`${count} Students Imported Successfully (${activeSchoolPrefix} IDs)!`);
         await fetchData();
       } catch (err) {
         showToast('CSV Import failed: ' + (err?.message || 'Invalid file'), 'error');
@@ -1601,16 +1719,16 @@ export default function Dashboard() {
 
     // Clear all local role sessions immediately
     try {
+      clearAdminSession();
       localStorage.removeItem('student_session');
       localStorage.removeItem('teacher_session');
     } catch (_) {}
 
-    // Local scope clears Supabase browser token in <5ms with zero network wait
-    if (session) {
+    // Only call Supabase Auth signOut for legacy email-auth sessions
+    if (session && !session.id_auth) {
       try {
         await supabase.auth.signOut({ scope: 'local' });
       } catch (_) {}
-      // Fire remote token revocation silently in background without blocking UI
       supabase.auth.signOut().catch(() => {});
     }
 
@@ -2421,7 +2539,9 @@ export default function Dashboard() {
                     <Briefcase size={18} className="text-[#0D6E5E]" />
                     {staffData.id ? 'Edit Staff Profile' : 'Add New Teacher / Staff'}
                   </h3>
-                  <p className="text-[11px] text-[#57564F] mt-0.5">শিক্ষকরা মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।</p>
+                  <p className="text-[11px] text-[#57564F] mt-0.5">
+                    Auto-generated ID: <strong className="font-mono text-[#0D6E5E]">{staffData.staff_id_code || `${activeSchoolPrefix}T${String(new Date().getFullYear()).slice(-2)}XXX`}</strong> · Login ID বা মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।
+                  </p>
                 </div>
                 <button type="button" onClick={() => setIsStaffModalOpen(false)} className="text-[#57564F] hover:text-[#162420] bg-[#E6F4F1] p-2 rounded-full shrink-0">
                   <X size={16} />
@@ -2462,7 +2582,7 @@ export default function Dashboard() {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs text-[#162420] block mb-1 font-bold">Mobile Number (Login ID) *</label>
+                    <label className="text-xs text-[#162420] block mb-1 font-bold">Mobile Number *</label>
                     <input type="text" value={staffData.phone} onChange={(e) => setStaffData({ ...staffData, phone: e.target.value })} className="input-editorial font-mono" required />
                   </div>
                   <div>
@@ -2873,6 +2993,10 @@ export default function Dashboard() {
                   <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact />
                 </div>
               </div>
+            )}
+
+            {!['templates', 'calendar', 'visitors', 'library'].includes(activeTab) && (
+              <SectionHelpCard moduleKey={activeTab} />
             )}
 
             {/* ================= DASHBOARD TAB ================= */}
@@ -3721,8 +3845,8 @@ export default function Dashboard() {
                     <table className="w-full text-left min-w-[760px]">
                       <thead className="bg-[#E6F4F1] text-[#162420] text-[11px] uppercase tracking-wider border-b border-[#162420]/15">
                         <tr>
-                          <th className="p-4">Name & Role</th>
-                          <th className="p-4">Login Mobile</th>
+                          <th className="p-4">Name &amp; Role</th>
+                          <th className="p-4">Login ID / Mobile</th>
                           {!teacherSession && <th className="p-4">Password</th>}
                           <th className="p-4">Monthly Salary</th>
                           {!teacherSession && <th className="p-4 text-center">Access Control</th>}
@@ -3748,7 +3872,14 @@ export default function Dashboard() {
                                   {stf.role}
                                 </span>
                               </td>
-                              <td className="p-4 font-mono text-xs text-[#57564F]">{stf.phone || '-'}</td>
+                              <td className="p-4 font-mono text-xs text-[#57564F]">
+                                {stf.staff_id_code && (
+                                  <div className="inline-block bg-[#E6F4F1] text-[#0A5A4D] border border-[#0D6E5E]/20 px-2 py-0.5 rounded-md font-bold text-[11px] mb-1">
+                                    {stf.staff_id_code}
+                                  </div>
+                                )}
+                                <div>{stf.phone || '-'}</div>
+                              </td>
                               {!teacherSession && (
                                 <td className="p-4">
                                   <div className="inline-flex items-center gap-2 bg-[#F6F8FA] border border-[#162420]/15 px-3 py-1.5 rounded-full">

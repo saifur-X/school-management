@@ -8,6 +8,8 @@ import { supabase } from '../lib/supabase';
 import { normalizeImageUrl, getPhotoSrc, handleImgError } from '../lib/imageUrl';
 import { IdCardFront, IdCardBack, IdCardTemplatePicker } from './IdCardDesign';
 import { DEFAULT_TEMPLATE_SETTINGS, saveSchoolTemplateSettings } from '../lib/templates';
+import { getAdminSession } from '../lib/idSystem';
+import { updateSchoolAdminPassword } from '../lib/developerControl';
 
 export default function PrintModals({
   school,
@@ -92,16 +94,38 @@ export default function PrintModals({
       return showToast('Duto password milche na!', 'error');
     }
     setPwLoading(true);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) {
-      showToast('Password update failed: ' + error.message, 'error');
-    } else {
-      showToast('Admin password successfully updated!');
-      setNewPassword('');
-      setConfirmPassword('');
-      setIsPasswordModalOpen(false);
+    try {
+      const idSess = getAdminSession();
+      if (idSess?.active) {
+        const res = await updateSchoolAdminPassword({
+          clientCode: clientCode || idSess.clientCode || '',
+          loginId: idSess.loginId,
+          newPassword,
+        });
+        showToast(
+          res?.savedToDb
+            ? `Admin ID "${idSess.loginId}" er password updated!`
+            : 'Password updated locally (run v6.0 SQL in Master DB to sync).'
+        );
+        setNewPassword('');
+        setConfirmPassword('');
+        setIsPasswordModalOpen(false);
+      } else {
+        const { error } = await supabase.auth.updateUser({ password: newPassword });
+        if (error) {
+          showToast('Password update failed: ' + error.message, 'error');
+        } else {
+          showToast('Admin password successfully updated!');
+          setNewPassword('');
+          setConfirmPassword('');
+          setIsPasswordModalOpen(false);
+        }
+      }
+    } catch (err) {
+      showToast('Password update failed: ' + (err?.message || 'Unknown error'), 'error');
+    } finally {
+      setPwLoading(false);
     }
-    setPwLoading(false);
   };
 
   return (

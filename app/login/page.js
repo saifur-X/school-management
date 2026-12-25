@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   supabase,
   isSupabaseConfigured,
@@ -10,654 +10,576 @@ import {
 } from '../../lib/supabase';
 import { normalizeImageUrl, handleImgError } from '../../lib/imageUrl';
 import { useRouter } from 'next/navigation';
-import {
-  School, User, Lock, Phone, Mail, Loader2, ShieldCheck,
-  GraduationCap, Briefcase, AlertCircle, ArrowRight, Eye, EyeOff,
-  PhoneCall, CheckCircle2, AlertTriangle, KeyRound, Building2,
-} from 'lucide-react';
 import Link from 'next/link';
+import {
+  School, User, Lock, Loader2, ShieldCheck, GraduationCap, Briefcase,
+  AlertCircle, ArrowRight, Eye, EyeOff, PhoneCall, CheckCircle2,
+  AlertTriangle, KeyRound, HelpCircle, ChevronDown, ChevronUp, X,
+} from 'lucide-react';
 import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
 import ThemeToggle from '../../components/ThemeToggle';
 import {
   loadDeveloperControls,
   resolveSchoolByCode,
+  resolveSchoolByIdentifier,
   getEffectiveLicenseStatus,
   DEFAULT_DEVELOPER_CONTROLS,
 } from '../../lib/developerControl';
+import {
+  extractPrefixFromId,
+  inferRoleHintFromId,
+  verifyCredential,
+  setAdminSession,
+  clearAdminSession,
+  getAdminSession,
+  readSavedAccounts,
+  saveAccountToDevice,
+  removeSavedAccount,
+  rowMatchesSchool,
+} from '../../lib/idSystem';
 
 export default function Login() {
   const router = useRouter();
+  const passwordInputRef = useRef(null);
   const { viewMode, setViewMode, isMobileView } = useViewMode();
 
-  const [loginType, setLoginType] = useState('admin');
   const [isLoading, setIsLoading] = useState(false);
   const [loadingText, setLoadingText] = useState('Signing in...');
   const [errorMsg, setErrorMsg] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [devStatus, setDevStatus] = useState(DEFAULT_DEVELOPER_CONTROLS);
-
   const [brandLoaded, setBrandLoaded] = useState(false);
 
-  // Single-website multi-Supabase school selector (NEVER shows school name/logo before login)
-  const [schoolCodeInput, setSchoolCodeInput] = useState('');
-  const [connectedSchool, setConnectedSchool] = useState(null); // { client_code, has_custom_db, status }
-  const [connectingSchool, setConnectingSchool] = useState(false);
-  const [schoolMsg, setSchoolMsg] = useState('');
-
-  const [phone, setPhone] = useState('');
+  // Unified Instagram-style ID + Password state
+  const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
-  const [email, setEmail] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
-  const [uniqueId, setUniqueId] = useState('');
-  const [dob, setDob] = useState('');
+  const [savedAccounts, setSavedAccounts] = useState([]);
+  const [presetSchool, setPresetSchool] = useState(null); // optional ?school=CODE context (no school name/logo shown)
 
-  const connectSchoolCode = async (rawCode, silent = false) => {
-    const code = String(rawCode || '').trim().toUpperCase();
-    if (!code) {
-      if (!silent) setErrorMsg('Please enter your School Code first.');
-      return null;
-    }
-    setConnectingSchool(true);
-    setSchoolMsg('');
-    if (!silent) setErrorMsg('');
-    try {
-      const res = await resolveSchoolByCode(code);
-      if (!res.found || !res.license) {
-        if (!silent) setErrorMsg(res.error || 'School Code not found.');
-        return null;
-      }
-      const conn = setActiveSchoolConnection({
-        client_code: res.client_code,
-        supabase_url: res.hasCustomDb ? res.license.supabase_url : '',
-        supabase_anon_key: res.hasCustomDb ? res.license.supabase_anon_key : '',
-      });
-      const stateObj = {
-        client_code: res.client_code,
-        has_custom_db: Boolean(conn?.has_custom_db),
-        status: res.status || 'active',
-        expiry_date: res.license.expiry_date || '',
-      };
-      setConnectedSchool(stateObj);
-      setSchoolCodeInput(res.client_code);
-      setDevStatus((prev) => ({
-        ...prev,
-        client_code: res.client_code,
-        license_status: res.status || prev.license_status,
-        license_expiry: res.license.expiry_date || prev.license_expiry,
-      }));
-      setSchoolMsg(
-        res.hasCustomDb
-          ? `Connected to private server (${res.client_code})`
-          : `School Code verified (${res.client_code})`
-      );
-      return stateObj;
-    } catch (err) {
-      if (!silent) setErrorMsg(err?.message || 'Could not connect to School Code.');
-      return null;
-    } finally {
-      setConnectingSchool(false);
-    }
-  };
-
-  const handleSwitchSchool = () => {
-    clearActiveSchoolConnection();
-    try { localStorage.removeItem('school_brand_cache'); } catch (_) {}
-    setConnectedSchool(null);
-    setSchoolCodeInput('');
-    setSchoolMsg('');
-    setErrorMsg('');
-  };
-
-  const ensureSchoolConnectedIfEntered = async () => {
-    const typed = schoolCodeInput.trim().toUpperCase();
-    if (typed && (!connectedSchool || connectedSchool.client_code !== typed)) {
-      const res = await connectSchoolCode(typed, false);
-      if (!res) return { ok: false };
-      if (String(res.status || '').toLowerCase() === 'suspended') {
-        setErrorMsg('This school portal is currently suspended. Contact your software provider.');
-        return { ok: false };
-      }
-      return { ok: true, school: res };
-    }
-    if (connectedSchool && String(connectedSchool.status || '').toLowerCase() === 'suspended') {
-      setErrorMsg('This school portal is currently suspended. Contact your software provider.');
-      return { ok: false };
-    }
-    return { ok: true, school: connectedSchool };
-  };
+  const roleHint = inferRoleHintFromId(loginId);
 
   useEffect(() => {
     let isMounted = true;
     router.prefetch('/');
 
     if (typeof window !== 'undefined') {
+      setSavedAccounts(readSavedAccounts());
+      const existingAdmin = getAdminSession();
       const localTeacher = localStorage.getItem('teacher_session');
       const localStudent = localStorage.getItem('student_session');
-      if (localTeacher || localStudent) {
+      if (existingAdmin?.active || localTeacher || localStudent) {
         router.replace('/');
         return;
       }
     }
 
-    // Load global Owner software brand immediately (never school brand on login!)
+    // Load global Owner software brand ONLY (never leaks school brand before login!)
     loadDeveloperControls()
       .then((devRes) => {
         if (isMounted && devRes?.config) {
-          setDevStatus((prev) => ({
-            ...devRes.config,
-            license_status: connectedSchool?.status || devRes.config.license_status,
-          }));
+          setDevStatus(devRes.config);
         }
       })
       .finally(() => {
         if (isMounted) setBrandLoaded(true);
       });
 
-    // Auto-connect from ?school=CODE link or saved local connection
-    const initSchoolRouting = async () => {
+    // Silently support ?school=CODE deep link without showing school name/logo
+    const initFromQuery = async () => {
       if (typeof window === 'undefined') return;
       const params = new URLSearchParams(window.location.search);
       const urlCode = params.get('school')?.trim().toUpperCase();
       if (urlCode) {
-        await connectSchoolCode(urlCode, false);
+        const res = await resolveSchoolByCode(urlCode);
+        if (isMounted && res.found && res.license) {
+          setActiveSchoolConnection({
+            client_code: res.client_code,
+            supabase_url: res.hasCustomDb ? res.license.supabase_url : '',
+            supabase_anon_key: res.hasCustomDb ? res.license.supabase_anon_key : '',
+          });
+          setPresetSchool({
+            client_code: res.client_code,
+            school_prefix: res.license.school_prefix || extractPrefixFromId(res.client_code),
+            has_custom_db: res.hasCustomDb,
+            status: res.status || 'active',
+          });
+        }
       } else {
         const existing = getActiveSchoolConnection();
         if (existing?.client_code && isMounted) {
-          setConnectedSchool({
+          setPresetSchool({
             client_code: existing.client_code,
+            school_prefix: extractPrefixFromId(existing.client_code),
             has_custom_db: existing.has_custom_db,
             status: 'active',
           });
-          setSchoolCodeInput(existing.client_code);
-          // Refresh status silently without flashing errors
-          resolveSchoolByCode(existing.client_code).then((r) => {
-            if (isMounted && r.found && r.license) {
-              setConnectedSchool({
-                client_code: r.client_code,
-                has_custom_db: r.hasCustomDb,
-                status: r.status || 'active',
-                expiry_date: r.license.expiry_date || '',
-              });
-              setDevStatus((prev) => ({
-                ...prev,
-                client_code: r.client_code,
-                license_status: r.status || prev.license_status,
-                license_expiry: r.license.expiry_date || prev.license_expiry,
-              }));
-            }
-          }).catch(() => {});
         }
       }
 
-      if (!isSupabaseConfigured && !getActiveSchoolConnection()?.has_custom_db) {
-        if (isMounted) setBrandLoaded(true);
-        return;
+      if (isSupabaseConfigured || getActiveSchoolConnection()?.has_custom_db) {
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (session && isMounted) router.replace('/');
+        } catch (_) {}
       }
-
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session && isMounted) {
-          router.replace('/');
-        }
-      } catch (_) {}
     };
 
-    initSchoolRouting();
-
-    return () => {
-      isMounted = false;
-    };
+    initFromQuery();
+    return () => { isMounted = false; };
   }, [router]);
 
-  const handleTeacherLogin = async (e) => {
+  const handleSelectSavedAccount = (acct) => {
+    setLoginId(acct.userId);
+    setPassword('');
+    setErrorMsg('');
+    setTimeout(() => passwordInputRef.current?.focus(), 40);
+  };
+
+  const handleRemoveSaved = (e, userId) => {
+    e.stopPropagation();
+    setSavedAccounts(removeSavedAccount(userId));
+  };
+
+  const handleUnifiedLogin = async (e) => {
     e.preventDefault();
     if (isLoading) return;
+
+    const cleanId = loginId.trim();
+    const upperId = cleanId.toUpperCase();
+    const cleanPass = password.trim();
+
+    if (!cleanId || !cleanPass) {
+      setErrorMsg('Please enter both your Login ID and Password.');
+      return;
+    }
+
     setIsLoading(true);
-    setLoadingText('Verifying...');
+    setLoadingText('Identifying account...');
     setErrorMsg('');
+
     try {
-      const gate = await ensureSchoolConnectedIfEntered();
-      if (!gate.ok) {
+      // Step 1: Automatically resolve school from ID prefix (e.g. DPS260001 -> DPS) or preset ?school= context
+      let schoolInfo = null;
+      const detectedPrefix = extractPrefixFromId(upperId);
+
+      if (detectedPrefix || upperId.includes('-SCH-') || upperId.includes('-ADM-')) {
+        const r = await resolveSchoolByIdentifier(upperId);
+        if (r.found && r.license) schoolInfo = r;
+      }
+      if (!schoolInfo && presetSchool?.client_code) {
+        const r = await resolveSchoolByCode(presetSchool.client_code);
+        if (r.found && r.license) {
+          schoolInfo = {
+            ...r,
+            school_prefix: r.license.school_prefix || extractPrefixFromId(r.client_code),
+            admin_login_id: String(r.license.admin_login_id || '').toUpperCase(),
+          };
+        }
+      }
+
+      // Connect browser strictly to THAT school's isolated database (zero cross-school mixing)
+      if (schoolInfo?.license) {
+        if (String(schoolInfo.status || '').toLowerCase() === 'suspended') {
+          setErrorMsg('This school portal is temporarily suspended. Please contact your school or software provider.');
+          setIsLoading(false);
+          return;
+        }
+        setActiveSchoolConnection({
+          client_code: schoolInfo.client_code,
+          supabase_url: schoolInfo.hasCustomDb ? schoolInfo.license.supabase_url : '',
+          supabase_anon_key: schoolInfo.hasCustomDb ? schoolInfo.license.supabase_anon_key : '',
+        });
+      }
+
+      const activeClientCode = schoolInfo?.client_code || presetSchool?.client_code || '';
+      const activePrefix = schoolInfo?.school_prefix || detectedPrefix || '';
+
+      // Clear stale role sessions before signing into the new account
+      const finishLogin = (roleKey, savedMeta) => {
+        saveAccountToDevice(savedMeta);
+        setLoadingText(`Opening ${roleKey === 'admin' ? 'Admin' : roleKey === 'teacher' ? 'Staff' : 'Student'} Dashboard...`);
+        router.replace('/');
+      };
+
+      // Step 2: Check SCHOOL ADMIN ID + SHA-256 Password (zero email required!)
+      if (schoolInfo?.license) {
+        const lic = schoolInfo.license;
+        const expectedAdminId = String(schoolInfo.admin_login_id || lic.admin_login_id || '').trim().toUpperCase();
+        if (expectedAdminId && upperId === expectedAdminId) {
+          if (!lic.admin_password_hash) {
+            setErrorMsg('Admin password is not set yet. Complete /activate first or contact your software provider.');
+            setIsLoading(false);
+            return;
+          }
+          const ok = await verifyCredential(cleanPass, lic.admin_password_hash);
+          if (!ok) {
+            setErrorMsg('Incorrect Admin ID or Password.');
+            setIsLoading(false);
+            return;
+          }
+          localStorage.removeItem('teacher_session');
+          localStorage.removeItem('student_session');
+          setAdminSession({
+            loginId: expectedAdminId,
+            clientCode: schoolInfo.client_code,
+            schoolPrefix: activePrefix,
+            actor: lic.principal_name || 'School Admin',
+          });
+          finishLogin('admin', {
+            userId: expectedAdminId,
+            displayLabel: lic.principal_name || 'Admin',
+            role: 'admin',
+            schoolPrefix: activePrefix,
+            clientCode: schoolInfo.client_code,
+          });
+          return;
+        }
+      }
+
+      // If no school could be identified when Supabase has a custom DB missing, inform clearly
+      if (!isSupabaseConfigured && !getActiveSchoolConnection()?.has_custom_db) {
+        setErrorMsg('Database is not connected. Open this site with your School ID or contact support.');
         setIsLoading(false);
         return;
       }
-      const { data, error } = await supabase
-        .from('staff')
-        .select('*')
-        .eq('phone', phone.trim())
-        .eq('password', password.trim())
-        .maybeSingle();
 
-      if (error || !data) {
-        setErrorMsg('মোবাইল নম্বর অথবা পাসওয়ার্ড সঠিক নয়!');
-        setIsLoading(false);
+      setLoadingText('Verifying ID & Password...');
+
+      // Step 3: Check TEACHER / STAFF (by prefixed staff_id_code OR legacy 10-digit mobile)
+      let staffRow = null;
+      try {
+        const { data: byCode, error: codeErr } = await supabase
+          .from('staff')
+          .select('*')
+          .eq('staff_id_code', upperId)
+          .maybeSingle();
+        if (!codeErr && byCode && rowMatchesSchool(byCode, activeClientCode, activePrefix)) {
+          staffRow = byCode;
+        }
+      } catch (_) {}
+
+      if (!staffRow) {
+        try {
+          const { data: byPhone } = await supabase
+            .from('staff')
+            .select('*')
+            .eq('phone', cleanId)
+            .maybeSingle();
+          if (byPhone && rowMatchesSchool(byPhone, activeClientCode, activePrefix)) {
+            staffRow = byPhone;
+          }
+        } catch (_) {}
+      }
+
+      if (staffRow) {
+        const hashOk = staffRow.password_hash ? await verifyCredential(cleanPass, staffRow.password_hash) : false;
+        const legacyOk = staffRow.password && String(staffRow.password).trim() === cleanPass;
+        if (!hashOk && !legacyOk) {
+          setErrorMsg('Incorrect Password for this Staff ID.');
+          setIsLoading(false);
+          return;
+        }
+        if (staffRow.status && String(staffRow.status).trim().toLowerCase() !== 'active') {
+          setErrorMsg('Your staff account is currently paused. Contact your School Admin.');
+          setIsLoading(false);
+          return;
+        }
+        clearAdminSession();
+        localStorage.removeItem('student_session');
+        localStorage.setItem('teacher_session', JSON.stringify(staffRow));
+        finishLogin('teacher', {
+          userId: staffRow.staff_id_code || staffRow.phone,
+          displayLabel: staffRow.name,
+          role: 'teacher',
+          schoolPrefix: staffRow.school_prefix || activePrefix,
+          clientCode: staffRow.client_code || activeClientCode,
+        });
         return;
       }
 
-      if (data.status && String(data.status).trim().toLowerCase() !== 'active') {
-        setErrorMsg('আপনার অ্যাকাউন্টটি নিষ্ক্রিয় রয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।');
-        setIsLoading(false);
+      // Step 4: Check STUDENT (by school-prefixed Unique ID like DPS260001 OR legacy numeric ID)
+      let studentRow = null;
+      try {
+        const { data: byUpper } = await supabase
+          .from('students')
+          .select('*')
+          .eq('unique_id', upperId)
+          .maybeSingle();
+        if (byUpper && rowMatchesSchool(byUpper, activeClientCode, activePrefix)) {
+          studentRow = byUpper;
+        }
+      } catch (_) {}
+
+      if (!studentRow && cleanId !== upperId) {
+        try {
+          const { data: byRaw } = await supabase
+            .from('students')
+            .select('*')
+            .eq('unique_id', cleanId)
+            .maybeSingle();
+          if (byRaw && rowMatchesSchool(byRaw, activeClientCode, activePrefix)) {
+            studentRow = byRaw;
+          }
+        } catch (_) {}
+      }
+
+      if (studentRow) {
+        const customHashOk = studentRow.portal_password_hash
+          ? await verifyCredential(cleanPass, studentRow.portal_password_hash)
+          : false;
+        // Default password for students is Date of Birth (YYYY-MM-DD) until they set a custom password
+        const dobMatch =
+          !studentRow.portal_password_hash &&
+          studentRow.dob &&
+          String(studentRow.dob).split('T')[0].trim() === cleanPass;
+
+        if (!customHashOk && !dobMatch) {
+          setErrorMsg(
+            studentRow.portal_password_hash
+              ? 'Incorrect Student Password.'
+              : 'Incorrect Password. Default student password is Date of Birth (YYYY-MM-DD).'
+          );
+          setIsLoading(false);
+          return;
+        }
+        if (studentRow.status && String(studentRow.status).trim().toLowerCase() !== 'active') {
+          setErrorMsg('This student profile is currently inactive. Contact the school office.');
+          setIsLoading(false);
+          return;
+        }
+        clearAdminSession();
+        localStorage.removeItem('teacher_session');
+        localStorage.setItem('student_session', JSON.stringify(studentRow));
+        finishLogin('student', {
+          userId: String(studentRow.unique_id),
+          displayLabel: studentRow.name,
+          role: 'student',
+          schoolPrefix: studentRow.school_prefix || activePrefix,
+          clientCode: studentRow.client_code || activeClientCode,
+        });
         return;
       }
 
-      localStorage.removeItem('student_session');
-      localStorage.setItem('teacher_session', JSON.stringify(data));
-      setLoadingText('Opening Portal...');
-      router.replace('/');
+      setErrorMsg('ID not found or Password is incorrect. Double-check your ID (e.g. DPS-ADM-01, DPST26001, or DPS260001).');
+      setIsLoading(false);
     } catch (_) {
-      setErrorMsg('লগইন প্রক্রিয়ায় সমস্যা হয়েছে। পুনরায় চেষ্টা করুন।');
+      setErrorMsg('Could not sign in right now. Please verify your connection and try again.');
       setIsLoading(false);
     }
   };
 
-  const handleAdminLogin = async (e) => {
-    e.preventDefault();
-    if (isLoading) return;
-    setIsLoading(true);
-    setLoadingText('Signing in...');
-    setErrorMsg('');
-    try {
-      const gate = await ensureSchoolConnectedIfEntered();
-      if (!gate.ok) {
-        setIsLoading(false);
-        return;
-      }
-      const { error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password: adminPassword.trim(),
-      });
-      if (error) {
-        setErrorMsg('ভুল অ্যাডমিন ইমেইল অথবা পাসওয়ার্ড!');
-        setIsLoading(false);
-        return;
-      }
-      localStorage.removeItem('teacher_session');
-      localStorage.removeItem('student_session');
-      setLoadingText('Opening Dashboard...');
-      router.replace('/');
-    } catch (_) {
-      setErrorMsg('লগইন সম্পন্ন করা সম্ভব হয়নি।');
-      setIsLoading(false);
-    }
+  const renderRoleBadge = (role) => {
+    if (role === 'admin') return { label: 'Admin', cls: 'bg-blue-50 text-blue-700 border-blue-200', icon: ShieldCheck };
+    if (role === 'teacher') return { label: 'Teacher', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200', icon: Briefcase };
+    return { label: 'Student', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: GraduationCap };
   };
-
-  const handleStudentLogin = async (e) => {
-    e.preventDefault();
-    if (isLoading) return;
-    setIsLoading(true);
-    setLoadingText('Verifying...');
-    setErrorMsg('');
-    try {
-      const gate = await ensureSchoolConnectedIfEntered();
-      if (!gate.ok) {
-        setIsLoading(false);
-        return;
-      }
-      const { data, error } = await supabase
-        .from('students')
-        .select('*')
-        .eq('unique_id', uniqueId.trim())
-        .eq('dob', dob)
-        .maybeSingle();
-
-      if (error || !data) {
-        setErrorMsg('ইউনিক আইডি অথবা জন্মতারিখ সঠিক নয়!');
-        setIsLoading(false);
-        return;
-      }
-
-      if (data.status && String(data.status).trim().toLowerCase() !== 'active') {
-        setErrorMsg('এই শিক্ষার্থীর প্রোফাইলটি বর্তমানে সক্রিয় নেই।');
-        setIsLoading(false);
-        return;
-      }
-
-      localStorage.removeItem('teacher_session');
-      localStorage.setItem('student_session', JSON.stringify(data));
-      setLoadingText('Opening Portal...');
-      router.replace('/');
-    } catch (_) {
-      setErrorMsg('লগইন ব্যর্থ হয়েছে। তথ্য যাচাই করুন।');
-      setIsLoading(false);
-    }
-  };
-
-  const roles = [
-    { id: 'admin', label: 'Admin', icon: ShieldCheck },
-    { id: 'teacher', label: 'Teacher', icon: Briefcase },
-    { id: 'student', label: 'Student', icon: GraduationCap },
-  ];
-  const activeRoleIdx = roles.findIndex((r) => r.id === loginType);
 
   const renderFormContent = () => (
-    <div className="w-full">
-      <div className="mb-4">
-        <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">Sign in to your portal</h2>
-        <p className="text-xs text-ink-muted mt-1">Connect with your School Code &amp; select your role</p>
+    <div className="w-full space-y-4">
+      <div>
+        <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">Sign in with your ID</h2>
+        <p className="text-xs text-ink-muted mt-1">
+          Enter your unique ID &amp; password — your role dashboard opens automatically. No email required!
+        </p>
       </div>
 
-      {/* Silent School Code Selector (routes single website to each school's own DB) */}
-      <div className="mb-4">
-        {connectedSchool ? (
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-accent-soft/70 border border-accent/25 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-ink min-w-0">
-              <CheckCircle2 size={14} className="text-accent shrink-0" />
-              <span className="truncate">
-                School Code: <strong className="font-mono text-accent">{connectedSchool.client_code}</strong>
-              </span>
-              {connectedSchool.has_custom_db && (
-                <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold uppercase shrink-0">
-                  Private DB
-                </span>
-              )}
-            </span>
-            <button
-              type="button"
-              onClick={handleSwitchSchool}
-              className="text-[11px] font-bold text-accent hover:underline shrink-0"
-            >
-              Change
-            </button>
+      {/* Instagram-Style Saved Account Switcher (NO Passwords & NO School Name/Logo!) */}
+      {savedAccounts.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[10.5px] font-bold uppercase tracking-wider text-ink-muted">Saved on this device</p>
+          <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+            {savedAccounts.map((acct) => {
+              const meta = renderRoleBadge(acct.role);
+              const selected = loginId.trim().toUpperCase() === acct.userId;
+              return (
+                <button
+                  key={acct.userId}
+                  type="button"
+                  onClick={() => handleSelectSavedAccount(acct)}
+                  className={`group relative shrink-0 flex items-center gap-2 pl-2 pr-6 py-1.5 rounded-xl border text-left transition ${
+                    selected
+                      ? 'bg-accent-soft border-accent text-ink shadow-xs'
+                      : 'bg-surface-muted border-line-subtle hover:border-line-strong text-ink-secondary'
+                  }`}
+                >
+                  <span className="w-7 h-7 rounded-full bg-[#0E1F1C] text-teal-200 text-[10px] font-black flex items-center justify-center shrink-0">
+                    {acct.initials || 'ID'}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block font-mono text-[11px] font-bold text-ink leading-tight">{acct.userId}</span>
+                    <span className="block text-[9.5px] font-semibold text-ink-muted leading-tight">{meta.label}</span>
+                  </span>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => handleRemoveSaved(e, acct.userId)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') handleRemoveSaved(e, acct.userId); }}
+                    aria-label="Remove saved ID"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-rose-600 p-0.5 rounded-full opacity-70 group-hover:opacity-100"
+                  >
+                    <X size={11} />
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        ) : (
-          <div className="space-y-1">
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Building2 className="absolute left-3 top-2.5 text-ink-muted" size={14} />
-                <input
-                  type="text"
-                  placeholder="School Code (e.g. IMS-2026-AB12)"
-                  value={schoolCodeInput}
-                  onChange={(e) => setSchoolCodeInput(e.target.value.toUpperCase())}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      connectSchoolCode(schoolCodeInput);
-                    }
-                  }}
-                  className="input-editorial pl-9 py-2 text-xs font-mono uppercase"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={connectingSchool || !schoolCodeInput.trim()}
-                onClick={() => connectSchoolCode(schoolCodeInput)}
-                className="btn-outline-forest px-3.5 py-2 text-xs font-semibold shrink-0 disabled:opacity-50 inline-flex items-center gap-1"
-              >
-                {connectingSchool ? <Loader2 size={13} className="animate-spin" /> : null}
-                Connect
-              </button>
-            </div>
-            {schoolMsg && <p className="text-[10.5px] text-emerald-700 font-medium px-1">{schoolMsg}</p>}
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* Sliding Role Switcher */}
-      <div className="relative grid grid-cols-3 bg-surface-muted p-1 rounded-xl mb-5 border border-line-subtle">
-        <span
-          aria-hidden="true"
-          className="sliding-pill-indicator absolute top-1 bottom-1 left-1 rounded-lg bg-surface border border-line-subtle shadow-sm pointer-events-none"
-          style={{
-            width: 'calc((100% - 8px) / 3)',
-            transform: `translate3d(${activeRoleIdx * 100}%, 0, 0)`,
-          }}
-        />
-        {roles.map((role) => {
-          const Icon = role.icon;
-          const active = loginType === role.id;
-          return (
-            <button
-              key={role.id}
-              type="button"
-              onClick={() => {
-                setLoginType(role.id);
-                setErrorMsg('');
-                setShowPass(false);
-              }}
-              className={`relative z-10 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
-                active ? 'text-ink' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Icon size={14} className={active ? 'text-accent' : ''} />
-              {role.label}
-            </button>
-          );
-        })}
-      </div>
+      {presetSchool?.client_code && !roleHint?.prefix && (
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-accent-soft/60 border border-accent/20 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <CheckCircle2 size={13} className="text-accent shrink-0" />
+            Device linked: <strong className="font-mono text-accent">{presetSchool.client_code}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => { clearActiveSchoolConnection(); setPresetSchool(null); }}
+            className="text-[10.5px] font-bold text-accent hover:underline"
+          >
+            Clear
+          </button>
+        </div>
+      )}
 
       {errorMsg && (
         <div
           role="alert"
-          className="bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 rounded-xl text-xs font-semibold mb-4 flex items-center gap-2"
+          className="bg-rose-50 border border-rose-200 text-rose-700 px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2"
         >
           <AlertCircle size={15} className="shrink-0 text-rose-600" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {loginType === 'admin' && (
-        <form onSubmit={handleAdminLogin} className="space-y-4">
-          <div>
-            <label htmlFor="admin-email" className="text-xs font-semibold text-ink-secondary block mb-1.5">
-              Admin Email
+      <form onSubmit={handleUnifiedLogin} className="space-y-4">
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label htmlFor="unified-login-id" className="text-xs font-semibold text-ink-secondary">
+              Login ID
             </label>
-            <div className="relative">
-              <Mail className="absolute left-3.5 top-3 text-ink-muted" size={15} />
-              <input
-                id="admin-email"
-                type="email"
-                autoComplete="email"
-                placeholder="admin@school.edu"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="input-editorial pl-10"
-                required
-              />
-            </div>
-          </div>
-          <div>
-            <label htmlFor="admin-password" className="text-xs font-semibold text-ink-secondary block mb-1.5">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3.5 top-3 text-ink-muted" size={15} />
-              <input
-                id="admin-password"
-                type={showPass ? 'text' : 'password'}
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                className="input-editorial pl-10 pr-10"
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowPass(!showPass)}
-                aria-label={showPass ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-2.5 text-ink-muted hover:text-ink p-0.5 transition"
-              >
-                {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
-            </div>
-          </div>
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="btn-primary w-full py-3 text-sm flex justify-center items-center gap-2 mt-2"
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="animate-spin" size={16} />
-                <span>{loadingText}</span>
-              </>
-            ) : (
-              <>
-                <span>Continue as Admin</span>
-                <ArrowRight size={15} />
-              </>
+            {roleHint && (
+              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${renderRoleBadge(roleHint.role).cls}`}>
+                {roleHint.label}{roleHint.prefix ? ` · ${roleHint.prefix}` : ''}
+              </span>
             )}
-          </button>
-        </form>
-      )}
-
-      {loginType === 'teacher' && (
-        <form onSubmit={handleTeacherLogin} className="space-y-4">
-          <div>
-            <label htmlFor="teacher-phone" className="text-xs font-semibold text-ink-secondary block mb-1.5">
-              Registered Mobile Number
-            </label>
-            <div className="relative">
-              <Phone className="absolute left-3.5 top-3 text-ink-muted" size={15} />
-              <input
-                id="teacher-phone"
-                type="tel"
-                autoComplete="tel"
-                placeholder="10-digit mobile number"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="input-editorial pl-10 font-mono"
-                required
-              />
-            </div>
           </div>
-          <div>
-            <label htmlFor="teacher-password" className="text-xs font-semibold text-ink-secondary block mb-1.5">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3.5 top-3 text-ink-muted" size={15} />
-              <input
-                id="teacher-password"
-                type={showPass ? 'text' : 'password'}
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="input-editorial pl-10 pr-10"
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowPass(!showPass)}
-                aria-label={showPass ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-2.5 text-ink-muted hover:text-ink p-0.5 transition"
-              >
-                {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
-            </div>
-          </div>
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="btn-primary w-full py-3 text-sm flex justify-center items-center gap-2 mt-2"
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="animate-spin" size={16} />
-                <span>{loadingText}</span>
-              </>
-            ) : (
-              <>
-                <span>Continue as Teacher</span>
-                <ArrowRight size={15} />
-              </>
-            )}
-          </button>
-        </form>
-      )}
-
-      {loginType === 'student' && (
-        <form onSubmit={handleStudentLogin} className="space-y-4">
-          <div>
-            <label htmlFor="student-uid" className="text-xs font-semibold text-ink-secondary block mb-1.5">
-              Student Unique ID
-            </label>
-            <div className="relative">
-              <User className="absolute left-3.5 top-3 text-ink-muted" size={15} />
-              <input
-                id="student-uid"
-                type="text"
-                placeholder="e.g. 99998"
-                value={uniqueId}
-                onChange={(e) => setUniqueId(e.target.value)}
-                className="input-editorial pl-10 font-mono"
-                required
-              />
-            </div>
-          </div>
-          <div>
-            <label htmlFor="student-dob" className="text-xs font-semibold text-ink-secondary block mb-1.5">
-              Date of Birth
-            </label>
+          <div className="relative">
+            <User className="absolute left-3.5 top-3 text-ink-muted" size={15} />
             <input
-              id="student-dob"
-              type="date"
-              value={dob}
-              onChange={(e) => setDob(e.target.value)}
-              className="input-editorial"
+              id="unified-login-id"
+              type="text"
+              autoComplete="username"
+              placeholder="e.g. DPS-ADM-01, DPST26001, or DPS260001"
+              value={loginId}
+              onChange={(e) => { setLoginId(e.target.value.toUpperCase()); setErrorMsg(''); }}
+              className="input-editorial pl-10 font-mono uppercase tracking-wide font-semibold"
               required
             />
           </div>
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="btn-primary w-full py-3 text-sm flex justify-center items-center gap-2 mt-2"
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="animate-spin" size={16} />
-                <span>{loadingText}</span>
-              </>
-            ) : (
-              <>
-                <span>Continue as Student</span>
-                <ArrowRight size={15} />
-              </>
-            )}
-          </button>
-        </form>
-      )}
+        </div>
+
+        <div>
+          <label htmlFor="unified-password" className="text-xs font-semibold text-ink-secondary block mb-1.5">
+            Password
+          </label>
+          <div className="relative">
+            <Lock className="absolute left-3.5 top-3 text-ink-muted" size={15} />
+            <input
+              ref={passwordInputRef}
+              id="unified-password"
+              type={showPass ? 'text' : 'password'}
+              autoComplete="current-password"
+              placeholder="Enter password (Students default: DOB YYYY-MM-DD)"
+              value={password}
+              onChange={(e) => { setPassword(e.target.value); setErrorMsg(''); }}
+              className="input-editorial pl-10 pr-10"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPass(!showPass)}
+              aria-label={showPass ? 'Hide password' : 'Show password'}
+              className="absolute right-3 top-2.5 text-ink-muted hover:text-ink p-0.5 transition"
+            >
+              {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={isLoading}
+          className="btn-primary w-full py-3.5 text-sm flex justify-center items-center gap-2"
+        >
+          {isLoading ? (
+            <>
+              <Loader2 className="animate-spin" size={16} />
+              <span>{loadingText}</span>
+            </>
+          ) : (
+            <>
+              <span>Log In to Dashboard</span>
+              <ArrowRight size={15} />
+            </>
+          )}
+        </button>
+      </form>
+
+      {/* Friendly Inline Function Guide: Which ID opens which dashboard */}
+      <div className="rounded-xl border border-line-subtle bg-surface-muted/70 px-3.5 py-2.5">
+        <button
+          type="button"
+          onClick={() => setShowHelp(!showHelp)}
+          className="w-full flex items-center justify-between text-xs font-semibold text-ink-secondary hover:text-ink"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <HelpCircle size={13} className="text-accent" />
+            Which ID &amp; Password should I use?
+          </span>
+          {showHelp ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+        {showHelp && (
+          <div className="mt-2 pt-2 border-t border-line-subtle space-y-1.5 text-[11px] text-ink-secondary">
+            <p><strong className="text-ink">School Admin:</strong> <code>DPS-ADM-01</code> + your private Admin password → opens full School Management Dashboard.</p>
+            <p><strong className="text-ink">Teacher / Staff:</strong> <code>DPST26001</code> (or registered mobile) + staff password → opens Teacher Workspace.</p>
+            <p><strong className="text-ink">Student / Parent:</strong> <code>DPS260001</code> (starts with your school’s 3 letters) + Date of Birth <code>YYYY-MM-DD</code> (or your custom password).</p>
+          </div>
+        )}
+      </div>
 
       {(devStatus?.maintenance_mode ||
-        getEffectiveLicenseStatus(devStatus) === 'suspended' ||
-        getEffectiveLicenseStatus(devStatus) === 'pending_activation') && (
+        getEffectiveLicenseStatus(devStatus) === 'suspended') && (
         <div
           role="status"
-          className="bg-amber-50 border border-amber-300 text-amber-950 px-3.5 py-2.5 rounded-xl text-[11.5px] font-medium mb-4 flex items-start gap-2"
+          className="bg-amber-50 border border-amber-300 text-amber-950 px-3.5 py-2.5 rounded-xl text-[11.5px] font-medium flex items-start gap-2"
         >
           <AlertTriangle size={15} className="shrink-0 text-amber-700 mt-0.5" />
           <div>
             <p className="font-bold">
-              {devStatus.maintenance_mode
-                ? 'Maintenance Mode Active'
-                : getEffectiveLicenseStatus(devStatus) === 'pending_activation'
-                  ? 'License Activation Required'
-                  : 'License Suspended'}
+              {devStatus.maintenance_mode ? 'Maintenance Mode Active' : 'License Suspended'}
             </p>
             <p className="text-amber-900/80 mt-0.5">
               {devStatus.maintenance_mode
                 ? devStatus.maintenance_message
-                : getEffectiveLicenseStatus(devStatus) === 'pending_activation'
-                  ? 'Please activate your school portal using the License Key provided after registration.'
-                  : 'Portal is temporarily paused. All school data is 100% safe. Contact your software provider to renew.'}
+                : 'Portal is temporarily paused. All school data is safe. Contact your software provider.'}
             </p>
           </div>
         </div>
       )}
 
-      <div className="mt-6 pt-4 border-t border-line-subtle flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted font-medium">
+      <div className="pt-3 border-t border-line-subtle flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted font-medium">
         <span className="inline-flex items-center gap-1.5">
           <ShieldCheck size={14} className="text-accent" />
-          <span>Role-based encrypted access</span>
+          <span>ID-routed isolated school access</span>
         </span>
         <Link
           href="/activate"
           className="inline-flex items-center gap-1 text-ink-muted hover:text-accent font-semibold transition"
         >
           <KeyRound size={12} />
-          <span>Activate License</span>
+          <span>Activate School Key</span>
         </Link>
       </div>
     </div>
@@ -667,11 +589,11 @@ export default function Login() {
   const softwareLogo = devStatus?.software_logo_url || '';
   const softwareTagline =
     devStatus?.software_tagline ||
-    'Unified cloud platform for attendance, fee billing, exams, and student records.';
+    'One unified ID login for Schools, Teachers & Students — strictly isolated per school.';
 
   return (
     <div className="min-h-[100dvh] auth-canvas flex flex-col items-center justify-center p-4 sm:p-6 font-sans text-ink">
-      <div className={`w-full ${isMobileView ? 'max-w-[420px]' : 'max-w-4xl'} flex flex-wrap items-center justify-between gap-2 mb-4`}>
+      <div className={`w-full ${isMobileView ? 'max-w-[430px]' : 'max-w-4xl'} flex flex-wrap items-center justify-between gap-2 mb-4`}>
         <div className="inline-flex items-center gap-2 text-xs font-bold text-ink">
           {softwareLogo ? (
             <img
@@ -695,7 +617,7 @@ export default function Login() {
       </div>
 
       {isMobileView ? (
-        <div className="w-full max-w-[420px] editorial-panel rounded-2xl overflow-hidden shadow-elevated animate-fade-in">
+        <div className="w-full max-w-[430px] editorial-panel rounded-2xl overflow-hidden shadow-elevated animate-fade-in">
           <div className="bg-[#0E1F1C] text-white px-5 py-4 flex items-center gap-3.5 border-b border-teal-500/30">
             {softwareLogo ? (
               <img
@@ -714,27 +636,16 @@ export default function Login() {
               {!brandLoaded ? (
                 <div className="h-4 w-36 bg-white/15 rounded animate-pulse" />
               ) : (
-                <h1 className="font-bold tracking-tight text-base text-white truncate">
-                  {softwareName}
-                </h1>
+                <h1 className="font-bold tracking-tight text-base text-white truncate">{softwareName}</h1>
               )}
-              <p className="text-[11px] text-slate-300/80 truncate mt-0.5">
-                {softwareTagline}
-              </p>
+              <p className="text-[11px] text-slate-300/80 truncate mt-0.5">{softwareTagline}</p>
             </div>
           </div>
-
-          <div className="bg-surface p-5 sm:p-6">
-            {renderFormContent()}
-          </div>
+          <div className="bg-surface p-5 sm:p-6">{renderFormContent()}</div>
         </div>
       ) : (
         <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 editorial-panel rounded-2xl overflow-hidden shadow-elevated animate-fade-in">
-          {/* Left Software Brand Panel (School name & logo appear AFTER login) */}
           <div className="md:col-span-5 bg-[#0E1F1C] text-white p-8 flex flex-col justify-between relative overflow-hidden">
-            <div className="absolute -top-24 -right-24 w-64 h-64 rounded-full bg-teal-500/10 blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-20 -left-16 w-52 h-52 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
-
             <div className="relative z-10 space-y-6">
               {softwareLogo ? (
                 <img
@@ -757,27 +668,18 @@ export default function Login() {
                     <div className="h-3.5 w-32 bg-white/10 rounded-lg animate-pulse" />
                   </div>
                 ) : (
-                  <h1 className="text-2xl font-bold tracking-tight leading-snug text-white">
-                    {softwareName}
-                  </h1>
+                  <h1 className="text-2xl font-bold tracking-tight leading-snug text-white">{softwareName}</h1>
                 )}
-
-                <p className="text-xs text-slate-300/75 mt-2 leading-relaxed">
-                  {softwareTagline}
-                </p>
-
-                <div className="flex flex-wrap gap-1.5 mt-4">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-md bg-teal-500/20 text-teal-200 border border-teal-400/25">
-                    Cloud School ERP
-                  </span>
-                  <span className="text-[10px] font-semibold px-2.5 py-1 rounded-md bg-white/10 text-slate-200">
-                    Multi-Role Portal
-                  </span>
-                </div>
+                <p className="text-xs text-slate-300/75 mt-2 leading-relaxed">{softwareTagline}</p>
               </div>
 
-              <ul className="space-y-2 text-xs text-slate-200/85 pt-2">
-                {['Smart Barcode Attendance', 'Fee Receipts & UPI Verification', 'Marksheets, Admit & ID Cards'].map((item) => (
+              <ul className="space-y-2.5 text-xs text-slate-200/90 pt-2">
+                {[
+                  'Auto Role Detection from Your Unique ID',
+                  'No Email Needed — Just ID & Password',
+                  '3-Letter School Prefix Keeps Every School Isolated',
+                  'Smart Attendance, Fees, Marksheets & ID Cards',
+                ].map((item) => (
                   <li key={item} className="flex items-center gap-2">
                     <CheckCircle2 size={14} className="text-teal-400 shrink-0" />
                     <span>{item}</span>
@@ -788,9 +690,7 @@ export default function Login() {
 
             <div className="relative z-10 pt-6 mt-8 border-t border-white/10 space-y-2 text-xs text-slate-300/80">
               {devStatus?.dev_support_name && (
-                <p className="text-[11px] font-semibold text-teal-200/90">
-                  Powered by {devStatus.dev_support_name}
-                </p>
+                <p className="text-[11px] font-semibold text-teal-200/90">Powered by {devStatus.dev_support_name}</p>
               )}
               {devStatus?.dev_support_phone && (
                 <p className="flex items-center gap-2 font-mono">
@@ -804,10 +704,7 @@ export default function Login() {
             </div>
           </div>
 
-          {/* Right Form Panel */}
-          <div className="md:col-span-7 bg-surface p-7 sm:p-10 flex items-center">
-            {renderFormContent()}
-          </div>
+          <div className="md:col-span-7 bg-surface p-7 sm:p-10 flex items-center">{renderFormContent()}</div>
         </div>
       )}
     </div>

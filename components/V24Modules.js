@@ -5,10 +5,11 @@ import { supabase } from '../lib/supabase';
 import { normalizeImageUrl, getPhotoSrc, handleImgError } from '../lib/imageUrl';
 import {
   Plus, Trash2, Printer, X, School, DollarSign, BookOpen, Calendar, Link as LinkIcon,
-  Clock, CheckCircle, AlertCircle, QrCode, Loader2, Award, Briefcase, UploadCloud, Sparkles, Receipt, Save,
+  Clock, CheckCircle, AlertCircle, QrCode, Loader2, Award, Briefcase, UploadCloud, Sparkles, Receipt, Save, Lock,
 } from 'lucide-react';
 import { IdCardFront, IdCardTemplatePicker } from './IdCardDesign';
 import { DEFAULT_TEMPLATE_SETTINGS, saveSchoolTemplateSettings } from '../lib/templates';
+import { hashCredential } from '../lib/idSystem';
 
 const EXPENSE_CATEGORIES = ['Electricity', 'Stationery', 'Maintenance', 'Salary', 'Events', 'Internet', 'Misc'];
 const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -557,6 +558,49 @@ export function StudentV24Panels({ school, student, classConfig = {}, transactio
   const [hwRows, setHwRows] = useState([]);
   const [ttRows, setTtRows] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  const [newPortalPw, setNewPortalPw] = useState('');
+  const [confirmPortalPw, setConfirmPortalPw] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
+
+  const handleUpdateStudentPassword = async (e) => {
+    e.preventDefault();
+    if (newPortalPw.trim().length < 6) {
+      showToast?.('Password kompokkhe 6 character hote hobe!', 'error');
+      return;
+    }
+    if (newPortalPw.trim() !== confirmPortalPw.trim()) {
+      showToast?.('Duto password milche na!', 'error');
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const hashed = await hashCredential(newPortalPw.trim());
+      const { error } = await supabase
+        .from('students')
+        .update({ portal_password_hash: hashed })
+        .eq('id', student.id);
+      if (error) {
+        if (String(error.message || '').toLowerCase().includes('portal_password_hash')) {
+          showToast?.('Custom password enable korte school admin ke v6.0 SQL run korte bolun.', 'error');
+        } else {
+          showToast?.('Update failed: ' + error.message, 'error');
+        }
+        return;
+      }
+      try {
+        const saved = localStorage.getItem('student_session');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          localStorage.setItem('student_session', JSON.stringify({ ...parsed, portal_password_hash: hashed }));
+        }
+      } catch (_) {}
+      setNewPortalPw('');
+      setConfirmPortalPw('');
+      showToast?.('Tomar portal password change hoye geche! Ebar ID + notun password diye login korbe.');
+    } finally {
+      setPwSaving(false);
+    }
+  };
 
   const loadExtras = async () => {
     try {
@@ -917,6 +961,55 @@ export function StudentV24Panels({ school, student, classConfig = {}, transactio
           )}
         </div>
       </div>
+
+      {/* Change My Student Portal Password (replaces default DOB login) */}
+      <form onSubmit={handleUpdateStudentPassword} className="editorial-panel rounded-2xl p-5 sm:p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-sans tracking-tight font-bold text-[#162420] flex items-center gap-2">
+              <Lock size={16} className="text-[#0D6E5E]" /> Change My Portal Password
+            </h3>
+            <p className="text-xs text-[#57564F] mt-0.5">
+              Your Student Login ID is <strong className="font-mono text-[#0D6E5E]">{student.unique_id || student.id}</strong>. Set a private password to replace your default Date of Birth login.
+            </p>
+          </div>
+          {student.portal_password_hash && (
+            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full">
+              Custom Password Active
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+          <div>
+            <label className="text-[11px] font-bold text-[#162420] block mb-1">New Password (6+ chars)</label>
+            <input
+              type="password"
+              value={newPortalPw}
+              onChange={(e) => setNewPortalPw(e.target.value)}
+              placeholder="Enter new password"
+              className="input-editorial font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-bold text-[#162420] block mb-1">Confirm Password</label>
+            <input
+              type="password"
+              value={confirmPortalPw}
+              onChange={(e) => setConfirmPortalPw(e.target.value)}
+              placeholder="Repeat password"
+              className="input-editorial font-mono text-xs"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={pwSaving}
+            className="btn-primary py-2.5 text-xs flex items-center justify-center gap-1.5"
+          >
+            {pwSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+            Update Password
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

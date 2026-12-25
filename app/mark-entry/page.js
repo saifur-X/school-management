@@ -19,6 +19,8 @@ import {
   saveSchoolTemplateSettings,
   calculateDefaultGrade,
 } from '../../lib/templates';
+import { getAdminSession } from '../../lib/idSystem';
+import SectionHelpCard from '../../components/SectionHelpCard';
 
 export default function MarkEntryPage() {
   const [authorized, setAuthorized] = useState(false);
@@ -71,6 +73,12 @@ export default function MarkEntryPage() {
 
   useEffect(() => {
     const verifyAuth = async () => {
+      const idAdmin = getAdminSession();
+      if (idAdmin?.active) {
+        setAuthorized(true);
+        fetchInitialData();
+        return;
+      }
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (session) {
@@ -564,6 +572,8 @@ export default function MarkEntryPage() {
             <ViewModeToggle viewMode={viewMode} setViewMode={setViewMode} compact={isMobileView} />
           </div>
         </div>
+
+        <SectionHelpCard moduleKey="mark_entry" />
 
         {/* Class Filter Pills */}
         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
