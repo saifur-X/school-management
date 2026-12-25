@@ -5,8 +5,10 @@ import { supabase } from '../lib/supabase';
 import { normalizeImageUrl, getPhotoSrc, handleImgError } from '../lib/imageUrl';
 import {
   Plus, Trash2, Printer, X, School, DollarSign, BookOpen, Calendar, Link as LinkIcon,
-  Clock, CheckCircle, AlertCircle, QrCode, Loader2, Award, Briefcase, UploadCloud, Sparkles, Receipt,
+  Clock, CheckCircle, AlertCircle, QrCode, Loader2, Award, Briefcase, UploadCloud, Sparkles, Receipt, Save,
 } from 'lucide-react';
+import { IdCardFront, IdCardTemplatePicker } from './IdCardDesign';
+import { DEFAULT_TEMPLATE_SETTINGS, saveSchoolTemplateSettings } from '../lib/templates';
 
 const EXPENSE_CATEGORIES = ['Electricity', 'Stationery', 'Maintenance', 'Salary', 'Events', 'Internet', 'Misc'];
 const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -999,7 +1001,21 @@ export function CertificatePrintModal({ school, certModalData, onClose }) {
 // ==============================================================
 // 5. BULK PVC ID CARD A4 SHEET PRINT MODAL (9 CR80 Cards/Page — Students & Staff)
 // ==============================================================
-export function BulkIdPrintModal({ school, portalUrl, bulkIdData, onClose }) {
+export function BulkIdPrintModal({
+  school,
+  portalUrl,
+  bulkIdData,
+  onClose,
+  templateSettings = DEFAULT_TEMPLATE_SETTINGS,
+  onTemplateChange,
+  clientCode = '',
+  showToast,
+}) {
+  const [tplId, setTplId] = useState(templateSettings?.id_card_template || 'royal_navy');
+  useEffect(() => {
+    if (templateSettings?.id_card_template) setTplId(templateSettings.id_card_template);
+  }, [templateSettings?.id_card_template]);
+
   useEffect(() => {
     document.body.classList.toggle('printing-a4', Boolean(bulkIdData));
     return () => document.body.classList.remove('printing-a4');
@@ -1011,63 +1027,52 @@ export function BulkIdPrintModal({ school, portalUrl, bulkIdData, onClose }) {
   for (let i = 0; i < items.length; i += 9) pages.push(items.slice(i, i + 9));
 
   return (
-    <div className="a4-print-overlay fixed inset-0 bg-[#162420]/85 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+    <div className="a4-print-overlay fixed inset-0 bg-[#0E1F1C]/88 backdrop-blur-md z-[85] overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
       <style dangerouslySetInnerHTML={{ __html: `@media print { @page { size: A4 portrait; margin: 6mm; } }` }} />
-      <div className="max-w-4xl w-full flex justify-between mb-4 no-print">
-        <button onClick={onClose} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
-        <button onClick={() => window.print()} className="btn-pink px-6 py-2.5 text-xs flex items-center gap-2"><Printer size={15} /> Print Bulk Sheet ({items.length} Cards)</button>
+      <div className="max-w-4xl w-full mb-4 no-print bg-surface/95 backdrop-blur rounded-2xl border border-line-subtle p-3.5 shadow-xl space-y-2.5 modal-spring-in">
+        <div className="flex flex-wrap justify-between items-center gap-2">
+          <button onClick={onClose} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"><X size={15} /> Close</button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await saveSchoolTemplateSettings(
+                  { ...templateSettings, id_card_template: tplId },
+                  clientCode || school?.client_code || ''
+                );
+                onTemplateChange?.(res.settings);
+                showToast?.('Bulk ID template saved as school default!');
+              }}
+              className="btn-outline-forest px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+            >
+              <Save size={13} /> Save Default
+            </button>
+            <button onClick={() => window.print()} className="btn-primary px-6 py-2 text-xs flex items-center gap-2">
+              <Printer size={15} /> Print Bulk Sheet ({items.length} Cards)
+            </button>
+          </div>
+        </div>
+        <IdCardTemplatePicker value={tplId} onChange={setTplId} compact />
       </div>
       {pages.map((batch, pIdx) => (
-        <div key={pIdx} className={`keep-light bg-white p-4 grid grid-cols-3 gap-4 justify-items-center mb-6 print:mb-0 ${pIdx < pages.length - 1 ? 'print:break-after-page' : ''}`}>
-          {batch.map((item) => {
-            const isStaff = type === 'staff';
-            const bcVal = isStaff ? (item.phone || String(item.id)) : (item.unique_id || String(item.id));
-            return (
-              <div key={item.id} className="w-[204px] h-[323px] bg-[#162420] overflow-hidden relative flex flex-col text-[#F3F5F7] rounded-xl border border-dashed border-slate-500">
-                <div className="w-full bg-[#F3F5F7] text-[#162420] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#0D6E5E] relative flex flex-col items-center">
-                  <img src={`https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=${encodeURIComponent(portalUrl)}`} className="w-5 h-5 rounded bg-white p-0.5 absolute top-1.5 right-1.5" alt="QR" />
-                  {school.logo_url ? <img src={normalizeImageUrl(school.logo_url, 300)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} className="w-6 h-6 rounded-full bg-white object-contain p-0.5 mb-0.5" alt="" /> : <School size={14} />}
-                  <h2 className="font-black text-[8px] uppercase leading-tight px-1">{school.school_name || 'i MS SCHOOL'}</h2>
-                  {school.phone && <p className="text-[5px] font-bold">Tel: {school.phone}{school.email ? ` · ${school.email}` : ''}</p>}
-                </div>
-                <div className="flex justify-center mt-2">
-                  {isStaff ? (
-                    <div className="w-12 h-12 rounded-full bg-[#F3F5F7] text-[#162420] border-2 border-[#0D6E5E] flex items-center justify-center font-black text-base">
-                      {(item.name || 'ST').split(' ').slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
-                    </div>
-                  ) : (
-                    <div className="p-[2px] bg-[#0D6E5E] rounded-full"><img src={getPhotoSrc(item.photo_url, 400)} referrerPolicy="no-referrer" onError={handleImgError(item.photo_url)} className="w-12 h-12 rounded-full object-cover bg-[#1E302B]" alt="" /></div>
-                  )}
-                </div>
-                <div className="text-center mt-1 px-2">
-                  <h3 className="font-sans tracking-tight font-bold text-[10.5px] text-[#FFFFFF]">{item.name}</h3>
-                  <span className="inline-block mt-0.5 bg-[#0D6E5E] text-white font-bold text-[7px] px-2.5 py-0.5 rounded-full">
-                    {isStaff ? item.role : `${item.student_class} · Roll #${item.roll_no}`}
-                  </span>
-                </div>
-                <div className="bg-[#1E302B]/80 mx-2.5 rounded-lg px-2 py-1.5 text-[6.8px] space-y-1 mt-1.5 border border-[#F3F5F7]/15">
-                  {isStaff ? (
-                    <>
-                      <div className="flex justify-between"><span>Staff ID:</span><strong className="text-[#5EEAD4]">STF-{String(item.id).slice(0, 6)}</strong></div>
-                      <div className="flex justify-between"><span>Mobile:</span><strong>{item.phone || 'N/A'}</strong></div>
-                      <div className="flex justify-between"><span>Status:</span><strong className="text-emerald-300">ACTIVE</strong></div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="flex justify-between"><span>Student ID:</span><strong className="text-[#5EEAD4]">{item.unique_id}</strong></div>
-                      <div className="flex justify-between"><span>DOB:</span><strong>{item.dob || 'N/A'}</strong></div>
-                      <div className="flex justify-between"><span>Blood:</span><strong className="text-[#2DD4BF]">{item.blood_group || 'N/A'}</strong></div>
-                      <div className="flex justify-between"><span>Phone:</span><strong>{item.phone || 'N/A'}</strong></div>
-                    </>
-                  )}
-                </div>
-                <div className="flex justify-center items-center mt-auto mb-1.5 bg-[#FFFFFF] px-2 py-0.5 mx-4 rounded h-5">
-                  <img src={`https://bwipjs-api.metafloor.com/?bcid=code128&text=${encodeURIComponent(bcVal)}&scale=2&height=8&includetext=false`} alt="bc" className="h-full w-full object-contain" />
-                </div>
-                <div className="w-full h-1.5 bg-[#0D6E5E]" />
-              </div>
-            );
-          })}
+        <div
+          key={pIdx}
+          className={`keep-light bg-white p-4 grid grid-cols-3 gap-4 justify-items-center mb-6 print:mb-0 rounded-xl shadow-xl print:shadow-none ${pIdx < pages.length - 1 ? 'print:break-after-page' : ''}`}
+        >
+          {batch.map((item) => (
+            <div key={item.id} className="p-[2px] border border-dashed border-slate-300 rounded-[16px]">
+              <IdCardFront
+                school={school}
+                item={item}
+                type={type === 'staff' ? 'staff' : 'student'}
+                templateId={tplId}
+                portalUrl={portalUrl}
+                session={templateSettings?.academic_session || '2026-27'}
+                motto={templateSettings?.school_motto || ''}
+                principalLabel={templateSettings?.principal_label || 'Principal'}
+              />
+            </div>
+          ))}
         </div>
       ))}
     </div>

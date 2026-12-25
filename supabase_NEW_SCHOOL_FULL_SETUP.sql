@@ -371,6 +371,7 @@ CREATE TABLE IF NOT EXISTS public.school_licenses (
   activation_count INTEGER NOT NULL DEFAULT 0,
   supabase_url TEXT DEFAULT '',
   supabase_anon_key TEXT DEFAULT '',
+  template_settings JSONB DEFAULT '{"id_card_template":"royal_navy","marksheet_template":"imperial_gold","academic_session":"2026-27","school_motto":"Knowledge · Discipline · Excellence","principal_label":"Principal / Headmaster","show_id_back":true,"show_seal":true}'::jsonb,
   notes TEXT DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -386,7 +387,11 @@ ALTER TABLE public.school_licenses
   ADD COLUMN IF NOT EXISTS website TEXT DEFAULT '',
   ADD COLUMN IF NOT EXISTS admin_email TEXT DEFAULT '',
   ADD COLUMN IF NOT EXISTS supabase_url TEXT DEFAULT '',
-  ADD COLUMN IF NOT EXISTS supabase_anon_key TEXT DEFAULT '';
+  ADD COLUMN IF NOT EXISTS supabase_anon_key TEXT DEFAULT '',
+  ADD COLUMN IF NOT EXISTS template_settings JSONB DEFAULT '{"id_card_template":"royal_navy","marksheet_template":"imperial_gold","academic_session":"2026-27","school_motto":"Knowledge · Discipline · Excellence","principal_label":"Principal / Headmaster","show_id_back":true,"show_seal":true}'::jsonb;
+
+ALTER TABLE public.developer_controls
+  ADD COLUMN IF NOT EXISTS template_settings JSONB DEFAULT '{"id_card_template":"royal_navy","marksheet_template":"imperial_gold","academic_session":"2026-27","school_motto":"Knowledge · Discipline · Excellence","principal_label":"Principal / Headmaster","show_id_back":true,"show_seal":true}'::jsonb;
 
 -- 3.3 Append-Only Owner & Safety Audit Log
 CREATE TABLE IF NOT EXISTS public.developer_audit_logs (

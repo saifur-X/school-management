@@ -137,6 +137,7 @@ function ActivatePortalInner() {
           {
             supabaseUrl: verifiedLicense.supabase_url,
             supabaseAnonKey: verifiedLicense.supabase_anon_key,
+            clientCode: verifiedLicense.client_code,
           }
         );
       }

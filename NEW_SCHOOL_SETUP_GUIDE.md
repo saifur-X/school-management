@@ -44,7 +44,8 @@ Prottek school nijer **School Code** (ba direct link `/login?school=CODE`) diye 
 2. **Ekta matro Master SQL run korun:**
    - Notun project-er **SQL Editor → New Query**-te paste kore **Run** korun: **`supabase_NEW_SCHOOL_FULL_SETUP.sql`**
    - *(Sob 17-ta table, trigger, fast index & RLS 1 click-ei ready!)*
-3. **Auth & Public Key nin:**
+3. **Auth, Redirect URL & Public Key nin:**
+   - **Authentication → URL Configuration**: **Site URL** change kore `http://localhost:3000`-er bodole apnar live website din (e.g. `https://school-management-eight-alpha.vercel.app`) ar **Redirect URLs**-e `https://school-management-eight-alpha.vercel.app/**` add korun! *(Na hole Gmail confirmation link click korle `localhost:3000` error dekhabe!)*
    - **Authentication → Providers → Email**: instant login chaile **"Confirm email"** **OFF** korun.
    - **Project Settings → API** theke copy korun:
      - **Project URL** (`https://xxxx.supabase.co`)

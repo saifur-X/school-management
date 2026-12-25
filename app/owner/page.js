@@ -7,7 +7,7 @@ import {
   AlertCircle, CheckCircle2, Building2, Users, Sliders, Database,
   Activity, Download, Upload, Copy, Check, Plus, Trash2, Edit,
   RotateCcw, RefreshCw, PhoneCall, Mail, Clock, FileJson, Save,
-  MessageCircle, ExternalLink, LogOut, Sparkles, AlertTriangle, UserPlus, Globe,
+  MessageCircle, ExternalLink, LogOut, Sparkles, AlertTriangle, UserPlus, Globe, Palette,
 } from 'lucide-react';
 import {
   supabase,
@@ -21,6 +21,14 @@ import {
 import { normalizeImageUrl, isGoogleDriveUrl, handleImgError } from '../../lib/imageUrl';
 import ThemeToggle from '../../components/ThemeToggle';
 import SystemResetModal from '../../components/SystemResetModal';
+import { IdCardTemplatePicker } from '../../components/IdCardDesign';
+import { MarksheetTemplatePicker } from '../../components/MarksheetDesign';
+import {
+  DEFAULT_TEMPLATE_SETTINGS,
+  getIdTemplate,
+  getMarksheetTemplate,
+  writeCachedTemplateSettings,
+} from '../../lib/templates';
 import {
   DEFAULT_DEVELOPER_CONTROLS,
   DEFAULT_ENABLED_MODULES,
@@ -93,6 +101,7 @@ function makeEmptyLicenseDraft() {
     admin_email: '',
     supabase_url: '',
     supabase_anon_key: '',
+    template_settings: { ...DEFAULT_TEMPLATE_SETTINGS },
     plan: 'Pro',
     price: '',
     status: 'pending_activation',
@@ -531,6 +540,7 @@ export default function OwnerPanelPage() {
       const res = await provisionSchoolAdminAuth(credEmail, credPass, {
         supabaseUrl: handoverLicense.supabase_url,
         supabaseAnonKey: handoverLicense.supabase_anon_key,
+        clientCode: handoverLicense.client_code,
       });
       setCredResult(res);
       if (res.status === 'ready' || res.status === 'confirm_needed' || res.status === 'exists') {
@@ -861,7 +871,7 @@ export default function OwnerPanelPage() {
           onClick={() => setHandoverLicense(null)}
         >
           <div
-            className="editorial-panel rounded-2xl max-w-xl w-full overflow-hidden shadow-elevated animate-fade-in max-h-[92vh] flex flex-col"
+            className="editorial-panel rounded-2xl max-w-xl w-full overflow-hidden shadow-elevated modal-spring-in max-h-[92vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#0E1F1C] text-white px-6 py-4 flex items-center justify-between shrink-0">
@@ -1075,7 +1085,7 @@ export default function OwnerPanelPage() {
                   </div>
 
                   <p className="text-[10.5px] text-ink-muted leading-relaxed">
-                    <strong>Tip:</strong> In Supabase → Authentication → Providers → Email, turn OFF <em>&quot;Confirm email&quot;</em> for instant login after account creation — or click <em>Confirm User</em> manually if left ON.
+                    <strong>Tip:</strong> In Supabase → Authentication → <em>URL Configuration</em>, set <strong>Site URL</strong> to your live website (never <code>localhost:3000</code>) and add <code>https://your-site/**</code> to Redirect URLs. Under <em>Providers → Email</em>, turn OFF <em>&quot;Confirm email&quot;</em> for instant login without Gmail verification!
                   </p>
                 </>
               )}
@@ -1199,51 +1209,88 @@ export default function OwnerPanelPage() {
         )}
 
         {/* ================= OVERVIEW TAB ================= */}
-        {tab === 'overview' && (
-          <div className="space-y-5 animate-fade-in">
+        {tab === 'overview' && (() => {
+          const totalClients = Math.max(licenses.length, 1);
+          const activePct = Math.round((activeClients / totalClients) * 100);
+          const pendingPct = Math.round((pendingClients / totalClients) * 100);
+          const otherClients = Math.max(0, licenses.length - activeClients - pendingClients);
+          const otherPct = Math.max(0, 100 - activePct - pendingPct);
+          return (
+          <div className="space-y-5 tab-content-in">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="editorial-panel rounded-2xl p-5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Sold Client Schools</p>
-                <p className="text-2xl font-bold text-ink mt-1 tabular-nums">{licenses.length}</p>
-                <p className="text-[11px] text-ink-secondary mt-0.5">{activeClients} active · {pendingClients} pending</p>
+              <div style={{ '--stagger': 0 }} className="stagger-item editorial-panel kpi-card-pro rounded-2xl p-5">
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Sold Client Schools</p>
+                  <span className="p-1.5 rounded-lg bg-accent-soft text-accent"><Building2 size={14} /></span>
+                </div>
+                <p className="text-3xl font-extrabold text-ink mt-2 tabular-nums">{licenses.length}</p>
+                <p className="text-[11px] text-ink-secondary mt-1">{activeClients} active · {pendingClients} pending</p>
               </div>
-              <div className="editorial-panel rounded-2xl p-5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Total License Value</p>
-                <p className="text-2xl font-bold text-ink mt-1 tabular-nums">₹{totalSales.toLocaleString('en-IN')}</p>
-                <p className="text-[11px] text-ink-secondary mt-0.5">Across registered schools</p>
+              <div style={{ '--stagger': 1 }} className="stagger-item editorial-panel kpi-card-pro rounded-2xl p-5">
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Total License Value</p>
+                  <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700"><Sparkles size={14} /></span>
+                </div>
+                <p className="text-3xl font-extrabold text-ink mt-2 tabular-nums">₹{totalSales.toLocaleString('en-IN')}</p>
+                <p className="text-[11px] text-ink-secondary mt-1">Across registered schools</p>
               </div>
-              <div className="editorial-panel rounded-2xl p-5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">This Portal Status</p>
-                <p className="text-xl font-bold text-accent mt-1 capitalize">{effectiveStatus.replace('_', ' ')}</p>
-                <p className="text-[11px] font-mono text-ink-secondary mt-0.5">{devConfig.client_code} · {devConfig.license_plan}</p>
+              <div style={{ '--stagger': 2 }} className="stagger-item editorial-panel kpi-card-pro rounded-2xl p-5">
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">This Portal Status</p>
+                  <span className="p-1.5 rounded-lg bg-accent-soft text-accent"><ShieldCheck size={14} /></span>
+                </div>
+                <p className="text-2xl font-extrabold text-accent mt-2 capitalize">{effectiveStatus.replace('_', ' ')}</p>
+                <p className="text-[11px] font-mono text-ink-secondary mt-1">{devConfig.client_code} · {devConfig.license_plan}</p>
               </div>
-              <div className="editorial-panel rounded-2xl p-5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Live DB Records</p>
-                <p className="text-2xl font-bold text-ink mt-1 tabular-nums">{totalDbRows.toLocaleString('en-IN')}</p>
-                <p className="text-[11px] text-ink-secondary mt-0.5">{BACKUP_TABLES.length} tables monitored</p>
+              <div style={{ '--stagger': 3 }} className="stagger-item editorial-panel kpi-card-pro rounded-2xl p-5">
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Live DB Records</p>
+                  <span className="p-1.5 rounded-lg bg-accent-soft text-accent"><Database size={14} /></span>
+                </div>
+                <p className="text-3xl font-extrabold text-ink mt-2 tabular-nums">{totalDbRows.toLocaleString('en-IN')}</p>
+                <p className="text-[11px] text-ink-secondary mt-1">{BACKUP_TABLES.length} tables monitored</p>
               </div>
             </div>
 
+            {/* Client Portfolio Status Bar */}
+            {licenses.length > 0 && (
+              <div style={{ '--stagger': 4 }} className="stagger-item editorial-panel rounded-2xl p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <p className="font-bold text-ink">Client Portfolio Health</p>
+                  <div className="flex items-center gap-3 text-[11px] text-ink-secondary">
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-emerald-600" /> Active ({activeClients})</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Pending ({pendingClients})</span>
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Paused ({otherClients})</span>
+                  </div>
+                </div>
+                <div className="h-3 w-full rounded-full bg-surface-muted overflow-hidden flex">
+                  {activePct > 0 && <div className="h-full bg-emerald-600 meter-grow" style={{ width: `${activePct}%` }} />}
+                  {pendingPct > 0 && <div className="h-full bg-amber-500 meter-grow" style={{ width: `${pendingPct}%` }} />}
+                  {otherPct > 0 && <div className="h-full bg-rose-500 meter-grow" style={{ width: `${otherPct}%` }} />}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="editorial-panel rounded-2xl p-5 flex flex-col justify-between gap-4">
+              <div style={{ '--stagger': 5 }} className="stagger-item editorial-panel rounded-2xl p-6 flex flex-col justify-between gap-4">
                 <div>
                   <h2 className="text-base font-bold text-ink">Quick Sell &amp; Onboard Flow</h2>
-                  <ol className="text-xs text-ink-secondary space-y-1.5 mt-2 list-decimal list-inside">
-                    <li>Click <strong>Onboard New School</strong> to generate a unique <strong>License Key</strong>.</li>
-                    <li>Send the auto-generated <strong>WhatsApp Handover Kit</strong> containing the <code>/activate?key=...</code> link.</li>
-                    <li>School activates in 1 minute &amp; signs in with their separate <strong>School Admin</strong> credentials.</li>
+                  <ol className="text-xs text-ink-secondary space-y-2 mt-2.5 list-decimal list-inside leading-relaxed">
+                    <li>Click <strong>Onboard New School</strong> to enter details, pick <strong>ID &amp; Marksheet templates</strong> &amp; link its Free Supabase DB.</li>
+                    <li>Send the auto-generated <strong>WhatsApp Handover Kit</strong> with School Code, License Key &amp; <code>/login?school=CODE</code>.</li>
+                    <li>School activates in 1 minute &amp; signs in with its own isolated Admin credentials.</li>
                   </ol>
                 </div>
                 <button
                   type="button"
                   onClick={() => { setTab('clients'); setEditingLicense(makeEmptyLicenseDraft()); }}
-                  className="btn-primary py-2.5 text-xs flex items-center justify-center gap-1.5"
+                  className="btn-primary py-3 text-xs flex items-center justify-center gap-1.5"
                 >
                   <Plus size={14} /> Onboard New School Client
                 </button>
               </div>
 
-              <div className="editorial-panel rounded-2xl p-5">
+              <div style={{ '--stagger': 6 }} className="stagger-item editorial-panel rounded-2xl p-6">
                 <div className="flex items-center justify-between mb-3">
                   <h2 className="text-base font-bold text-ink">Database Safety Counts</h2>
                   <button
@@ -1257,7 +1304,7 @@ export default function OwnerPanelPage() {
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {BACKUP_TABLES.slice(0, 9).map((t) => (
-                    <div key={t.name} className="rounded-lg bg-surface-muted border border-line-subtle px-2.5 py-2 flex justify-between items-center text-[11px]">
+                    <div key={t.name} className="rounded-xl bg-surface-muted border border-line-subtle px-3 py-2 flex justify-between items-center text-[11px] hover:border-accent/30 transition">
                       <span className="truncate text-ink-secondary">{t.label}</span>
                       <span className="font-bold text-ink ml-2 tabular-nums">
                         {typeof healthCounts[t.name] === 'number' ? healthCounts[t.name] : '—'}
@@ -1268,11 +1315,12 @@ export default function OwnerPanelPage() {
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ================= CLIENTS & LICENSE KEYS TAB ================= */}
         {tab === 'clients' && (
-          <div className="space-y-5 animate-fade-in">
+          <div className="space-y-5 tab-content-in">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-xl font-bold text-ink">Client Schools &amp; License Keys</h1>
@@ -1663,6 +1711,65 @@ export default function OwnerPanelPage() {
                   )}
                 </div>
 
+                {/* School-Wise ID Card & Marksheet Templates */}
+                <div className="space-y-3.5 pt-3 border-t border-line-subtle rounded-xl bg-accent-soft/35 p-4 border border-accent/20">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-ink flex items-center gap-1.5">
+                      <Palette size={14} className="text-accent" /> School-Wise Document Templates (ID Card &amp; Marksheet)
+                    </p>
+                    <input
+                      type="text"
+                      value={editingLicense.template_settings?.academic_session || '2026-27'}
+                      onChange={(e) =>
+                        setEditingLicense({
+                          ...editingLicense,
+                          template_settings: {
+                            ...DEFAULT_TEMPLATE_SETTINGS,
+                            ...(editingLicense.template_settings || {}),
+                            academic_session: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="Session 2026-27"
+                      className="input-editorial py-1.5 px-3 text-xs font-mono font-bold w-32 bg-surface"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold text-ink-secondary">ID Card Style (CR80 Single &amp; Bulk 9/A4)</p>
+                    <IdCardTemplatePicker
+                      compact
+                      value={editingLicense.template_settings?.id_card_template || DEFAULT_TEMPLATE_SETTINGS.id_card_template}
+                      onChange={(id) =>
+                        setEditingLicense({
+                          ...editingLicense,
+                          template_settings: {
+                            ...DEFAULT_TEMPLATE_SETTINGS,
+                            ...(editingLicense.template_settings || {}),
+                            id_card_template: id,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-semibold text-ink-secondary">Marksheet &amp; Broadsheet Style (A4 Landscape)</p>
+                    <MarksheetTemplatePicker
+                      compact
+                      value={editingLicense.template_settings?.marksheet_template || DEFAULT_TEMPLATE_SETTINGS.marksheet_template}
+                      onChange={(id) =>
+                        setEditingLicense({
+                          ...editingLicense,
+                          template_settings: {
+                            ...DEFAULT_TEMPLATE_SETTINGS,
+                            ...(editingLicense.template_settings || {}),
+                            marksheet_template: id,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+
                 <div>
                   <p className="text-xs font-bold text-ink mb-2">Modules &amp; Permissions Included in This School&apos;s Package</p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
@@ -1725,7 +1832,7 @@ export default function OwnerPanelPage() {
                     ? `${window.location.origin}/login?school=${encodeURIComponent(lic.client_code || '')}`
                     : `/login?school=${encodeURIComponent(lic.client_code || '')}`;
                   return (
-                  <div key={lic.license_key} className="editorial-panel rounded-2xl p-5 space-y-3.5">
+                  <div key={lic.license_key} className="editorial-panel kpi-card-pro rounded-2xl p-5 space-y-3.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-3 min-w-0">
                         {lic.logo_url ? (
@@ -1796,6 +1903,24 @@ export default function OwnerPanelPage() {
                       <p>Profile Edit: <strong className={lic.enabled_modules?.profile_edit === true ? 'text-emerald-700' : 'text-ink-muted'}>{lic.enabled_modules?.profile_edit === true ? 'Allowed' : 'Locked'}</strong></p>
                       <p>Price: <strong className="text-ink">₹{Number(lic.price || 0).toLocaleString('en-IN')}</strong></p>
                       <p>Activations: <strong className="text-ink">{lic.activation_count || 0}</strong></p>
+                      <p className="col-span-2 flex flex-wrap items-center gap-1.5 pt-1">
+                        {(() => {
+                          const idT = getIdTemplate(lic.template_settings?.id_card_template);
+                          const msT = getMarksheetTemplate(lic.template_settings?.marksheet_template);
+                          return (
+                            <>
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-surface-muted border border-line-subtle text-ink">
+                                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: idT.primary }} />
+                                ID: {idT.name}
+                              </span>
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-surface-muted border border-line-subtle text-ink">
+                                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: msT.accent }} />
+                                MS: {msT.name}
+                              </span>
+                            </>
+                          );
+                        })()}
+                      </p>
                     </div>
 
                     <div className="flex flex-wrap gap-2 pt-3 border-t border-line-subtle">
@@ -1878,7 +2003,7 @@ export default function OwnerPanelPage() {
 
         {/* ================= THIS SCHOOL REGISTRATION TAB ================= */}
         {tab === 'registration' && (
-          <form onSubmit={handleSaveThisSchool} className="editorial-panel rounded-2xl p-6 sm:p-8 space-y-5 animate-fade-in">
+          <form onSubmit={handleSaveThisSchool} className="editorial-panel rounded-2xl p-6 sm:p-8 space-y-5 tab-content-in">
             <div className="pb-3 border-b border-line-subtle flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h1 className="text-lg font-bold text-ink">This Portal&apos;s Official School Registration</h1>
@@ -1946,7 +2071,7 @@ export default function OwnerPanelPage() {
                 `Software brand "${normalizedBrand.software_name}" & license: ${normalizedBrand.license_plan} · ${normalizedBrand.license_status}${normalizedBrand.maintenance_mode ? ' · Maintenance ON' : ''}`
               );
             }}
-            className="space-y-5 animate-fade-in"
+            className="space-y-5 tab-content-in"
           >
             {/* Software Brand Card */}
             <div className="editorial-panel rounded-2xl p-6 space-y-4">
@@ -2124,7 +2249,7 @@ export default function OwnerPanelPage() {
 
         {/* ================= BACKUP & SECURITY TAB ================= */}
         {tab === 'backup' && (
-          <div className="space-y-5 animate-fade-in">
+          <div className="space-y-5 tab-content-in">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="editorial-panel rounded-2xl p-6 space-y-4">
                 <div>

@@ -9,8 +9,15 @@ import Link from 'next/link';
 import ViewModeToggle, { useViewMode } from '../../components/ViewModeToggle';
 import ThemeToggle from '../../components/ThemeToggle';
 import {
-  ArrowLeft, Printer, X, Save, CheckCircle2, AlertCircle, Loader2, Award, FileSpreadsheet, ShieldAlert,
+  ArrowLeft, Printer, X, Save, CheckCircle2, AlertCircle, Loader2, Award, FileSpreadsheet, ShieldAlert, Palette,
 } from 'lucide-react';
+import { MarksheetCard, MarksheetTemplatePicker } from '../../components/MarksheetDesign';
+import {
+  DEFAULT_TEMPLATE_SETTINGS,
+  getMarksheetTemplate,
+  readCachedTemplateSettings,
+  saveSchoolTemplateSettings,
+} from '../../lib/templates';
 
 export default function MarkEntryPage() {
   const [authorized, setAuthorized] = useState(false);
@@ -23,6 +30,7 @@ export default function MarkEntryPage() {
   const [subjects, setSubjects] = useState([]);
   const [marks, setMarks] = useState({});
   const [school, setSchool] = useState({});
+  const [templateSettings, setTemplateSettings] = useState(DEFAULT_TEMPLATE_SETTINGS);
   const [printData, setPrintData] = useState(null);
   const [broadsheetOpen, setBroadsheetOpen] = useState(false);
   const [loadingClass, setLoadingClass] = useState(false);
@@ -30,6 +38,10 @@ export default function MarkEntryPage() {
   const [saveStatus, setSaveStatus] = useState('');
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
   const toastTimerRef = useRef(null);
+
+  useEffect(() => {
+    setTemplateSettings(readCachedTemplateSettings());
+  }, []);
 
   const router = useRouter();
   const { viewMode, setViewMode, isMobileView, screenIsMobile } = useViewMode();
@@ -363,7 +375,7 @@ export default function MarkEntryPage() {
           .marksheet-print-overlay { position: static !important; inset: auto !important; width: 100% !important; height: auto !important; min-height: 0 !important; overflow: visible !important; padding: 0 !important; margin: 0 !important; display: block !important; background: #ffffff !important; }
           .print-wrapper { width: 100% !important; height: auto !important; margin: 0 !important; padding: 0 !important; display: block !important; page-break-inside: avoid !important; break-inside: avoid !important; }
           .print-wrapper:not(:last-child) { page-break-after: always !important; break-after: page !important; }
-          .print-card { width: 100% !important; max-width: 100% !important; min-height: 185mm !important; height: auto !important; border: 3px solid #0E1F1C !important; border-radius: 10px !important; padding: 14px 18px !important; box-sizing: border-box !important; box-shadow: none !important; margin: 0 !important; display: flex !important; flex-direction: column !important; justify-content: space-between !important; }
+          .print-card { width: 100% !important; max-width: 100% !important; min-height: 185mm !important; height: auto !important; border-radius: 10px !important; box-sizing: border-box !important; box-shadow: none !important; margin: 0 !important; display: flex !important; flex-direction: column !important; justify-content: space-between !important; }
         }
       ` }} />
 
@@ -380,208 +392,158 @@ export default function MarkEntryPage() {
         </div>
       )}
 
-      {/* PRINT MARKSHEET OVERLAY */}
-      {printData && (
-        <div className="marksheet-print-overlay fixed inset-0 bg-slate-950/75 text-slate-900 z-50 overflow-y-auto p-4 print:p-0 print:bg-white print:overflow-visible flex flex-col items-center">
-          <div className="max-w-5xl w-full flex justify-between items-center mb-4 no-print">
-            <button onClick={() => setPrintData(null)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
-              <X size={15} /> Close Preview
-            </button>
-            <button onClick={() => window.print()} className="btn-primary px-5 py-2.5 text-xs flex items-center gap-2">
-              <Printer size={15} /> Print / Save PDF
-            </button>
+      {/* PRINT MARKSHEET OVERLAY (5 School-Wise Professional A4 Landscape Templates) */}
+      {printData && (() => {
+        const portalOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://ims-school.app';
+        return (
+          <div className="marksheet-print-overlay fixed inset-0 bg-[#0E1F1C]/88 backdrop-blur-md text-slate-900 z-50 overflow-y-auto p-4 print:p-0 print:bg-white print:overflow-visible flex flex-col items-center">
+            <div className="max-w-5xl w-full mb-4 no-print bg-surface/95 backdrop-blur rounded-2xl border border-line-subtle p-3.5 shadow-xl space-y-2.5 modal-spring-in">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <button onClick={() => setPrintData(null)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
+                  <X size={15} /> Close Preview
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await saveSchoolTemplateSettings(templateSettings, school?.client_code || '');
+                      setTemplateSettings(res.settings);
+                      showToast('Marksheet template saved as school default!');
+                    }}
+                    className="btn-outline-forest px-3.5 py-2 text-xs flex items-center gap-1.5"
+                  >
+                    <Save size={13} /> Save Default
+                  </button>
+                  <button onClick={() => window.print()} className="btn-primary px-5 py-2 text-xs flex items-center gap-2">
+                    <Printer size={15} /> Print / Save PDF ({printData.length})
+                  </button>
+                </div>
+              </div>
+              <MarksheetTemplatePicker
+                value={templateSettings.marksheet_template}
+                onChange={(id) => setTemplateSettings((prev) => ({ ...prev, marksheet_template: id }))}
+                compact
+              />
+            </div>
+
+            {printData.map((st) => {
+              const m = marks[st.id] || {};
+              const summary = computeStudentSummary(st.id);
+              const rankText = classRankMap[st.id] ? toOrdinal(classRankMap[st.id]) : '-';
+              return (
+                <div key={st.id} className="keep-light print-wrapper mb-8 print:mb-0 max-w-5xl w-full">
+                  <MarksheetCard
+                    school={school}
+                    student={st}
+                    subjects={subjects}
+                    marks={m}
+                    summary={summary}
+                    examName={examName}
+                    rankText={rankText}
+                    templateId={templateSettings.marksheet_template}
+                    session={templateSettings.academic_session}
+                    motto={templateSettings.school_motto}
+                    showSeal={templateSettings.show_seal}
+                    principalLabel={templateSettings.principal_label}
+                    portalUrl={portalOrigin}
+                    calculateGrade={calculateGrade}
+                  />
+                </div>
+              );
+            })}
           </div>
+        );
+      })()}
 
-          {printData.map((st) => {
-            const m = marks[st.id] || {};
-            const summary = computeStudentSummary(st.id);
-
-            return (
-              <div key={st.id} className="keep-light print-wrapper bg-white mb-8 print:mb-0">
-                <div className="print-card relative overflow-hidden bg-white border-4 border-[#0E1F1C] p-6 rounded-xl shadow-xl flex flex-col justify-between max-w-5xl w-full">
-                  {school.logo_url && (
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
-                      <img
-                        src={normalizeImageUrl(school.logo_url, 600)}
-                        referrerPolicy="no-referrer"
-                        onError={handleImgError(school.logo_url, false)}
-                        alt=""
-                        aria-hidden="true"
-                        className="w-72 h-72 object-contain opacity-[0.07] select-none"
-                      />
-                    </div>
-                  )}
-                  <div className="relative z-10">
-                    <div className="flex flex-col items-center text-center border-b-2 border-[#0E1F1C] pb-2.5 mb-3">
-                      {school.logo_url && (
-                        <img
-                          src={normalizeImageUrl(school.logo_url, 600)}
-                          referrerPolicy="no-referrer"
-                          onError={handleImgError(school.logo_url, false)}
-                          className="w-14 h-14 object-contain mb-1.5 rounded-xl"
-                          alt="Logo"
-                        />
-                      )}
-                      <h2 className="text-2xl font-extrabold uppercase tracking-wider text-[#0E1F1C] leading-tight">
-                        {school.school_name || 'SCHOOL MANAGEMENT SYSTEM'}
-                      </h2>
-                      <p className="text-[11px] font-medium text-slate-600 mt-0.5">
-                        {school.address} {school.phone ? `| Contact: ${school.phone}` : ''}
-                      </p>
-                      <div className="mt-1.5 inline-block bg-[#0E1F1C] text-white font-bold px-4 py-0.5 rounded-full text-[11px] uppercase tracking-wider">
-                        OFFICIAL ACADEMIC TRANSCRIPT — {examName}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 text-[11px] mb-3 bg-[#F3F5F7] p-3 rounded-lg border border-slate-300">
-                      <p><strong>Student Name:</strong> {st.name}</p>
-                      <p><strong>Roll No:</strong> #{st.roll_no}</p>
-                      <p><strong>Class:</strong> {st.student_class}</p>
-                      <p><strong>Father&apos;s Name:</strong> {st.father_name || 'N/A'}</p>
-                      <p><strong>Date of Birth:</strong> {st.dob || 'N/A'}</p>
-                      <p><strong>Student ID:</strong> {st.unique_id || 'N/A'}</p>
-                    </div>
-
-                    <table className="w-full text-left text-[11px] border-collapse border border-slate-900 mb-3">
+      {/* MASTER BROADSHEET PRINT OVERLAY (Themed by School's Chosen Marksheet Template) */}
+      {broadsheetOpen && (() => {
+        const bsTpl = getMarksheetTemplate(templateSettings.marksheet_template);
+        return (
+          <div className="marksheet-print-overlay fixed inset-0 bg-[#0E1F1C]/88 backdrop-blur-md text-slate-900 z-50 overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
+            <div className="max-w-6xl w-full mb-4 no-print bg-surface/95 backdrop-blur rounded-2xl border border-line-subtle p-3.5 shadow-xl space-y-2.5 modal-spring-in">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <button onClick={() => setBroadsheetOpen(false)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
+                  <X size={15} /> Close Broadsheet
+                </button>
+                <button onClick={() => window.print()} className="btn-primary px-5 py-2 text-xs flex items-center gap-2">
+                  <Printer size={15} /> Print / Save Broadsheet PDF
+                </button>
+              </div>
+              <MarksheetTemplatePicker
+                value={templateSettings.marksheet_template}
+                onChange={(id) => setTemplateSettings((prev) => ({ ...prev, marksheet_template: id }))}
+                compact
+              />
+            </div>
+            <div className="keep-light print-wrapper max-w-6xl w-full">
+              <div
+                className="print-card relative overflow-hidden p-6 rounded-xl shadow-xl print:shadow-none w-full"
+                style={{ backgroundColor: bsTpl.paper, border: `3px solid ${bsTpl.primary}` }}
+              >
+                {school.logo_url && (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                    <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="" className="w-72 h-72 object-contain opacity-[0.06]" />
+                  </div>
+                )}
+                <div className="relative z-10">
+                  <div className="text-center border-b-2 pb-3 mb-4" style={{ borderBottomColor: bsTpl.primary }}>
+                    <h2 className="text-xl font-extrabold uppercase tracking-wide" style={{ color: bsTpl.primary }}>
+                      {school.school_name || 'i MS SCHOOL'}
+                    </h2>
+                    <p className="text-xs font-bold uppercase tracking-wider mt-0.5" style={{ color: bsTpl.accent }}>
+                      MASTER TABULATION / BROADSHEET REGISTER — {selectedClass} · {examName} ({templateSettings.academic_session})
+                    </p>
+                  </div>
+                  <div className="rounded-lg overflow-hidden border" style={{ borderColor: bsTpl.primary }}>
+                    <table className="w-full text-[11px] border-collapse">
                       <thead>
-                        <tr className="bg-[#E6F4F1] text-[#0E1F1C] border-b border-slate-900">
-                          <th className="p-2 border-r border-slate-900">Subject</th>
-                          <th className="p-2 border-r border-slate-900 text-center">Oral (Max)</th>
-                          <th className="p-2 border-r border-slate-900 text-center">Oral (Obt)</th>
-                          <th className="p-2 border-r border-slate-900 text-center">Theory (Max)</th>
-                          <th className="p-2 border-r border-slate-900 text-center">Theory (Obt)</th>
-                          <th className="p-2 border-r border-slate-900 text-center">Total (Obt / Max)</th>
-                          <th className="p-2 text-center">Grade</th>
+                        <tr className="text-white" style={{ backgroundColor: bsTpl.primary }}>
+                          <th className="p-2 border-r border-white/15 text-center">Roll</th>
+                          <th className="p-2 border-r border-white/15 text-left">Student Name</th>
+                          {subjects.map((sub, i) => (
+                            <th key={i} className="p-2 border-r border-white/15 text-center">{sub.name}</th>
+                          ))}
+                          <th className="p-2 border-r border-white/15 text-center">Total</th>
+                          <th className="p-2 border-r border-white/15 text-center">%</th>
+                          <th className="p-2 border-r border-white/15 text-center">Grade</th>
+                          <th className="p-2 text-center">Rank</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {subjects.map((sub, idx) => {
-                          const oralMax = Number(sub.oral) || 0;
-                          const theoryMax = Number(sub.theory) || 0;
-                          const subMax = oralMax + theoryMax;
-                          const oral = Number(m[`${sub.name}_oral`]) || 0;
-                          const theory = Number(m[`${sub.name}_theory`]) || 0;
-                          const total = oral + theory;
-                          const subPct = subMax > 0 ? (total / subMax) * 100 : 0;
+                        {students.map((st, rIdx) => {
+                          const m = marks[st.id] || {};
+                          const sum = computeStudentSummary(st.id);
+                          const r = classRankMap[st.id];
                           return (
-                            <tr key={idx} className="border-b border-slate-900">
-                              <td className="p-2 border-r border-slate-900 font-bold">{sub.name}</td>
-                              <td className="p-2 border-r border-slate-900 text-center tnum">{oralMax}</td>
-                              <td className="p-2 border-r border-slate-900 text-center font-medium tnum">{oral}</td>
-                              <td className="p-2 border-r border-slate-900 text-center tnum">{theoryMax}</td>
-                              <td className="p-2 border-r border-slate-900 text-center font-medium tnum">{theory}</td>
-                              <td className="p-2 border-r border-slate-900 text-center font-black tnum">{total} / {subMax}</td>
-                              <td className="p-2 text-center font-black text-[#0E1F1C]">{calculateGrade(subPct)}</td>
+                            <tr key={st.id} style={{ backgroundColor: rIdx % 2 === 1 ? bsTpl.tint : '#FFFFFF', borderTop: '1px solid rgba(15,23,42,0.12)' }}>
+                              <td className="p-1.5 border-r border-slate-200 text-center font-bold tnum">#{st.roll_no}</td>
+                              <td className="p-1.5 border-r border-slate-200 font-bold text-slate-900">{st.name}</td>
+                              {subjects.map((sub, i) => {
+                                const tot = (Number(m[`${sub.name}_oral`]) || 0) + (Number(m[`${sub.name}_theory`]) || 0);
+                                return <td key={i} className="p-1.5 border-r border-slate-200 text-center tnum">{tot}</td>;
+                              })}
+                              <td className="p-1.5 border-r border-slate-200 text-center font-black tnum" style={{ color: bsTpl.primary }}>{sum.grandTotal}/{sum.maxTotal}</td>
+                              <td className="p-1.5 border-r border-slate-200 text-center tnum">{sum.percentage.toFixed(1)}%</td>
+                              <td className="p-1.5 border-r border-slate-200 text-center font-black">{sum.grade}</td>
+                              <td className={`p-1.5 text-center font-black ${r ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                {r ? toOrdinal(r) : 'FAIL'}
+                              </td>
                             </tr>
                           );
                         })}
                       </tbody>
                     </table>
-
-                    <div className="grid grid-cols-5 gap-2 bg-[#F3F5F7] p-3 rounded-lg border border-slate-300 text-[11px]">
-                      <p><strong>Grand Total:</strong> {summary.grandTotal} / {summary.maxTotal}</p>
-                      <p><strong>Percentage:</strong> {summary.percentage.toFixed(1)}%</p>
-                      <p><strong>Final Grade:</strong> <span className="font-black">{summary.grade}</span></p>
-                      <p><strong>Class Rank:</strong> <span className="text-[#0A5A4D] font-black">{classRankMap[st.id] ? toOrdinal(classRankMap[st.id]) : '-'}</span></p>
-                      <p>
-                        <strong>Result:</strong>{' '}
-                        <span className={`font-black ${summary.passed ? 'text-emerald-700' : 'text-rose-700'}`}>
-                          {summary.passed ? 'PASSED' : 'NEEDS IMPROVEMENT'}
-                        </span>
-                      </p>
-                    </div>
                   </div>
-
-                  <div className="text-center pt-2 border-t border-dashed border-slate-400 mt-3 flex justify-between items-end px-10">
-                    <div className="text-center">
-                      <div className="w-32 border-b border-slate-900 mb-1"></div>
-                      <p className="text-[10px] text-slate-600 font-bold">Class Teacher</p>
-                    </div>
-                    <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-2">Computer-generated academic record</p>
-                    <div className="text-center">
-                      <div className="w-32 border-b border-slate-900 mb-1"></div>
-                      <p className="text-[10px] text-slate-600 font-bold">Principal Signature</p>
-                    </div>
+                  <div className="flex justify-between items-end pt-10 px-8 text-[11px] font-bold text-slate-700">
+                    <span className="border-t border-slate-800 pt-1 px-4">Class Teacher</span>
+                    <span className="border-t border-slate-800 pt-1 px-4">{templateSettings.principal_label}</span>
                   </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* MASTER BROADSHEET PRINT OVERLAY */}
-      {broadsheetOpen && (
-        <div className="marksheet-print-overlay fixed inset-0 bg-slate-950/75 text-slate-900 z-50 overflow-y-auto p-4 print:p-0 print:bg-white flex flex-col items-center">
-          <div className="max-w-6xl w-full flex justify-between items-center mb-4 no-print">
-            <button onClick={() => setBroadsheetOpen(false)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
-              <X size={15} /> Close Broadsheet
-            </button>
-            <button onClick={() => window.print()} className="btn-primary px-5 py-2.5 text-xs flex items-center gap-2">
-              <Printer size={15} /> Print / Save Broadsheet PDF
-            </button>
-          </div>
-          <div className="keep-light print-wrapper bg-white max-w-6xl w-full">
-            <div className="print-card relative overflow-hidden bg-white border-4 border-[#0E1F1C] p-6 rounded-xl shadow-xl w-full">
-              {school.logo_url && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
-                  <img src={normalizeImageUrl(school.logo_url, 600)} referrerPolicy="no-referrer" onError={handleImgError(school.logo_url, false)} alt="" className="w-72 h-72 object-contain opacity-[0.07]" />
-                </div>
-              )}
-              <div className="relative z-10">
-                <div className="text-center border-b-2 border-[#0E1F1C] pb-3 mb-4">
-                  <h2 className="text-xl font-extrabold uppercase text-[#0E1F1C]">{school.school_name || 'i MS SCHOOL'}</h2>
-                  <p className="text-xs font-bold text-[#0A5A4D] uppercase tracking-wider mt-0.5">
-                    MASTER TABULATION / BROADSHEET REGISTER — {selectedClass} · {examName}
-                  </p>
-                </div>
-                <table className="w-full text-[11px] border-collapse border border-slate-900">
-                  <thead>
-                    <tr className="bg-[#E6F4F1] text-[#0E1F1C]">
-                      <th className="p-2 border border-slate-900 text-center">Roll</th>
-                      <th className="p-2 border border-slate-900 text-left">Student Name</th>
-                      {subjects.map((sub, i) => (
-                        <th key={i} className="p-2 border border-slate-900 text-center">{sub.name}</th>
-                      ))}
-                      <th className="p-2 border border-slate-900 text-center">Total</th>
-                      <th className="p-2 border border-slate-900 text-center">%</th>
-                      <th className="p-2 border border-slate-900 text-center">Grade</th>
-                      <th className="p-2 border border-slate-900 text-center">Rank</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {students.map((st) => {
-                      const m = marks[st.id] || {};
-                      const sum = computeStudentSummary(st.id);
-                      const r = classRankMap[st.id];
-                      return (
-                        <tr key={st.id}>
-                          <td className="p-1.5 border border-slate-900 text-center font-bold tnum">#{st.roll_no}</td>
-                          <td className="p-1.5 border border-slate-900 font-bold">{st.name}</td>
-                          {subjects.map((sub, i) => {
-                            const tot = (Number(m[`${sub.name}_oral`]) || 0) + (Number(m[`${sub.name}_theory`]) || 0);
-                            return <td key={i} className="p-1.5 border border-slate-900 text-center tnum">{tot}</td>;
-                          })}
-                          <td className="p-1.5 border border-slate-900 text-center font-black tnum">{sum.grandTotal}/{sum.maxTotal}</td>
-                          <td className="p-1.5 border border-slate-900 text-center tnum">{sum.percentage.toFixed(1)}%</td>
-                          <td className="p-1.5 border border-slate-900 text-center font-black">{sum.grade}</td>
-                          <td className={`p-1.5 border border-slate-900 text-center font-black ${r ? 'text-emerald-700' : 'text-rose-700'}`}>
-                            {r ? toOrdinal(r) : 'FAIL'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                <div className="flex justify-between items-end pt-10 px-8 text-[11px] font-bold text-slate-700">
-                  <span className="border-t border-slate-800 pt-1 px-4">Class Teacher</span>
-                  <span className="border-t border-slate-800 pt-1 px-4">Principal Signature</span>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MAIN INTERFACE */}
       <div className="max-w-7xl mx-auto no-print space-y-5">

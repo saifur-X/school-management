@@ -14,7 +14,7 @@ import {
   Lock, Megaphone, Barcode, CheckCheck, MessageCircle, AlertTriangle, PieChart,
   Sun, Coffee, BookMarked, ShieldAlert, Menu, Image as ImageIcon, Eye, EyeOff, Shield, RotateCcw,
   ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen, AlignJustify, RotateCcw as UndoIcon,
-  LifeBuoy, KeyRound,
+  LifeBuoy, KeyRound, Palette, CalendarDays, DoorOpen, RefreshCw,
 } from 'lucide-react';
 import LiveClock from '../components/LiveClock';
 import DashboardCharts from '../components/DashboardCharts';
@@ -33,6 +33,19 @@ import {
   CertificatePrintModal,
   BulkIdPrintModal,
 } from '../components/V24Modules';
+import { IdCardFront, IdCardBack, IdCardTemplatePicker } from '../components/IdCardDesign';
+import {
+  TemplateStudioPanel,
+  AcademicCalendarPanel,
+  VisitorGatePassPanel,
+  LibraryManagerPanel,
+  BirthdaysWidget,
+} from '../components/NewSchoolFeatures';
+import {
+  DEFAULT_TEMPLATE_SETTINGS,
+  readCachedTemplateSettings,
+  saveSchoolTemplateSettings,
+} from '../lib/templates';
 import {
   PERMISSION_MODULES,
   DEFAULT_TEACHER_PERMISSIONS,
@@ -68,6 +81,8 @@ export default function Dashboard() {
   const [studentSession, setStudentSession] = useState(null);
   const [teacherSession, setTeacherSession] = useState(null);
   const [devConfig, setDevConfig] = useState(DEFAULT_DEVELOPER_CONTROLS);
+  const [templateSettings, setTemplateSettings] = useState(DEFAULT_TEMPLATE_SETTINGS);
+  const [idPreviewFlip, setIdPreviewFlip] = useState(false);
   const [portalUrl, setPortalUrl] = useState('https://eduadmin.vercel.app');
 
   const { viewMode, setViewMode, isMobileView, isDesktopView, screenIsMobile } = useViewMode();
@@ -435,6 +450,10 @@ export default function Dashboard() {
     if (
       teacherSession &&
       activeTab !== 'dashboard' &&
+      activeTab !== 'calendar' &&
+      activeTab !== 'library' &&
+      activeTab !== 'visitors' &&
+      !(activeTab === 'templates' && hasStaffPermission(teacherSession, 'idcard')) &&
       !(activeTab === 'admit_card' && (hasStaffPermission(teacherSession, 'mark_entry') || hasStaffPermission(teacherSession, 'idcard'))) &&
       !(activeTab === 'classroom' && (hasStaffPermission(teacherSession, 'attendance') || hasStaffPermission(teacherSession, 'mark_entry'))) &&
       !(activeTab === 'accounts' && hasStaffPermission(teacherSession, 'erp')) &&
@@ -540,7 +559,11 @@ export default function Dashboard() {
   const fetchDeveloperSettings = async () => {
     try {
       const res = await loadEffectiveSchoolConfig();
-      if (res?.config) setDevConfig(res.config);
+      if (res?.config) {
+        setDevConfig(res.config);
+        const tpl = res.config.template_settings || readCachedTemplateSettings(res.config.client_code || '');
+        if (tpl) setTemplateSettings((prev) => ({ ...prev, ...tpl }));
+      }
     } catch (_) {}
   };
 
@@ -1995,11 +2018,15 @@ export default function Dashboard() {
     { id: 'dashboard', label: teacherSession ? 'Overview & Notices' : 'Overview', icon: LayoutDashboard, perm: null, group: 'Core' },
     { id: 'students', label: 'Students', icon: Users, perm: 'students', group: 'Core' },
     { id: 'attendance', label: 'Attendance', icon: CalendarCheck, perm: 'attendance', group: 'Core' },
+    { id: 'calendar', label: 'Academic Calendar', icon: CalendarDays, perm: null, group: 'Core' },
     { id: 'classroom', label: 'Homework & Timetable', icon: BookOpen, perm: 'classroom', group: 'Academics' },
     { id: 'admit_card', label: 'Exam Admit Cards', icon: FileText, perm: 'admit_card', group: 'Academics' },
     { id: 'idcard', label: 'PVC ID Cards', icon: CreditCard, perm: 'idcard', group: 'Academics' },
+    { id: 'library', label: 'Library', icon: BookMarked, perm: null, group: 'Academics' },
+    { id: 'templates', label: 'Template Studio', icon: Palette, perm: 'idcard', group: 'Academics' },
     { id: 'erp', label: 'Billing & Fees', icon: DollarSign, perm: 'erp', group: 'Finance' },
     { id: 'accounts', label: 'Accounts & Payroll', icon: PieChart, perm: 'accounts', group: 'Finance' },
+    { id: 'visitors', label: 'Gate Pass & Visitors', icon: DoorOpen, perm: null, group: 'Administration' },
     { id: 'staff', label: 'Staff & Teachers', icon: Briefcase, perm: 'staff', group: 'Administration' },
     { id: 'class_mgmt', label: 'Class & Fee Config', icon: Settings, perm: 'class_mgmt', group: 'Administration' },
     { id: 'profile', label: 'School Profile', icon: Building, perm: 'profile', group: 'Administration' },
@@ -2036,6 +2063,9 @@ export default function Dashboard() {
       <PrintModals
         school={school}
         portalUrl={portalUrl}
+        templateSettings={templateSettings}
+        onTemplateChange={setTemplateSettings}
+        clientCode={devConfig.client_code || school.client_code || ''}
         receiptData={receiptData}
         setReceiptData={setReceiptData}
         editingTx={editingTx}
@@ -2064,7 +2094,16 @@ export default function Dashboard() {
       />
 
       <CertificatePrintModal school={school} certModalData={certModalStudent} onClose={() => setCertModalStudent(null)} />
-      <BulkIdPrintModal school={school} portalUrl={portalUrl} bulkIdData={bulkIdData} onClose={() => setBulkIdData(null)} />
+      <BulkIdPrintModal
+        school={school}
+        portalUrl={portalUrl}
+        bulkIdData={bulkIdData}
+        onClose={() => setBulkIdData(null)}
+        templateSettings={templateSettings}
+        onTemplateChange={setTemplateSettings}
+        clientCode={devConfig.client_code || school.client_code || ''}
+        showToast={showToast}
+      />
 
       {!teacherSession && permissionModalStaff && (
         <StaffPermissionsModal
@@ -3021,6 +3060,7 @@ export default function Dashboard() {
                   onSelectCollected={() => can('erp') && openErpMode('paid')}
                   onSelectPending={() => can('erp') && openErpMode('defaulters')}
                 />
+                <BirthdaysWidget students={activeStudentsList} schoolName={school.school_name || 'Our School'} />
                 </>
                 )}
 
@@ -4744,9 +4784,12 @@ export default function Dashboard() {
 
             {/* ================= PVC ID CARD TAB ================= */}
             {activeTab === 'idcard' && can('idcard') && (
-              <div className="space-y-6 animate-fade-in">
+              <div className="space-y-6 tab-content-in">
                 <div className="flex flex-wrap justify-between items-center gap-3">
-                  <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">PVC ID Cards <span className="text-sm font-medium text-ink-muted">(ISO CR80)</span></h1>
+                  <div>
+                    <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-ink">PVC ID Cards <span className="text-sm font-medium text-ink-muted">(ISO CR80 · 6 Templates)</span></h1>
+                    <p className="text-xs text-ink-muted mt-0.5">Choose your school&apos;s signature card style — applies to single &amp; bulk 9/A4 prints.</p>
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     {idSelectedClass && (
                       <button
@@ -4754,7 +4797,7 @@ export default function Dashboard() {
                         onClick={() => setBulkIdData({ type: 'students', items: students.filter((s) => isSameClass(s.student_class, idSelectedClass) && isStudentActive(s)) })}
                         className="btn-forest px-4 py-2 text-xs flex items-center gap-1.5"
                       >
-                        <Printer size={14} className="text-[#0D6E5E]" /> Bulk Print {idSelectedClass} (9/A4)
+                        <Printer size={14} className="text-teal-300" /> Bulk Print {idSelectedClass} (9/A4)
                       </button>
                     )}
                     {staffList.length > 0 && (
@@ -4763,22 +4806,46 @@ export default function Dashboard() {
                         onClick={() => setBulkIdData({ type: 'staff', items: staffList.filter((s) => !s.status || String(s.status).toLowerCase() === 'active') })}
                         className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5"
                       >
-                        <Briefcase size={14} className="text-[#0D6E5E]" /> Print All Staff ID Cards (9/A4)
+                        <Briefcase size={14} className="text-accent" /> Print All Staff ID Cards (9/A4)
                       </button>
                     )}
                   </div>
                 </div>
 
                 <div className="editorial-panel rounded-2xl p-6 space-y-6">
+                  {/* School-Wise Template Picker */}
+                  <div className="space-y-2 pb-4 border-b border-line-subtle">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-[11px] text-ink-secondary font-bold uppercase tracking-wider flex items-center gap-1.5">
+                        <Palette size={13} className="text-accent" /> Choose School ID Card Template
+                      </label>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await saveSchoolTemplateSettings(templateSettings, devConfig.client_code || school.client_code || '');
+                          setTemplateSettings(res.settings);
+                          showToast('ID Card template saved as school default!');
+                        }}
+                        className="btn-outline-forest px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
+                      >
+                        <Save size={12} /> Save School Default
+                      </button>
+                    </div>
+                    <IdCardTemplatePicker
+                      value={templateSettings.id_card_template}
+                      onChange={(id) => setTemplateSettings((prev) => ({ ...prev, id_card_template: id }))}
+                    />
+                  </div>
+
                   <div>
-                    <label className="text-[11px] text-[#57564F] block mb-2 font-bold uppercase tracking-wider">1. Select Class</label>
+                    <label className="text-[11px] text-ink-secondary block mb-2 font-bold uppercase tracking-wider">1. Select Class</label>
                     <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
                       {activeClasses.map((c) => (
                         <button
                           key={c}
                           onClick={() => { setIdSelectedClass(c); setSelectedIdStudent(null); }}
                           className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition ${
-                            idSelectedClass === c ? 'bg-[#162420] text-[#F3F5F7]' : 'bg-[#F6F8FA] text-[#57564F] border border-[#162420]/15'
+                            idSelectedClass === c ? 'bg-[#0E1F1C] text-white shadow-sm' : 'bg-surface-muted text-ink-secondary border border-line-subtle hover:text-ink'
                           }`}
                         >
                           {c}
@@ -4788,7 +4855,7 @@ export default function Dashboard() {
                   </div>
 
                   <div>
-                    <label className="text-[11px] text-[#57564F] block mb-2 font-bold uppercase tracking-wider">2. Select Student</label>
+                    <label className="text-[11px] text-ink-secondary block mb-2 font-bold uppercase tracking-wider">2. Select Student</label>
                     <select
                       disabled={!idSelectedClass}
                       value={selectedIdStudent?.id ? String(selectedIdStudent.id) : ''}
@@ -4807,95 +4874,88 @@ export default function Dashboard() {
                   </div>
 
                   {selectedIdStudent && (
-                    <div className="pt-6 border-t border-[#162420]/15 flex flex-col md:flex-row gap-8 items-center md:items-start">
-                      {/* Editorial Forest Green + Cream + Hot Pink CR80 Preview */}
-                      <div className="keep-light w-[204px] h-[323px] bg-[#162420] overflow-hidden relative flex flex-col text-[#F3F5F7] rounded-2xl border-2 border-[#162420] shadow-editorial-lg shrink-0">
-                        <div className="w-full bg-[#F3F5F7] text-[#162420] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#0D6E5E] relative flex flex-col items-center">
-                          <img
-                            src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(portalUrl)}`}
-                            className="w-5 h-5 rounded bg-white p-0.5 absolute top-1.5 right-1.5 border border-[#162420]/15"
-                            alt="QR"
-                          />
-                          {school.logo_url ? (
-                            <img
-                              src={normalizeImageUrl(school.logo_url, 400)}
-                              referrerPolicy="no-referrer"
-                              onError={handleImgError(school.logo_url, false)}
-                              className="w-6 h-6 rounded-full border border-[#162420]/20 bg-white object-contain p-0.5 mb-1 shrink-0"
-                              alt="Logo"
-                            />
-                          ) : (
-                            <div className="w-6 h-6 rounded-full bg-[#162420] text-[#F3F5F7] flex items-center justify-center mb-1 shrink-0">
-                              <School size={13} />
+                    <div className="pt-6 border-t border-line-subtle flex flex-col md:flex-row gap-8 items-center md:items-start">
+                      <div className="flex flex-col items-center gap-3 shrink-0">
+                        <div className={`id-flip-scene ${idPreviewFlip ? 'is-flipped' : ''}`}>
+                          <div className="id-flip-inner">
+                            <div className="id-flip-face">
+                              <IdCardFront
+                                school={school}
+                                item={selectedIdStudent}
+                                type="student"
+                                templateId={templateSettings.id_card_template}
+                                portalUrl={portalUrl}
+                                session={templateSettings.academic_session}
+                                motto={templateSettings.school_motto}
+                                principalLabel={templateSettings.principal_label}
+                                showSlotGuide
+                              />
                             </div>
-                          )}
-                          <h2 className="font-black text-[8.5px] uppercase tracking-wide text-[#162420] leading-[1.15] whitespace-normal break-words w-full px-1">
-                            {school.school_name || 'SCHOOL NAME'}
-                          </h2>
-                          {school.address && (
-                            <p className="text-[5.2px] text-[#57564F] leading-[1.18] mt-0.5 whitespace-normal break-words w-full px-1 line-clamp-2">
-                              {school.address}
-                            </p>
-                          )}
-                          {(school.phone || school.alternate_phone || school.email) && (
-                            <p className="text-[5px] font-bold text-[#162420] leading-[1.2] mt-0.5 whitespace-normal break-words w-full px-1">
-                              {[
-                                [school.phone, school.alternate_phone].filter(Boolean).join(' / ')
-                                  ? `Tel: ${[school.phone, school.alternate_phone].filter(Boolean).join(' / ')}`
-                                  : '',
-                                school.email || '',
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="flex justify-center mt-2">
-                          <div className="p-[2px] bg-[#0D6E5E] rounded-full shadow-md">
-                            <img src={getPhotoSrc(selectedIdStudent.photo_url, 500)} referrerPolicy="no-referrer" onError={handleImgError(selectedIdStudent.photo_url)} className="w-12 h-12 rounded-full object-cover bg-[#1E302B]" alt="Student" />
+                            <div className="id-flip-face id-flip-back">
+                              <IdCardBack
+                                school={school}
+                                item={selectedIdStudent}
+                                templateId={templateSettings.id_card_template}
+                                portalUrl={portalUrl}
+                                session={templateSettings.academic_session}
+                              />
+                            </div>
                           </div>
                         </div>
-
-                        <div className="text-center w-full mt-1 px-2">
-                          <h3 className="font-sans tracking-tight font-bold text-[11px] leading-tight text-[#FFFFFF] break-words">{selectedIdStudent.name}</h3>
-                          <span className="inline-block mt-1 bg-[#0D6E5E] text-white font-bold text-[7.5px] px-2.5 py-0.5 rounded-full">
-                            {selectedIdStudent.student_class} · Roll #{selectedIdStudent.roll_no}
-                          </span>
-                        </div>
-
-                        <div className="bg-[#1E302B]/80 mx-2.5 rounded-xl px-2 py-1.5 text-[7px] space-y-1 mt-1.5 border border-[#F3F5F7]/15">
-                          <div className="flex justify-between"><span className="text-[#F3F5F7]/65">Student ID:</span><span className="font-black text-[#5EEAD4]">{selectedIdStudent.unique_id}</span></div>
-                          <div className="flex justify-between"><span className="text-[#F3F5F7]/65">DOB:</span><span className="font-bold text-[#F3F5F7]">{selectedIdStudent.dob || 'N/A'}</span></div>
-                          <div className="flex justify-between"><span className="text-[#F3F5F7]/65">Blood Group:</span><span className="font-black text-[#2DD4BF]">{selectedIdStudent.blood_group || 'N/A'}</span></div>
-                          <div className="flex justify-between"><span className="text-[#F3F5F7]/65">Emergency:</span><span className="font-bold text-[#F3F5F7] truncate max-w-[85px]">{selectedIdStudent.phone || 'N/A'}</span></div>
-                        </div>
-
-                        {selectedIdStudent.unique_id && (
-                          <div className="flex justify-center items-center mt-auto mb-1.5 bg-[#FFFFFF] px-2 py-0.5 mx-4 rounded h-5">
-                            <img
-                              src={`https://bwipjs-api.metafloor.com/?bcid=code128&text=${selectedIdStudent.unique_id}&scale=2&height=8&includetext=false`}
-                              alt="barcode"
-                              className="h-full w-full object-contain"
-                            />
-                          </div>
-                        )}
-                        <div className="w-full h-1.5 bg-[#0D6E5E] shrink-0"></div>
+                        <button
+                          type="button"
+                          onClick={() => setIdPreviewFlip(!idPreviewFlip)}
+                          className="btn-outline-forest px-3.5 py-1.5 text-[11px] inline-flex items-center gap-1.5"
+                        >
+                          <RefreshCw size={12} /> {idPreviewFlip ? 'Show Front Side' : 'Flip to Back Side'}
+                        </button>
                       </div>
 
                       <div className="space-y-4">
-                        <h4 className="font-sans tracking-tight text-xl font-bold text-[#162420]">ISO CR80 Print-Ready Layout</h4>
-                        <p className="text-xs text-[#57564F] max-w-sm leading-relaxed">
-                          Calibrated to exact 54 × 85.6 mm standard PVC card dimensions with live QR portal code and Code-128 attendance barcode.
+                        <h4 className="font-sans tracking-tight text-xl font-bold text-ink">ISO CR80 Print-Ready Layout</h4>
+                        <p className="text-xs text-ink-secondary max-w-sm leading-relaxed">
+                          Calibrated to exact 54 × 85.6 mm standard PVC card dimensions with ink-smart white body, QR portal verification, Code-128 attendance barcode, lanyard slot guide, blood group badge &amp; return back card.
                         </p>
-                        <button onClick={() => setPrintIdCard(true)} className="btn-pink px-6 py-3 text-xs flex items-center gap-2">
-                          <Printer size={16} /> Launch Print Preview
-                        </button>
+                        <div className="flex flex-wrap gap-2.5">
+                          <button onClick={() => setPrintIdCard(true)} className="btn-primary px-6 py-3 text-xs flex items-center gap-2">
+                            <Printer size={16} /> Launch Print Preview
+                          </button>
+                          <button onClick={() => setActiveTab('templates')} className="btn-outline-forest px-4 py-3 text-xs flex items-center gap-1.5">
+                            <Palette size={15} /> Open Template Studio
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}
                 </div>
               </div>
+            )}
+
+            {/* ================= SCHOOL-WISE TEMPLATE STUDIO ================= */}
+            {activeTab === 'templates' && can('idcard') && (
+              <TemplateStudioPanel
+                school={school}
+                portalUrl={portalUrl}
+                templateSettings={templateSettings}
+                onSettingsChange={setTemplateSettings}
+                clientCode={devConfig.client_code || school.client_code || ''}
+                showToast={showToast}
+              />
+            )}
+
+            {/* ================= ACADEMIC CALENDAR & HOLIDAYS ================= */}
+            {activeTab === 'calendar' && (
+              <AcademicCalendarPanel school={school} showToast={showToast} />
+            )}
+
+            {/* ================= VISITOR & GATE PASS LOG ================= */}
+            {activeTab === 'visitors' && (
+              <VisitorGatePassPanel school={school} showToast={showToast} />
+            )}
+
+            {/* ================= LIBRARY CATALOG & CIRCULATION ================= */}
+            {activeTab === 'library' && (
+              <LibraryManagerPanel school={school} students={activeStudentsList} showToast={showToast} />
             )}
 
             {/* ================= CLASSROOM TOOLS (HOMEWORK & TIMETABLE) ================= */}

@@ -6,10 +6,15 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { normalizeImageUrl, getPhotoSrc, handleImgError } from '../lib/imageUrl';
+import { IdCardFront, IdCardBack, IdCardTemplatePicker } from './IdCardDesign';
+import { DEFAULT_TEMPLATE_SETTINGS, saveSchoolTemplateSettings } from '../lib/templates';
 
 export default function PrintModals({
   school,
   portalUrl,
+  templateSettings = DEFAULT_TEMPLATE_SETTINGS,
+  onTemplateChange,
+  clientCode = '',
   receiptData,
   setReceiptData,
   editingTx,
@@ -38,6 +43,11 @@ export default function PrintModals({
 }) {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [idFlip, setIdFlip] = useState(false);
+  const [idCardTpl, setIdCardTpl] = useState(templateSettings?.id_card_template || 'royal_navy');
+  useEffect(() => {
+    if (templateSettings?.id_card_template) setIdCardTpl(templateSettings.id_card_template);
+  }, [templateSettings?.id_card_template]);
   const [pwLoading, setPwLoading] = useState(false);
 
   useEffect(() => {
@@ -434,110 +444,89 @@ export default function PrintModals({
         </div>
       )}
 
-      {/* 6. PVC ID CARD PRINT MODAL (Editorial Forest Green + Cream + Hot Pink CR80 — Strictly 1 Page) */}
+      {/* 6. PVC ID CARD PRINT MODAL (6 School-Wise Professional CR80 Templates + Front/Back Flip) */}
       {printIdCard && selectedIdStudent && (
-        <div className="pvc-print-container fixed inset-0 bg-[#162420]/85 backdrop-blur-md z-[85] flex flex-col items-center justify-center p-6">
+        <div className="pvc-print-container fixed inset-0 bg-[#0E1F1C]/88 backdrop-blur-md z-[85] flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto">
           <style dangerouslySetInnerHTML={{ __html: `@media print { @page { size: 54mm 85.6mm; margin: 0; } }` }} />
-          <div className="flex gap-3 mb-6 no-print">
-            <button onClick={() => setPrintIdCard(false)} className="btn-outline-forest px-4 py-2 text-xs flex items-center gap-1.5">
-              <X size={16} /> Close
-            </button>
-            <button onClick={() => window.print()} className="btn-pink px-6 py-2.5 text-xs flex items-center gap-2">
-              <Printer size={16} /> Print ISO CR80 Card
-            </button>
+
+          <div className="no-print mb-4 w-full max-w-2xl bg-surface/95 backdrop-blur rounded-2xl border border-line-subtle p-3.5 shadow-xl space-y-2.5 modal-spring-in">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button onClick={() => setPrintIdCard(false)} className="btn-outline-forest px-3.5 py-1.5 text-xs flex items-center gap-1.5">
+                  <X size={14} /> Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIdFlip(!idFlip)}
+                  className="btn-outline-forest px-3.5 py-1.5 text-xs"
+                >
+                  {idFlip ? 'View Front' : 'Flip to Back'}
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const next = { ...templateSettings, id_card_template: idCardTpl };
+                    const res = await saveSchoolTemplateSettings(next, clientCode || school?.client_code || '');
+                    onTemplateChange?.(res.settings);
+                    showToast?.('ID Card template saved as school default!');
+                  }}
+                  className="btn-outline-forest px-3 py-1.5 text-xs flex items-center gap-1"
+                >
+                  <Save size={13} /> Save Default
+                </button>
+                <button onClick={() => window.print()} className="btn-primary px-5 py-2 text-xs flex items-center gap-1.5">
+                  <Printer size={14} /> Print CR80 Card
+                </button>
+              </div>
+            </div>
+            <IdCardTemplatePicker value={idCardTpl} onChange={setIdCardTpl} compact />
           </div>
 
-          <div className="keep-light pvc-card-print w-[204px] h-[323px] bg-[#162420] overflow-hidden relative flex flex-col text-[#F3F5F7] rounded-2xl border-2 border-[#F3F5F7]/30 shadow-2xl">
-            {/* Header: Centered Logo ABOVE Full School Name (no truncation) + compact top-right QR */}
-            <div className="w-full bg-[#F3F5F7] text-[#162420] px-2 pt-2 pb-1.5 text-center border-b-2 border-[#0D6E5E] relative flex flex-col items-center">
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(portalUrl)}`}
-                className="w-5 h-5 rounded bg-white p-0.5 absolute top-1.5 right-1.5 border border-[#162420]/15"
-                alt="QR"
-              />
-              {school.logo_url ? (
-                <img
-                  src={normalizeImageUrl(school.logo_url, 400)}
-                  referrerPolicy="no-referrer"
-                  onError={handleImgError(school.logo_url, false)}
-                  className="w-6 h-6 rounded-full border border-[#162420]/20 bg-white object-contain p-0.5 mb-1 shrink-0"
-                  alt="Logo"
-                />
-              ) : (
-                <div className="w-6 h-6 rounded-full bg-[#162420] text-[#F3F5F7] flex items-center justify-center mb-1 shrink-0">
-                  <School size={13} />
+          {/* Screen 3D Flip Preview (prints crisp Front side only on CR80 card stock) */}
+          <div className="no-print py-2">
+            <div className={`id-flip-scene ${idFlip ? 'is-flipped' : ''}`}>
+              <div className="id-flip-inner">
+                <div className="id-flip-face">
+                  <IdCardFront
+                    school={school}
+                    item={selectedIdStudent}
+                    type="student"
+                    templateId={idCardTpl}
+                    portalUrl={portalUrl}
+                    session={templateSettings?.academic_session || '2026-27'}
+                    motto={templateSettings?.school_motto || ''}
+                    principalLabel={templateSettings?.principal_label || 'Principal'}
+                    showSlotGuide
+                  />
                 </div>
-              )}
-              <h2 className="font-black text-[8.5px] uppercase tracking-wide text-[#162420] leading-[1.15] whitespace-normal break-words w-full px-1">
-                {school.school_name || 'SCHOOL NAME'}
-              </h2>
-              {school.address && (
-                <p className="text-[5.2px] text-[#57564F] leading-[1.18] mt-0.5 whitespace-normal break-words w-full px-1 line-clamp-2">
-                  {school.address}
-                </p>
-              )}
-              {(school.phone || school.alternate_phone || school.email) && (
-                <p className="text-[5px] font-bold text-[#162420] leading-[1.2] mt-0.5 whitespace-normal break-words w-full px-1">
-                  {[
-                    [school.phone, school.alternate_phone].filter(Boolean).join(' / ')
-                      ? `Tel: ${[school.phone, school.alternate_phone].filter(Boolean).join(' / ')}`
-                      : '',
-                    school.email || '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              )}
-            </div>
-
-            <div className="flex justify-center mt-2">
-              <div className="p-[2px] bg-[#0D6E5E] rounded-full shadow-md">
-                <img
-                  src={getPhotoSrc(selectedIdStudent.photo_url, 500)}
-                  referrerPolicy="no-referrer"
-                  onError={handleImgError(selectedIdStudent.photo_url)}
-                  className="w-12 h-12 rounded-full object-cover bg-[#1E302B]"
-                  alt="Student"
-                />
+                <div className="id-flip-face id-flip-back">
+                  <IdCardBack
+                    school={school}
+                    item={selectedIdStudent}
+                    templateId={idCardTpl}
+                    portalUrl={portalUrl}
+                    session={templateSettings?.academic_session || '2026-27'}
+                  />
+                </div>
               </div>
             </div>
+          </div>
 
-            <div className="text-center w-full mt-1 px-2">
-              <h3 className="font-sans tracking-tight font-bold text-[11px] leading-tight text-[#FFFFFF] break-words">{selectedIdStudent.name}</h3>
-              <span className="inline-block mt-1 bg-[#0D6E5E] text-white font-bold text-[7.5px] px-2.5 py-0.5 rounded-full">
-                {selectedIdStudent.student_class} · Roll #{selectedIdStudent.roll_no}
-              </span>
-            </div>
-
-            <div className="bg-[#1E302B]/80 mx-2.5 rounded-xl px-2 py-1.5 text-[7px] space-y-1 mt-1.5 border border-[#F3F5F7]/15">
-              <div className="flex justify-between">
-                <span className="text-[#F3F5F7]/65">Student ID:</span>
-                <span className="font-black text-[#5EEAD4]">{selectedIdStudent.unique_id}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#F3F5F7]/65">DOB:</span>
-                <span className="font-bold text-[#F3F5F7]">{selectedIdStudent.dob || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#F3F5F7]/65">Blood Group:</span>
-                <span className="font-black text-[#2DD4BF]">{selectedIdStudent.blood_group || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#F3F5F7]/65">Emergency:</span>
-                <span className="font-bold text-[#F3F5F7] truncate max-w-[85px]">{selectedIdStudent.phone || 'N/A'}</span>
-              </div>
-            </div>
-
-            {selectedIdStudent.unique_id && (
-              <div className="flex justify-center items-center mt-auto mb-1.5 bg-[#FFFFFF] px-2 py-0.5 mx-4 rounded h-5">
-                <img
-                  src={`https://bwipjs-api.metafloor.com/?bcid=code128&text=${selectedIdStudent.unique_id}&scale=2&height=8&includetext=false`}
-                  alt="barcode"
-                  className="h-full w-full object-contain"
-                />
-              </div>
-            )}
-            <div className="w-full h-1.5 bg-[#0D6E5E] shrink-0"></div>
+          {/* Print-only exact single CR80 face */}
+          <div className="hidden print:block">
+            <IdCardFront
+              school={school}
+              item={selectedIdStudent}
+              type="student"
+              templateId={idCardTpl}
+              portalUrl={portalUrl}
+              session={templateSettings?.academic_session || '2026-27'}
+              motto={templateSettings?.school_motto || ''}
+              principalLabel={templateSettings?.principal_label || 'Principal'}
+              className="pvc-card-print"
+            />
           </div>
         </div>
       )}
