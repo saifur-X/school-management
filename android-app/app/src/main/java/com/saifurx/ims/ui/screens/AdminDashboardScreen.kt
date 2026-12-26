@@ -146,11 +146,16 @@ import com.saifurx.ims.ui.components.ClassRecoveryBreakdownContent
 import com.saifurx.ims.ui.components.CommandPaletteContent
 import com.saifurx.ims.ui.components.DashboardSkeletonSection
 import com.saifurx.ims.ui.components.RecentActivityCard
+import com.saifurx.ims.ui.components.SectionHelpCard
 import com.saifurx.ims.ui.components.StaffInspectorSheetContent
 import com.saifurx.ims.ui.components.StudentInspectorSheetContent
 import com.saifurx.ims.ui.components.SyncStatusPill
 import com.saifurx.ims.ui.components.TriageActionItem
 import com.saifurx.ims.ui.components.tnumStyle
+import androidx.compose.material.icons.rounded.Cake
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Palette
 import com.saifurx.ims.data.Formatters
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -166,6 +171,10 @@ private enum class AppSection(val title: String) {
     MARK_ENTRY("Mark Entry"),
     ADMIT_CARDS("Exam Admit Cards"),
     ID_CARDS("PVC ID Cards"),
+    TEMPLATES("Template Studio"),
+    CALENDAR("Academic Calendar"),
+    VISITORS("Visitor & Gate Pass"),
+    LIBRARY("School Library"),
     ACCOUNTS_PAYROLL("Accounts & Payroll"),
     HOMEWORK_TIMETABLE("Classroom Tools"),
     STAFF("Staff & Teachers"),
@@ -532,6 +541,26 @@ fun AdminDashboardScreen(
                     onToast = onToast
                 )
 
+                AppSection.TEMPLATES -> TemplateStudioScreen(
+                    state = state,
+                    vm = vm
+                )
+
+                AppSection.CALENDAR -> AcademicCalendarScreen(
+                    state = state,
+                    vm = vm
+                )
+
+                AppSection.VISITORS -> VisitorGatePassScreen(
+                    state = state,
+                    vm = vm
+                )
+
+                AppSection.LIBRARY -> LibraryManagerScreen(
+                    state = state,
+                    vm = vm
+                )
+
                 AppSection.ACCOUNTS_PAYROLL -> AccountsPayrollScreen(
                     state = state,
                     vm = vm
@@ -862,6 +891,72 @@ private fun DashboardHomeContent(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text("⌘K", fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = palette.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionHelpCard("dashboard")
+        }
+
+        // Upcoming Student Birthdays (Next 14 Days)
+        val upcomingBirthdays = remember(state.activeStudents) {
+            val todayCal = Calendar.getInstance()
+            val curYear = todayCal.get(Calendar.YEAR)
+            val todayStart = Calendar.getInstance().apply {
+                set(curYear, todayCal.get(Calendar.MONTH), todayCal.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            state.activeStudents.mapNotNull { st ->
+                val parts = st.dob.trim().split("-")
+                if (parts.size < 3) return@mapNotNull null
+                val mo = (parts[1].toIntOrNull() ?: return@mapNotNull null) - 1
+                val dy = parts[2].take(2).toIntOrNull() ?: return@mapNotNull null
+                val nextCal = Calendar.getInstance().apply {
+                    set(curYear, mo, dy, 0, 0, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                if (nextCal.timeInMillis < todayStart) nextCal.set(Calendar.YEAR, curYear + 1)
+                val diffDays = ((nextCal.timeInMillis - todayStart) / 86_400_000L).toInt()
+                if (diffDays in 0..14) Triple(st, diffDays, "${parts[2].take(2)}/${parts[1]}") else null
+            }.sortedBy { it.second }.take(6)
+        }
+        if (upcomingBirthdays.isNotEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, palette.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Icon(Icons.Rounded.Cake, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(17.dp))
+                            Text("Upcoming Birthdays (Next 14 Days)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            upcomingBirthdays.forEach { (st, days, md) ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = palette.amberTintBg,
+                                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onInspectStudent(st) }
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                        Text(st.name, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, maxLines = 1)
+                                        Text(
+                                            "${st.studentClass} · ${if (days == 0) "Today!" else "in ${days}d ($md)"}",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.amberText
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1615,8 +1710,15 @@ private fun MoreNavigationDrawerSheet(
         if (state.can("mark_entry")) add(DrawerRowItem(AppSection.MARK_ENTRY, "Mark entry & transcripts", "Grades, class ranks & broadsheets", Icons.Rounded.Grade))
         if (state.can("mark_entry") || state.can("idcard")) add(DrawerRowItem(AppSection.ADMIT_CARDS, "Exam admit cards", "Single & bulk A4 admit cards", Icons.Rounded.AssignmentInd))
         if (state.can("idcard")) add(DrawerRowItem(AppSection.ID_CARDS, "ID cards", "Student & staff CR80 / A4 sheets", Icons.Rounded.Badge))
+        if (state.can("idcard") || state.can("mark_entry")) add(DrawerRowItem(AppSection.TEMPLATES, "Template studio", "6 ID & 5 marksheet color palettes", Icons.Rounded.Palette))
         if (state.can("attendance") || state.can("mark_entry")) add(DrawerRowItem(AppSection.HOMEWORK_TIMETABLE, "Homework & timetable", "Daily notes and class schedules", Icons.Rounded.Book))
     }
+
+    val campusItems = listOf(
+        DrawerRowItem(AppSection.CALENDAR, "Academic calendar", "Holidays, exams & PTM events", Icons.Rounded.CalendarMonth),
+        DrawerRowItem(AppSection.VISITORS, "Visitor & gate pass", "Check-in & exit timestamp log", Icons.Rounded.People),
+        DrawerRowItem(AppSection.LIBRARY, "School library", "Book catalog & issue returns", Icons.Rounded.MenuBook)
+    )
 
     val adminItems = buildList {
         if (state.can("erp")) add(DrawerRowItem(AppSection.ACCOUNTS_PAYROLL, "Accounts & payroll", "Expense cashbook and staff payslips", Icons.Rounded.AccountBalance))
@@ -1651,9 +1753,10 @@ private fun MoreNavigationDrawerSheet(
                 )
                 Text(
                     text = if (isTeacher) {
-                        "${state.session?.teacher?.name.orEmpty()} · ${state.session?.teacher?.role.orEmpty()}"
+                        val tid = state.session?.teacher?.staffIdCode?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                        "${state.session?.teacher?.name.orEmpty()}$tid"
                     } else {
-                        state.session?.adminEmail.orEmpty().ifBlank { "Administrator" }
+                        state.session?.loginId?.ifBlank { state.session.adminEmail }.orEmpty().ifBlank { "Administrator" }
                     },
                     fontSize = 12.sp,
                     color = palette.textMuted,
@@ -1671,6 +1774,13 @@ private fun MoreNavigationDrawerSheet(
                 onNavigate = onNavigate
             )
         }
+
+        DrawerGroupCard(
+            header = "Campus",
+            items = campusItems,
+            activeSection = activeSection,
+            onNavigate = onNavigate
+        )
 
         if (adminItems.isNotEmpty()) {
             DrawerGroupCard(

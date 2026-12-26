@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import com.saifurx.ims.ui.components.ToastBanner
 import com.saifurx.ims.ui.screens.AdminDashboardScreen
 import com.saifurx.ims.ui.screens.BiometricLockScreen
 import com.saifurx.ims.ui.screens.LoginScreen
+import com.saifurx.ims.ui.screens.OwnerPanelScreen
 import com.saifurx.ims.ui.screens.StudentPortalScreen
 import com.saifurx.ims.ui.theme.ImsTheme
 import com.saifurx.ims.ui.theme.LocalImsPalette
@@ -83,6 +85,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             val vm: AppViewModel = viewModel()
             val state by vm.ui.collectAsState()
+            var showOwnerPanel by remember { mutableStateOf(false) }
 
             val handleToggleBiometricLock: (Boolean) -> Unit = { enable ->
                 if (enable) {
@@ -123,6 +126,7 @@ class MainActivity : FragmentActivity() {
                 val palette = LocalImsPalette.current
                 val screenKey = when {
                     isAppLocked -> "locked"
+                    showOwnerPanel -> "owner"
                     !state.initialized -> "boot"
                     state.session == null -> "login"
                     state.session?.role == UserRole.STUDENT -> "student"
@@ -156,9 +160,17 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
 
+                            "owner" -> {
+                                OwnerPanelScreen(
+                                    state = state,
+                                    vm = vm,
+                                    onClose = { showOwnerPanel = false }
+                                )
+                            }
+
                             "boot" -> {
                                 BrandSplashLoader(
-                                    label = state.school.schoolName.ifBlank { "i MS Portal" }
+                                    label = state.softwareBrand.softwareName.ifBlank { "i MS Portal" }
                                 )
                             }
 
@@ -166,13 +178,12 @@ class MainActivity : FragmentActivity() {
                                 LoginScreen(
                                     state = state,
                                     onSetTheme = vm::setTheme,
-                                    onConnectSchoolCode = vm::connectSchoolCode,
-                                    onSwitchSchool = vm::switchSchool,
-                                    onLoginAdmin = vm::loginAdmin,
-                                    onLoginTeacher = vm::loginTeacher,
-                                    onLoginStudent = vm::loginStudent,
+                                    onLoginUnified = vm::loginUnified,
+                                    onRemoveSavedAccount = vm::removeSavedAccount,
+                                    onActivateSchool = vm::activateSchoolLicense,
                                     onClearError = vm::clearAuthError,
-                                    onSaveServerConfig = vm::saveServerConfig
+                                    onSaveServerConfig = vm::saveServerConfig,
+                                    onOpenOwnerPanel = { showOwnerPanel = true }
                                 )
                             }
 
@@ -183,6 +194,7 @@ class MainActivity : FragmentActivity() {
                                     onToggleBiometricLock = handleToggleBiometricLock,
                                     onRefresh = vm::refreshAll,
                                     onSubmitUpiPayment = { fee, amt, utr, ss, done -> vm.submitStudentUpiPayment(fee, amt, utr, ss, done) },
+                                    onChangeStudentPassword = vm::changeStudentPortalPassword,
                                     onToast = vm::showToast,
                                     onLogout = vm::logout
                                 )

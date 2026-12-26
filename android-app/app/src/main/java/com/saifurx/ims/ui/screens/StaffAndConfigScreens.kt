@@ -69,6 +69,7 @@ import com.saifurx.ims.data.StaffRecord
 import com.saifurx.ims.data.SubjectConfig
 import com.saifurx.ims.data.UserRole
 import com.saifurx.ims.ui.components.FloatingEmptyState
+import com.saifurx.ims.ui.components.SectionHelpCard
 import com.saifurx.ims.ui.theme.LocalImsPalette
 import com.saifurx.ims.viewmodel.AppUiState
 import kotlin.math.roundToLong
@@ -97,6 +98,8 @@ fun StaffScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { SectionHelpCard("staff") }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -154,6 +157,18 @@ fun StaffScreen(
                                         Box(modifier = Modifier.clip(CircleShape).background(palette.roseTintBg).padding(horizontal = 7.dp, vertical = 2.dp)) {
                                             Text("PAUSED", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = palette.roseText)
                                         }
+                                    }
+                                }
+                                if (stf.staffIdCode.isNotBlank()) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = palette.pinkTintBg, modifier = Modifier.padding(top = 2.dp)) {
+                                        Text(
+                                            "ID: ${stf.staffIdCode}",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = palette.pinkTintText,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
                                     }
                                 }
                                 Text("${stf.role} · Mobile: ${stf.phone}", fontSize = 11.5.sp, color = palette.textSecondary)
@@ -326,8 +341,13 @@ private fun StaffEditDialog(
                         }
                     }
                 }
-                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Mobile Number (Login ID) *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Login Password *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Mobile Number (Backup Login) *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text(if (initial != null) "New Password (blank keeps current)" else "Login Password *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = if (initial?.staffIdCode?.isNotBlank() == true) "Unique Login ID: ${initial.staffIdCode}" else "A unique 3-letter school-prefixed Teacher ID (e.g. DPST26001) will be generated automatically.",
+                    fontSize = 11.sp,
+                    color = palette.pinkTintText
+                )
                 OutlinedTextField(value = salaryStr, onValueChange = { salaryStr = it }, label = { Text("Monthly Salary (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
@@ -336,10 +356,12 @@ private fun StaffEditDialog(
                 onClick = {
                     val rec = StaffRecord(
                         id = initial?.id ?: "",
+                        staffIdCode = initial?.staffIdCode.orEmpty(),
                         name = name,
                         role = role,
                         phone = phone,
                         password = password,
+                        passwordHash = initial?.passwordHash.orEmpty(),
                         salary = salaryStr.toDoubleOrNull() ?: 0.0,
                         status = initial?.status ?: "Active"
                     )
@@ -498,6 +520,8 @@ fun ClassConfigScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { SectionHelpCard("class_config") }
+
         item {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("Academic & ", fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, color = palette.textPrimary)

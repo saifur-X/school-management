@@ -75,9 +75,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import com.saifurx.ims.data.Formatters
 import com.saifurx.ims.data.MonthBadgeKind
 import com.saifurx.ims.data.ThemePreference
@@ -88,6 +93,7 @@ import com.saifurx.ims.ui.components.AnimatedCounterText
 import com.saifurx.ims.ui.components.FloatingEmptyState
 import com.saifurx.ims.ui.components.PersonAvatar
 import com.saifurx.ims.ui.components.SchoolLogoAvatar
+import com.saifurx.ims.ui.components.SectionHelpCard
 import com.saifurx.ims.ui.components.SlidingThemeToggle
 import com.saifurx.ims.ui.components.StaggeredEntrance
 import com.saifurx.ims.ui.theme.LocalImsPalette
@@ -104,6 +110,7 @@ fun StudentPortalScreen(
     onToggleBiometricLock: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onSubmitUpiPayment: (String, Double, String, String, () -> Unit) -> Unit,
+    onChangeStudentPassword: (String, () -> Unit) -> Unit = { _, done -> done() },
     onToast: (String, Boolean) -> Unit,
     onLogout: () -> Unit
 ) {
@@ -277,6 +284,11 @@ fun StudentPortalScreen(
                     }
                 }
             }
+        }
+
+        // Help Guide Card
+        item {
+            SectionHelpCard("student_portal")
         }
 
         // Student Identity Card
@@ -1170,6 +1182,68 @@ fun StudentPortalScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Self-service Student Portal Password Change (replaces default DOB login)
+        item {
+            var newPw by remember { mutableStateOf("") }
+            var confirmPw by remember { mutableStateOf("") }
+            var showPw by remember { mutableStateOf(false) }
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = palette.card,
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = palette.hotPink, modifier = Modifier.size(18.dp))
+                        Column {
+                            Text("Change My Portal Password", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            Text("Your Login ID: ${student.uniqueId} · Replaces default DOB login", fontSize = 11.sp, color = palette.textSecondary)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newPw,
+                        onValueChange = { newPw = it },
+                        label = { Text("New Password (min 4 chars)") },
+                        trailingIcon = {
+                            IconButton(onClick = { showPw = !showPw }) {
+                                Icon(if (showPw) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                        },
+                        visualTransformation = if (showPw) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = confirmPw,
+                        onValueChange = { confirmPw = it },
+                        label = { Text("Confirm New Password") },
+                        visualTransformation = if (showPw) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            when {
+                                newPw.trim().length < 4 -> onToast("Password must be at least 4 characters.", true)
+                                newPw != confirmPw -> onToast("Passwords do not match.", true)
+                                else -> onChangeStudentPassword(newPw.trim()) {
+                                    newPw = ""
+                                    confirmPw = ""
+                                }
+                            }
+                        },
+                        enabled = !state.isSubmitting,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.forestBg),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Update Password", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }

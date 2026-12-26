@@ -87,14 +87,155 @@ object TemplateCatalog {
 
 data class SchoolRouteInfo(
     val clientCode: String,
+    val schoolPrefix: String = "",
+    val schoolName: String = "",
+    val principalName: String = "",
+    val adminLoginId: String = "",
+    val adminPasswordHash: String = "",
     val supabaseUrl: String = "",
     val supabaseAnonKey: String = "",
+    val dbQuotaMb: Int = 500,
     val hasCustomDb: Boolean = false,
     val status: String = "active",
     val expiryDate: String = "",
     val plan: String = "Pro",
     val profileEditAllowed: Boolean = false,
     val templateSettings: TemplateSettings = TemplateSettings()
+)
+
+data class SavedAccountEntry(
+    val userId: String,
+    val role: UserRole,
+    val schoolPrefix: String = "",
+    val clientCode: String = "",
+    val initials: String = ""
+)
+
+data class CalendarEventRecord(
+    val id: String = "",
+    val clientCode: String = "",
+    val title: String = "",
+    val eventDate: String = "",
+    val category: String = "Event",
+    val note: String = ""
+)
+
+data class VisitorLogRecord(
+    val id: String = "",
+    val clientCode: String = "",
+    val passNo: String = "",
+    val name: String = "",
+    val phone: String = "",
+    val purpose: String = "Parent Inquiry",
+    val meetingWith: String = "Principal",
+    val idProof: String = "",
+    val inTime: String = "",
+    val outTime: String = "",
+    val visitDate: String = "",
+    val status: String = "Inside"
+)
+
+data class LibraryBookRecord(
+    val id: String = "",
+    val clientCode: String = "",
+    val title: String = "",
+    val author: String = "",
+    val code: String = "",
+    val copies: Int = 1
+)
+
+data class LibraryIssueRecord(
+    val id: String = "",
+    val clientCode: String = "",
+    val bookId: String = "",
+    val bookTitle: String = "",
+    val studentName: String = "",
+    val issuedAt: String = "",
+    val dueDate: String = "",
+    val returned: Boolean = false,
+    val returnedAt: String = ""
+)
+
+data class SchoolLicenseRecord(
+    val id: String = "",
+    val clientCode: String = "",
+    val schoolPrefix: String = "",
+    val adminLoginId: String = "",
+    val adminPasswordHash: String = "",
+    val licenseKey: String = "",
+    val schoolName: String = "",
+    val logoUrl: String = "",
+    val coverUrl: String = "",
+    val estdYear: String = "",
+    val principalName: String = "",
+    val address: String = "",
+    val city: String = "",
+    val regNo: String = "",
+    val board: String = "",
+    val medium: String = "",
+    val upiId: String = "",
+    val contactName: String = "",
+    val contactPhone: String = "",
+    val alternatePhone: String = "",
+    val contactEmail: String = "",
+    val website: String = "",
+    val supabaseUrl: String = "",
+    val supabaseAnonKey: String = "",
+    val dbQuotaMb: Int = 500,
+    val plan: String = "Pro",
+    val price: Double = 0.0,
+    val status: String = "pending_activation",
+    val expiryDate: String = "",
+    val activationCount: Int = 0,
+    val enabledModulesJson: String = "{}",
+    val templateSettings: TemplateSettings = TemplateSettings(),
+    val notes: String = ""
+) {
+    val hasPersonalDb: Boolean
+        get() = supabaseUrl.trim().startsWith("https://") && supabaseAnonKey.trim().length > 20
+}
+
+data class DbTableSizeItem(
+    val tableName: String,
+    val rowEstimate: Long,
+    val bytes: Long
+)
+
+data class SchoolStorageStats(
+    val ok: Boolean = false,
+    val status: String = "idle", // healthy | warning | critical | missing_db | error
+    val source: String = "none", // exact_postgres | estimated | none
+    val error: String = "",
+    val quotaMb: Int = 500,
+    val usedBytes: Long = 0L,
+    val freeBytes: Long = 0L,
+    val usedPct: Double = 0.0,
+    val fileUsedBytes: Long = 0L,
+    val totalRows: Long = 0L,
+    val counts: Map<String, Long> = emptyMap(),
+    val tables: List<DbTableSizeItem> = emptyList()
+)
+
+data class DeveloperControlsRecord(
+    val softwareName: String = "i MS School ERP",
+    val softwareLogoUrl: String = "",
+    val softwareTagline: String = "Cloud School Management Platform",
+    val devOwnerId: String = "OWNER",
+    val devOwnerEmail: String = "",
+    val devPasskeyHash: String = "",
+    val devSupportName: String = "Software Provider",
+    val devSupportPhone: String = "",
+    val devSupportEmail: String = "",
+    val maintenanceMode: Boolean = false,
+    val maintenanceMessage: String = "System is undergoing scheduled technical maintenance. All school data is safe."
+)
+
+data class OwnerAuditLogItem(
+    val id: String = "",
+    val action: String = "",
+    val actor: String = "Owner",
+    val summary: String = "",
+    val createdAt: String = ""
 )
 
 data class ClassConfig(
@@ -132,7 +273,10 @@ data class StudentRecord(
     val transferDate: String = "",
     val tcReason: String = "",
     val agreedMonthlyFee: Double? = null,
-    val agreedAdmissionFee: Double? = null
+    val agreedAdmissionFee: Double? = null,
+    val portalPasswordHash: String = "",
+    val clientCode: String = "",
+    val schoolPrefix: String = ""
 ) {
     val isActive: Boolean
         get() = status.isBlank() || status.trim().equals("active", ignoreCase = true)
@@ -140,13 +284,17 @@ data class StudentRecord(
 
 data class StaffRecord(
     val id: String = "",
+    val staffIdCode: String = "",
     val name: String = "",
     val role: String = "Teacher",
     val phone: String = "",
     val password: String = "",
+    val passwordHash: String = "",
     val salary: Double = 0.0,
     val status: String = "Active",
-    val permissionsJson: String = "{}"
+    val permissionsJson: String = "{}",
+    val clientCode: String = "",
+    val schoolPrefix: String = ""
 ) {
     val isActive: Boolean
         get() = status.isBlank() || status.trim().equals("active", ignoreCase = true)
@@ -329,6 +477,10 @@ data class UserSession(
     val adminEmail: String = "",
     val accessToken: String = "",
     val refreshToken: String = "",
+    val isIdAuth: Boolean = false,
+    val loginId: String = "",
+    val clientCode: String = "",
+    val schoolPrefix: String = "",
     val teacher: StaffRecord? = null,
     val student: StudentRecord? = null
 )

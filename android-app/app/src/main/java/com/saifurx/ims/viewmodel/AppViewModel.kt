@@ -4,11 +4,21 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.saifurx.ims.data.AttendanceRecord
+import com.saifurx.ims.data.CalendarEventRecord
+import com.saifurx.ims.data.DeveloperControlsRecord
 import com.saifurx.ims.data.ExpenseRecord
 import com.saifurx.ims.data.HomeworkRecord
+import com.saifurx.ims.data.IdSystem
+import com.saifurx.ims.data.LibraryBookRecord
+import com.saifurx.ims.data.LibraryIssueRecord
+import com.saifurx.ims.data.OwnerAuditLogItem
 import com.saifurx.ims.data.PayrollRecord
+import com.saifurx.ims.data.SavedAccountEntry
+import com.saifurx.ims.data.SchoolLicenseRecord
+import com.saifurx.ims.data.SchoolStorageStats
 import com.saifurx.ims.data.TimetableSlot
 import com.saifurx.ims.data.UpiPaymentRequest
+import com.saifurx.ims.data.VisitorLogRecord
 import com.saifurx.ims.data.ClassConfig
 import com.saifurx.ims.data.ClassStrengthItem
 import com.saifurx.ims.data.ErpTransaction
@@ -37,6 +47,7 @@ import com.saifurx.ims.data.UserSession
 import com.saifurx.ims.pdf.NativePdfEngine
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,15 +68,17 @@ data class AppUiState(
     val session: UserSession? = null,
     val school: SchoolSettings = SchoolSettings(),
 
-    // v5.5 - v5.7 White-Label Brand, Multi-DB School Routing, Profile Lock & Templates
+    // v5.5 - v6.1 White-Label Brand, Multi-DB School Routing, Saved Accounts & Templates
     val softwareBrand: SoftwareBrandConfig = SoftwareBrandConfig(),
     val connectedSchoolCode: String = "",
+    val connectedSchoolPrefix: String = "",
     val connectedSchoolHasCustomDb: Boolean = false,
     val connectingSchool: Boolean = false,
     val schoolConnectMessage: String? = null,
     val schoolLicenseStatus: String = "active",
     val profileEditAllowed: Boolean = false,
     val templateSettings: TemplateSettings = TemplateSettings(),
+    val savedAccounts: List<SavedAccountEntry> = emptyList(),
 
     val students: List<StudentRecord> = emptyList(),
     val staffList: List<StaffRecord> = emptyList(),
@@ -91,6 +104,24 @@ data class AppUiState(
     val staffMonthlyAttendance: List<AttendanceRecord> = emptyList(),
     val homeworkList: List<HomeworkRecord> = emptyList(),
     val timetableList: List<TimetableSlot> = emptyList(),
+
+    // v6.0: Campus Cloud Modules (Calendar, Visitors, Library)
+    val calendarEvents: List<CalendarEventRecord> = emptyList(),
+    val visitorLogs: List<VisitorLogRecord> = emptyList(),
+    val libraryBooks: List<LibraryBookRecord> = emptyList(),
+    val libraryIssues: List<LibraryIssueRecord> = emptyList(),
+
+    // v6.1: Private Owner / Developer Command Panel State (Strictly separate from schools)
+    val ownerAuthenticated: Boolean = false,
+    val ownerId: String = "OWNER",
+    val ownerActor: String = "Software Owner",
+    val devControlsFull: DeveloperControlsRecord = DeveloperControlsRecord(),
+    val schoolLicenses: List<SchoolLicenseRecord> = emptyList(),
+    val storageMap: Map<String, SchoolStorageStats> = emptyMap(),
+    val ownerAuditLogs: List<OwnerAuditLogItem> = emptyList(),
+    val ownerLoading: Boolean = false,
+    val ownerMessage: String? = null,
+    val ownerIsError: Boolean = false,
 
     // v5.0: Live sync telemetry, today marked classes & 360 inspector state
     val lastSyncedAtMs: Long = 0L,
@@ -257,9 +288,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             school = store.loadSchoolCache() ?: SchoolSettings(),
             softwareBrand = store.loadSoftwareBrandCache(),
             connectedSchoolCode = store.getActiveSchoolCode(),
+            connectedSchoolPrefix = store.getActiveSchoolPrefix(),
             connectedSchoolHasCustomDb = store.hasActiveCustomDb(),
             profileEditAllowed = store.isProfileEditAllowed(),
-            templateSettings = store.loadTemplateSettingsCache()
+            templateSettings = store.loadTemplateSettingsCache(),
+            savedAccounts = store.readSavedAccounts(),
+            ownerAuthenticated = store.isOwnerSessionActive(),
+            ownerId = store.getOwnerSessionId(),
+            ownerActor = store.getOwnerSessionActor()
         )
     )
     val ui: StateFlow<AppUiState> = _ui.asStateFlow()
@@ -289,6 +325,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun bootstrap() {
         val savedSession = store.loadSession()
         val activeCode = store.getActiveSchoolCode()
+        val activePrefix = store.getActiveSchoolPrefix()
         _ui.update {
             it.copy(
                 initialized = true,
@@ -296,7 +333,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 isConfigured = store.isConfigured(),
                 isUsingBuiltInConfig = store.isUsingBuiltInConfig(),
                 connectedSchoolCode = activeCode,
-                connectedSchoolHasCustomDb = store.hasActiveCustomDb()
+                connectedSchoolPrefix = activePrefix,
+                connectedSchoolHasCustomDb = store.hasActiveCustomDb(),
+                savedAccounts = store.readSavedAccounts()
             )
         }
         if (store.isMasterConfigured()) {
@@ -305,7 +344,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 connectSchoolCode(activeCode, silent = true)
             }
         }
-        if (store.isConfigured() && savedSession != null) {
+        if (store.hasActiveCustomDb() && savedSession != null) {
+            refreshSchoolBrand()
+            refreshPortalData(savedSession)
+        } else if (savedSession != null && !store.hasActiveCustomDb() && activeCode.isNotBlank()) {
+            // Strict v6.1 isolation: never operate a school against Master DB
+            store.clearSession()
+            _ui.update { it.copy(session = null, authError = "Personal database missing for $activeCode. Contact your software owner.") }
+        } else if (store.isConfigured() && savedSession != null && !savedSession.isIdAuth) {
             refreshSchoolBrand()
             refreshPortalData(savedSession)
         }
@@ -371,29 +417,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch(safeHandler) {
             if (!silent) _ui.update { it.copy(connectingSchool = true, authError = null, schoolConnectMessage = null) }
-            repo.resolveSchoolByCode(code).onSuccess { route ->
+            repo.resolveSchoolByIdentifier(code).onSuccess { route ->
+                if (!route.hasCustomDb) {
+                    if (!silent) {
+                        _ui.update {
+                            it.copy(
+                                connectingSchool = false,
+                                authError = "Personal Supabase DB is not attached to ${route.clientCode}. Contact software owner."
+                            )
+                        }
+                    }
+                    return@onSuccess
+                }
                 runCatching {
                     store.saveActiveSchoolRoute(
                         clientCode = route.clientCode,
-                        supabaseUrl = if (route.hasCustomDb) route.supabaseUrl else "",
-                        supabaseAnonKey = if (route.hasCustomDb) route.supabaseAnonKey else ""
+                        supabaseUrl = route.supabaseUrl,
+                        supabaseAnonKey = route.supabaseAnonKey,
+                        schoolPrefix = route.schoolPrefix
                     )
                     store.setProfileEditAllowed(route.profileEditAllowed)
                     store.saveTemplateSettingsCache(route.templateSettings)
                     NativePdfEngine.applyTemplateSettings(route.templateSettings)
-                }
-                val msg = if (route.hasCustomDb) {
-                    "Connected to private server (${route.clientCode})"
-                } else {
-                    "School Code verified (${route.clientCode})"
                 }
                 _ui.update {
                     it.copy(
                         connectingSchool = false,
                         isConfigured = store.isConfigured(),
                         connectedSchoolCode = route.clientCode,
+                        connectedSchoolPrefix = route.schoolPrefix,
                         connectedSchoolHasCustomDb = route.hasCustomDb,
-                        schoolConnectMessage = msg,
+                        schoolConnectMessage = "Connected to private server (${route.clientCode})",
                         schoolLicenseStatus = route.status,
                         profileEditAllowed = route.profileEditAllowed,
                         templateSettings = route.templateSettings
@@ -416,6 +470,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update {
             it.copy(
                 connectedSchoolCode = "",
+                connectedSchoolPrefix = "",
                 connectedSchoolHasCustomDb = false,
                 schoolConnectMessage = null,
                 schoolLicenseStatus = "active",
@@ -438,7 +493,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ==================== AUTH ====================
+    fun removeSavedAccount(userId: String) {
+        val next = store.removeSavedAccount(userId)
+        _ui.update { it.copy(savedAccounts = next) }
+    }
+
+    // ==================== AUTH (V6.0/V6.1 INSTAGRAM-STYLE ID + PASSWORD ONLY) ====================
 
     private fun isSchoolSuspended(): Boolean {
         if (_ui.value.schoolLicenseStatus.equals("suspended", ignoreCase = true)) {
@@ -448,79 +508,226 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return false
     }
 
+    fun loginUnified(rawId: String, rawPassword: String) {
+        val cleanId = rawId.trim().uppercase()
+        val cleanPw = rawPassword.trim()
+        if (cleanId.isBlank() || cleanPw.isBlank()) {
+            _ui.update { it.copy(authError = "Enter your Unique Login ID and Password.") }
+            return
+        }
+        if (cleanId.contains("@")) {
+            _ui.update { it.copy(authError = "Email login is disabled. Use your School Admin / Teacher / Student ID (e.g. DPS-ADM-01, DPST26001, DPS260001).") }
+            return
+        }
+        if (!store.isMasterConfigured()) {
+            _ui.update { it.copy(authError = "Directory server is not configured yet.") }
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true, authError = null) }
+            val routeRes = repo.resolveSchoolByIdentifier(cleanId)
+            val route = routeRes.getOrElse { err ->
+                _ui.update { it.copy(isSubmitting = false, authError = err.message ?: "School ID not found.") }
+                return@launch
+            }
+            if (route.status == "suspended") {
+                _ui.update { it.copy(isSubmitting = false, authError = "This school account is currently suspended. Contact your software provider.") }
+                return@launch
+            }
+            if (!route.hasCustomDb) {
+                _ui.update {
+                    it.copy(
+                        isSubmitting = false,
+                        authError = "This school does not have a personal Supabase database connected yet. Ask your software owner to attach Supabase URL & Anon Key."
+                    )
+                }
+                return@launch
+            }
+
+            // Route strictly to the school's personal Supabase database
+            try {
+                store.saveActiveSchoolRoute(
+                    clientCode = route.clientCode,
+                    supabaseUrl = route.supabaseUrl,
+                    supabaseAnonKey = route.supabaseAnonKey,
+                    schoolPrefix = route.schoolPrefix
+                )
+                store.setProfileEditAllowed(route.profileEditAllowed)
+                store.saveTemplateSettingsCache(route.templateSettings)
+                NativePdfEngine.applyTemplateSettings(route.templateSettings)
+            } catch (sec: Exception) {
+                _ui.update { it.copy(isSubmitting = false, authError = sec.message ?: "Security block.") }
+                return@launch
+            }
+
+            val hint = IdSystem.inferRoleHintFromId(cleanId)
+            var matchedSession: UserSession? = null
+            var lastErr = "Invalid Login ID or password."
+
+            val attempts: List<suspend () -> Result<UserSession>> = when (hint?.role) {
+                UserRole.ADMIN -> listOf { repo.verifyAdminIdLogin(route, cleanId, cleanPw) }
+                UserRole.TEACHER -> listOf(
+                    { repo.teacherLoginUnified(cleanId, cleanPw, route.clientCode, route.schoolPrefix) },
+                    { repo.studentLoginUnified(cleanId, cleanPw, route.clientCode, route.schoolPrefix) }
+                )
+                UserRole.STUDENT -> listOf(
+                    { repo.studentLoginUnified(cleanId, cleanPw, route.clientCode, route.schoolPrefix) },
+                    { repo.teacherLoginUnified(cleanId, cleanPw, route.clientCode, route.schoolPrefix) }
+                )
+                null -> listOf(
+                    { repo.verifyAdminIdLogin(route, cleanId, cleanPw) },
+                    { repo.teacherLoginUnified(cleanId, cleanPw, route.clientCode, route.schoolPrefix) },
+                    { repo.studentLoginUnified(cleanId, cleanPw, route.clientCode, route.schoolPrefix) }
+                )
+            }
+
+            for (attempt in attempts) {
+                val r = attempt()
+                if (r.isSuccess) {
+                    matchedSession = r.getOrNull()
+                    break
+                } else {
+                    lastErr = r.exceptionOrNull()?.message ?: lastErr
+                }
+            }
+
+            if (matchedSession == null) {
+                _ui.update { it.copy(isSubmitting = false, authError = lastErr) }
+                return@launch
+            }
+
+            val displayLabel = when (matchedSession.role) {
+                UserRole.ADMIN -> route.schoolName.ifBlank { cleanId }
+                UserRole.TEACHER -> matchedSession.teacher?.name.orEmpty().ifBlank { cleanId }
+                UserRole.STUDENT -> matchedSession.student?.name.orEmpty().ifBlank { cleanId }
+            }
+            val nextSaved = store.saveAccountToDevice(
+                userId = matchedSession.loginId.ifBlank { cleanId },
+                displayLabel = displayLabel,
+                role = matchedSession.role,
+                schoolPrefix = route.schoolPrefix,
+                clientCode = route.clientCode
+            )
+            store.saveSession(matchedSession)
+            _ui.update {
+                it.copy(
+                    session = matchedSession,
+                    isConfigured = true,
+                    connectedSchoolCode = route.clientCode,
+                    connectedSchoolPrefix = route.schoolPrefix,
+                    connectedSchoolHasCustomDb = true,
+                    schoolLicenseStatus = route.status,
+                    profileEditAllowed = route.profileEditAllowed,
+                    templateSettings = route.templateSettings,
+                    savedAccounts = nextSaved,
+                    isSubmitting = false,
+                    authError = null
+                )
+            }
+            refreshPortalData(matchedSession)
+        }
+    }
+
+    fun activateSchoolLicense(
+        licenseKey: String,
+        requestedAdminId: String,
+        newPassword: String,
+        principalName: String,
+        contactPhone: String,
+        onActivated: (SchoolRouteInfo) -> Unit
+    ) {
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true, authError = null) }
+            val res = repo.activateSchoolLicense(licenseKey, requestedAdminId, newPassword, principalName, contactPhone)
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess { route ->
+                showToast("School activated! Admin ID: ${route.adminLoginId}")
+                onActivated(route)
+            }.onFailure { err ->
+                showToast(err.message ?: "Activation failed.", isError = true)
+            }
+        }
+    }
+
     fun loginAdmin(email: String, password: String) {
         if (isSchoolSuspended()) return
         if (email.isBlank() || password.isBlank()) {
-            _ui.update { it.copy(authError = "Please enter your email and password.") }
+            _ui.update { it.copy(authError = "Please enter your ID and password.") }
             return
         }
-        viewModelScope.launch(safeHandler) {
-            _ui.update { it.copy(isSubmitting = true, authError = null) }
-            repo.adminLogin(email, password).onSuccess { session ->
-                store.saveSession(session)
-                _ui.update { it.copy(session = session, isSubmitting = false, authError = null) }
-                refreshPortalData(session)
-            }.onFailure { err ->
-                _ui.update { it.copy(isSubmitting = false, authError = err.message ?: "Sign in failed.") }
-            }
-        }
+        loginUnified(email, password)
     }
 
-    fun loginTeacher(phone: String, password: String) {
-        if (isSchoolSuspended()) return
-        if (phone.isBlank() || password.isBlank()) {
-            _ui.update { it.copy(authError = "Please enter your mobile number and password.") }
-            return
-        }
-        viewModelScope.launch(safeHandler) {
-            _ui.update { it.copy(isSubmitting = true, authError = null) }
-            repo.teacherLogin(phone, password).onSuccess { session ->
-                store.saveSession(session)
-                _ui.update { it.copy(session = session, isSubmitting = false, authError = null) }
-                refreshPortalData(session)
-            }.onFailure { err ->
-                _ui.update { it.copy(isSubmitting = false, authError = err.message ?: "Sign in failed.") }
-            }
-        }
-    }
-
-    fun loginStudent(uniqueId: String, dob: String) {
-        if (isSchoolSuspended()) return
-        if (uniqueId.isBlank() || dob.isBlank()) {
-            _ui.update { it.copy(authError = "Please enter your Unique ID and Date of Birth.") }
-            return
-        }
-        viewModelScope.launch(safeHandler) {
-            _ui.update { it.copy(isSubmitting = true, authError = null) }
-            repo.studentLogin(uniqueId, dob).onSuccess { session ->
-                store.saveSession(session)
-                _ui.update { it.copy(session = session, isSubmitting = false, authError = null) }
-                refreshPortalData(session)
-            }.onFailure { err ->
-                _ui.update { it.copy(isSubmitting = false, authError = err.message ?: "Sign in failed.") }
-            }
-        }
-    }
+    fun loginTeacher(phone: String, password: String) = loginUnified(phone, password)
+    fun loginStudent(uniqueId: String, dob: String) = loginUnified(uniqueId, dob)
 
     fun changeAdminPassword(newPass: String, onDone: () -> Unit) {
-        val tok = token()
-        if (tok.isNullOrBlank()) {
-            showToast("Please sign in again to change your password.", isError = true)
+        val sess = _ui.value.session
+        if (sess == null || sess.role != UserRole.ADMIN) {
+            showToast("Please sign in as School Admin.", isError = true)
             return
         }
-        if (newPass.length < 6) {
+        if (newPass.trim().length < 6) {
             showToast("Password must be at least 6 characters.", isError = true)
             return
         }
         viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
-            val res = repo.updateAdminPassword(newPass, tok)
+            val res = if (sess.isIdAuth && sess.clientCode.isNotBlank()) {
+                repo.updateSchoolAdminIdPassword(sess.clientCode, sess.loginId, newPass.trim())
+            } else {
+                val tok = token()
+                if (tok.isNullOrBlank()) Result.failure(Exception("Sign in again to update password."))
+                else repo.updateAdminPassword(newPass.trim(), tok)
+            }
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
                 showToast("Admin password updated successfully!")
                 onDone()
             }.onFailure { err ->
                 showToast(err.message ?: "Password update failed.", isError = true)
+            }
+        }
+    }
+
+    fun changeStudentPortalPassword(newPass: String, onDone: () -> Unit) {
+        val st = _ui.value.session?.student ?: return
+        if (newPass.trim().length < 4) {
+            showToast("Password must be at least 4 characters.", isError = true)
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val res = repo.updateStudentPortalPassword(st.id, newPass.trim(), token())
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                val updatedStudent = st.copy(portalPasswordHash = IdSystem.hashCredential(newPass.trim()))
+                val nextSess = _ui.value.session?.copy(student = updatedStudent)
+                if (nextSess != null) store.saveSession(nextSess)
+                _ui.update { it.copy(session = nextSess) }
+                showToast("Portal password updated! Use your new password next time you log in.")
+                onDone()
+            }.onFailure { err ->
+                showToast(err.message ?: "Password change failed.", isError = true)
+            }
+        }
+    }
+
+    fun saveTemplateSettings(tpl: TemplateSettings, onDone: () -> Unit = {}) {
+        NativePdfEngine.applyTemplateSettings(tpl)
+        store.saveTemplateSettingsCache(tpl)
+        _ui.update { it.copy(templateSettings = tpl) }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val code = _ui.value.connectedSchoolCode.ifBlank { _ui.value.session?.clientCode.orEmpty() }
+            val res = repo.updateSchoolTemplateSettings(code, tpl)
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                showToast("ID Card & Marksheet templates saved & synced!")
+                onDone()
+            }.onFailure { err ->
+                showToast("Saved on device (cloud sync: ${err.message})")
+                onDone()
             }
         }
     }
@@ -535,6 +742,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 staffList = emptyList(),
                 transactions = emptyList(),
                 notices = emptyList(),
+                calendarEvents = emptyList(),
+                visitorLogs = emptyList(),
+                libraryBooks = emptyList(),
+                libraryIssues = emptyList(),
                 studentPortal = StudentPortalBundle(),
                 dailyAttendance = emptyMap(),
                 monthlyAttendance = emptyList(),
@@ -573,6 +784,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         val schoolDef = async { runCatching { repo.fetchSchoolSettings() }.getOrNull() }
                         val cfgDef = async { runCatching { repo.fetchClassConfigs() }.getOrElse { _ui.value.classConfigs } }
                         val noticeDef = async { runCatching { repo.fetchNotices() }.getOrElse { _ui.value.notices } }
+                        val calDef = async { runCatching { repo.fetchCalendarEvents() }.getOrElse { _ui.value.calendarEvents } }
                         val bundleDef = async { runCatching { repo.fetchStudentPortalData(activeStudent.id, activeStudent.studentClass) }.getOrElse { StudentPortalBundle() } }
 
                         val freshSchool = schoolDef.await()
@@ -584,13 +796,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 school = freshSchool ?: it.school,
                                 classConfigs = cfgDef.await(),
                                 notices = noticeDef.await(),
+                                calendarEvents = calDef.await(),
                                 studentPortal = bundleDef.await(),
                                 lastSyncedAtMs = System.currentTimeMillis(),
                                 isLoading = false
                             )
                         }
                     } else {
-                        var activeSession = if (session.role == UserRole.ADMIN) {
+                        var activeSession = if (session.role == UserRole.ADMIN && !session.isIdAuth) {
                             val refreshed = runCatching { repo.ensureFreshAdminSession() }.getOrNull()
                             if (refreshed == null && store.loadSession() == null) {
                                 _ui.update { it.copy(isLoading = false) }
@@ -628,6 +841,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         val expDef = async { runCatching { repo.fetchExpenses(tok) }.getOrElse { _ui.value.expenses } }
                         val hwDef = async { runCatching { repo.fetchHomework(tok) }.getOrElse { _ui.value.homeworkList } }
                         val ttDef = async { runCatching { repo.fetchTimetables(tok) }.getOrElse { _ui.value.timetableList } }
+                        val calDef = async { runCatching { repo.fetchCalendarEvents(tok) }.getOrElse { _ui.value.calendarEvents } }
+                        val visDef = async { runCatching { repo.fetchVisitorLogs(tok) }.getOrElse { _ui.value.visitorLogs } }
+                        val bookDef = async { runCatching { repo.fetchLibraryBooks(tok) }.getOrElse { _ui.value.libraryBooks } }
+                        val issDef = async { runCatching { repo.fetchLibraryIssues(tok) }.getOrElse { _ui.value.libraryIssues } }
                         val todayMarkedDef = async { runCatching { repo.fetchMarkedClassesForDate(Formatters.todayIso(), tok) }.getOrElse { _ui.value.todayMarkedClasses } }
 
                         val freshSchool = schoolDef.await()
@@ -646,6 +863,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 expenses = expDef.await(),
                                 homeworkList = hwDef.await(),
                                 timetableList = ttDef.await(),
+                                calendarEvents = calDef.await(),
+                                visitorLogs = visDef.await(),
+                                libraryBooks = bookDef.await(),
+                                libraryIssues = issDef.await(),
                                 todayMarkedClasses = todayMarkedDef.await(),
                                 lastSyncedAtMs = System.currentTimeMillis(),
                                 isLoading = false
@@ -662,6 +883,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ==================== PHASE 2: STUDENTS CRUD, PROMOTION, STATUS, CSV ====================
 
+    private fun activePrefix(): String {
+        val pfx = _ui.value.connectedSchoolPrefix.ifBlank { _ui.value.session?.schoolPrefix.orEmpty() }
+            .ifBlank { IdSystem.deriveSchoolPrefix(_ui.value.school.schoolName) }
+        return IdSystem.normalizeSchoolPrefix(pfx)
+    }
+
     fun saveStudent(student: StudentRecord, isEditing: Boolean, onDone: () -> Unit) {
         if (student.name.isBlank() || student.studentClass.isBlank() || student.dob.isBlank()) {
             showToast("Student name, class, and date of birth are required.", isError = true)
@@ -673,11 +900,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 repo.updateStudent(student, token())
             } else {
                 val roll = _ui.value.nextRollForClass(student.studentClass)
-                val dbUid = repo.getNextUniqueId(token())
-                val existingNumericIds = _ui.value.students.mapNotNull { it.uniqueId.trim().toIntOrNull() }
-                val localLowest = existingNumericIds.minOrNull()?.let { if (it > 1000) it - 1 else 99999 } ?: 99999
-                var uid = minOf(dbUid, localLowest)
-                while (existingNumericIds.contains(uid) && uid > 1000) uid -= 1
+                val dbIds = repo.fetchAllStudentUniqueIds(token())
+                val allIds = (dbIds + _ui.value.students.map { it.uniqueId }).filter { it.isNotBlank() }
+                val uid = IdSystem.generateStudentUniqueId(activePrefix(), allIds)
                 repo.insertStudent(student, roll, uid, token())
             }
             _ui.update { it.copy(isSubmitting = false) }
@@ -775,7 +1000,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
             val rows = csvText.lines().drop(1).filter { it.isNotBlank() }
-            var nextUid = repo.getNextUniqueId(token())
+            val prefix = activePrefix()
+            val usedIds = (repo.fetchAllStudentUniqueIds(token()) + _ui.value.students.map { it.uniqueId })
+                .filter { it.isNotBlank() }
+                .toMutableList()
             val classOffsets = mutableMapOf<String, Int>()
             var imported = 0
             for (row in rows) {
@@ -785,6 +1013,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val offset = classOffsets[cls] ?: 0
                     val roll = _ui.value.nextRollForClass(cls) + offset
                     classOffsets[cls] = offset + 1
+                    val nextId = IdSystem.generateStudentUniqueId(prefix, usedIds)
                     val st = StudentRecord(
                         name = cols[0],
                         studentClass = cls,
@@ -792,15 +1021,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         fatherName = cols.getOrNull(3).orEmpty(),
                         phone = cols.getOrNull(4).orEmpty()
                     )
-                    val r = repo.insertStudent(st, roll, nextUid, token())
+                    val r = repo.insertStudent(st, roll, nextId, token())
                     if (r.isSuccess) {
-                        nextUid -= 1
+                        usedIds.add(nextId)
                         imported++
                     }
                 }
             }
             _ui.update { it.copy(isSubmitting = false) }
-            showToast("$imported students imported successfully!")
+            showToast("$imported students imported with prefix $prefix!")
             refreshAll()
         }
     }
@@ -1067,16 +1296,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveStaff(staff: StaffRecord, perms: Map<String, Boolean>, onDone: () -> Unit) {
-        if (staff.name.isBlank() || staff.phone.isBlank() || staff.password.isBlank()) {
+        val isEditing = staff.id.isNotBlank()
+        if (staff.name.isBlank() || staff.phone.isBlank() || (!isEditing && staff.password.isBlank())) {
             showToast("Name, mobile number, and password are required.", isError = true)
             return
         }
         viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
-            val res = repo.saveStaff(staff, perms, token())
+            val existingCodes = _ui.value.staffList.map { it.staffIdCode }.filter { it.isNotBlank() }
+            val code = staff.staffIdCode.trim().uppercase().ifBlank {
+                IdSystem.generateStaffLoginId(activePrefix(), existingCodes)
+            }
+            val finalStaff = staff.copy(staffIdCode = code)
+            val res = repo.saveStaff(finalStaff, perms, token())
             _ui.update { it.copy(isSubmitting = false) }
             res.onSuccess {
-                showToast(if (staff.id.isNotBlank()) "Staff profile updated!" else "New staff member added!")
+                showToast(if (isEditing) "Staff profile updated! ($code)" else "Staff added! Login ID: $code")
                 onDone()
                 refreshAll()
             }.onFailure { err ->
@@ -1181,8 +1416,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         selection: ResetSelection,
         onDone: () -> Unit
     ) {
-        val email = _ui.value.session?.adminEmail.orEmpty()
-        if (email.isBlank()) {
+        val sess = _ui.value.session
+        if (sess == null || sess.role != UserRole.ADMIN) {
             showToast("Admin session not found.", isError = true)
             return
         }
@@ -1200,13 +1435,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch(safeHandler) {
             _ui.update { it.copy(isSubmitting = true) }
-            val verify = repo.adminLogin(email, adminPassword)
-            if (verify.isFailure) {
-                _ui.update { it.copy(isSubmitting = false) }
-                showToast("Incorrect admin password.", isError = true)
-                return@launch
+            val freshToken: String = if (sess.isIdAuth) {
+                val route = repo.resolveSchoolByIdentifier(sess.loginId.ifBlank { sess.clientCode }).getOrNull()
+                if (route == null || repo.verifyAdminIdLogin(route, sess.loginId, adminPassword).isFailure) {
+                    _ui.update { it.copy(isSubmitting = false) }
+                    showToast("Incorrect admin password.", isError = true)
+                    return@launch
+                }
+                token().orEmpty()
+            } else {
+                val email = sess.adminEmail
+                val verify = repo.adminLogin(email, adminPassword)
+                if (verify.isFailure) {
+                    _ui.update { it.copy(isSubmitting = false) }
+                    showToast("Incorrect admin password.", isError = true)
+                    return@launch
+                }
+                verify.getOrNull()?.accessToken ?: token().orEmpty()
             }
-            val freshToken = verify.getOrNull()?.accessToken ?: token().orEmpty()
             val resetRes = repo.performSystemReset(selection, freshToken)
             _ui.update { it.copy(isSubmitting = false) }
             resetRes.onSuccess {
@@ -1554,6 +1800,519 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 showToast("Period removed.")
                 _ui.update { s -> s.copy(timetableList = s.timetableList.filterNot { it.id == id }) }
             }
+        }
+    }
+
+    // ==================== V6.0: CALENDAR, VISITORS, LIBRARY (CLOUD CRUD) ====================
+
+    fun addCalendarEvent(title: String, eventDate: String, category: String, note: String, onDone: () -> Unit) {
+        if (title.isBlank() || eventDate.isBlank()) {
+            showToast("Title and date are required.", isError = true)
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val res = repo.insertCalendarEvent(
+                CalendarEventRecord(title = title, eventDate = eventDate, category = category, note = note),
+                token()
+            )
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                showToast("Calendar event saved to cloud!")
+                onDone()
+                refreshAll()
+            }.onFailure { err ->
+                showToast(err.message ?: "Run supabase_v6.0_id_login_isolation.sql on the school DB.", isError = true)
+            }
+        }
+    }
+
+    fun deleteCalendarEvent(id: String) {
+        viewModelScope.launch(safeHandler) {
+            val res = repo.deleteCalendarEvent(id, token())
+            if (res.isSuccess) {
+                showToast("Event removed.")
+                _ui.update { s -> s.copy(calendarEvents = s.calendarEvents.filterNot { it.id == id }) }
+            } else showToast(res.exceptionOrNull()?.message ?: "Delete failed.", isError = true)
+        }
+    }
+
+    fun addVisitorLog(
+        name: String,
+        phone: String,
+        purpose: String,
+        meetingWith: String,
+        idProof: String,
+        onDone: () -> Unit
+    ) {
+        if (name.isBlank()) {
+            showToast("Visitor name is required.", isError = true)
+            return
+        }
+        val nowTime = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.US).format(java.util.Date())
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val res = repo.insertVisitorLog(
+                VisitorLogRecord(
+                    passNo = "VP-${System.currentTimeMillis().toString().takeLast(5)}",
+                    name = name,
+                    phone = phone,
+                    purpose = purpose,
+                    meetingWith = meetingWith,
+                    idProof = idProof,
+                    inTime = nowTime,
+                    visitDate = Formatters.todayIso(),
+                    status = "Inside"
+                ),
+                token()
+            )
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                showToast("Gate pass issued for $name!")
+                onDone()
+                refreshAll()
+            }.onFailure { err ->
+                showToast(err.message ?: "Run supabase_v6.0_id_login_isolation.sql on the school DB.", isError = true)
+            }
+        }
+    }
+
+    fun markVisitorExited(id: String) {
+        val nowTime = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.US).format(java.util.Date())
+        viewModelScope.launch(safeHandler) {
+            val res = repo.markVisitorExited(id, nowTime, token())
+            if (res.isSuccess) {
+                showToast("Visitor marked exited.")
+                refreshAll()
+            } else showToast(res.exceptionOrNull()?.message ?: "Update failed.", isError = true)
+        }
+    }
+
+    fun deleteVisitorLog(id: String) {
+        viewModelScope.launch(safeHandler) {
+            val res = repo.deleteVisitorLog(id, token())
+            if (res.isSuccess) {
+                showToast("Visitor record deleted.")
+                _ui.update { s -> s.copy(visitorLogs = s.visitorLogs.filterNot { it.id == id }) }
+            }
+        }
+    }
+
+    fun addLibraryBook(title: String, author: String, code: String, copies: Int, onDone: () -> Unit) {
+        if (title.isBlank() || code.isBlank()) {
+            showToast("Book title and code are required.", isError = true)
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val res = repo.insertLibraryBook(
+                LibraryBookRecord(title = title, author = author, code = code, copies = copies.coerceAtLeast(1)),
+                token()
+            )
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                showToast("Book added to library catalog!")
+                onDone()
+                refreshAll()
+            }.onFailure { err ->
+                showToast(err.message ?: "Run supabase_v6.0_id_login_isolation.sql on the school DB.", isError = true)
+            }
+        }
+    }
+
+    fun deleteLibraryBook(id: String) {
+        viewModelScope.launch(safeHandler) {
+            val res = repo.deleteLibraryBook(id, token())
+            if (res.isSuccess) {
+                showToast("Book removed.")
+                _ui.update { s -> s.copy(libraryBooks = s.libraryBooks.filterNot { it.id == id }) }
+            }
+        }
+    }
+
+    fun issueLibraryBook(book: LibraryBookRecord, studentName: String, dueDate: String, onDone: () -> Unit) {
+        if (studentName.isBlank()) {
+            showToast("Student name / ID is required.", isError = true)
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(isSubmitting = true) }
+            val res = repo.insertLibraryIssue(
+                LibraryIssueRecord(
+                    bookId = book.id,
+                    bookTitle = book.title,
+                    studentName = studentName,
+                    issuedAt = Formatters.todayIso(),
+                    dueDate = dueDate
+                ),
+                token()
+            )
+            _ui.update { it.copy(isSubmitting = false) }
+            res.onSuccess {
+                showToast("\"${book.title}\" issued to $studentName!")
+                onDone()
+                refreshAll()
+            }.onFailure { err ->
+                showToast(err.message ?: "Issue failed.", isError = true)
+            }
+        }
+    }
+
+    fun returnLibraryIssue(id: String) {
+        viewModelScope.launch(safeHandler) {
+            val res = repo.returnLibraryIssue(id, token())
+            if (res.isSuccess) {
+                showToast("Book marked returned!")
+                refreshAll()
+            } else showToast(res.exceptionOrNull()?.message ?: "Return failed.", isError = true)
+        }
+    }
+
+    // ==================== V6.1: PRIVATE OWNER / DEVELOPER COMMAND PANEL ====================
+
+    fun clearOwnerMessage() = _ui.update { it.copy(ownerMessage = null) }
+
+    private fun setOwnerMsg(msg: String, isError: Boolean = false) =
+        _ui.update { it.copy(ownerMessage = msg, ownerIsError = isError) }
+
+    fun prepareOwnerPanel() {
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(ownerLoading = true) }
+            val ctrl = repo.fetchDeveloperControlsFull() ?: DeveloperControlsRecord()
+            _ui.update { it.copy(devControlsFull = ctrl, ownerLoading = false) }
+            if (_ui.value.ownerAuthenticated) {
+                loadOwnerWorkspace()
+            }
+        }
+    }
+
+    fun ownerSetupOrLogin(rawId: String, rawPassword: String) {
+        val cleanId = rawId.trim().uppercase()
+        val cleanPw = rawPassword.trim()
+        if (cleanId.isBlank() || cleanPw.isBlank()) {
+            setOwnerMsg("Enter your Developer Login ID and Master Password.", true)
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(ownerLoading = true, ownerMessage = null) }
+            val ctrl = repo.fetchDeveloperControlsFull() ?: DeveloperControlsRecord()
+            if (ctrl.devPasskeyHash.isBlank()) {
+                // First-time master setup
+                if (cleanPw.length < 8) {
+                    _ui.update { it.copy(ownerLoading = false) }
+                    setOwnerMsg("Master Password must be at least 8 characters.", true)
+                    return@launch
+                }
+                val updated = ctrl.copy(
+                    devOwnerId = cleanId,
+                    devPasskeyHash = IdSystem.hashOwnerPasskey(cleanPw)
+                )
+                val res = repo.saveDeveloperControls(updated)
+                if (res.isFailure) {
+                    _ui.update { it.copy(ownerLoading = false) }
+                    setOwnerMsg(res.exceptionOrNull()?.message ?: "Setup failed.", true)
+                    return@launch
+                }
+                store.saveOwnerSession(cleanId, "Software Owner")
+                repo.logDeveloperAudit("owner_setup", cleanId, "Master Developer ID & passkey configured on Android.")
+                _ui.update {
+                    it.copy(
+                        ownerAuthenticated = true,
+                        ownerId = cleanId,
+                        ownerActor = "Software Owner",
+                        devControlsFull = updated,
+                        ownerLoading = false
+                    )
+                }
+                setOwnerMsg("Owner Command Panel unlocked & secured!")
+                loadOwnerWorkspace()
+            } else {
+                val expectedId = ctrl.devOwnerId.trim().uppercase().ifBlank { "OWNER" }
+                if (cleanId != expectedId) {
+                    _ui.update { it.copy(ownerLoading = false) }
+                    setOwnerMsg("Invalid Developer Login ID.", true)
+                    return@launch
+                }
+                if (!IdSystem.verifyOwnerPasskey(cleanPw, ctrl.devPasskeyHash)) {
+                    _ui.update { it.copy(ownerLoading = false) }
+                    setOwnerMsg("Incorrect Master Password.", true)
+                    return@launch
+                }
+                store.saveOwnerSession(cleanId, "Software Owner")
+                _ui.update {
+                    it.copy(
+                        ownerAuthenticated = true,
+                        ownerId = cleanId,
+                        ownerActor = "Software Owner",
+                        devControlsFull = ctrl,
+                        ownerLoading = false
+                    )
+                }
+                loadOwnerWorkspace()
+            }
+        }
+    }
+
+    fun ownerLogout() {
+        store.clearOwnerSession()
+        _ui.update {
+            it.copy(
+                ownerAuthenticated = false,
+                schoolLicenses = emptyList(),
+                storageMap = emptyMap(),
+                ownerAuditLogs = emptyList(),
+                ownerMessage = null
+            )
+        }
+    }
+
+    fun loadOwnerWorkspace() {
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(ownerLoading = true) }
+            supervisorScope {
+                val ctrlDef = async { runCatching { repo.fetchDeveloperControlsFull() }.getOrNull() }
+                val licDef = async { repo.fetchAllSchoolLicenses() }
+                val logDef = async { runCatching { repo.fetchDeveloperAuditLogs(25) }.getOrElse { emptyList() } }
+
+                val ctrl = ctrlDef.await() ?: _ui.value.devControlsFull
+                val licRes = licDef.await()
+                val logs = logDef.await()
+                val licenses = licRes.getOrElse {
+                    setOwnerMsg(it.message ?: "Could not load schools.", true)
+                    emptyList()
+                }
+                _ui.update {
+                    it.copy(
+                        devControlsFull = ctrl,
+                        schoolLicenses = licenses,
+                        ownerAuditLogs = logs,
+                        ownerLoading = false
+                    )
+                }
+                refreshAllSchoolsStorage(licenses)
+            }
+        }
+    }
+
+    fun refreshAllSchoolsStorage(sourceList: List<SchoolLicenseRecord> = _ui.value.schoolLicenses) {
+        if (sourceList.isEmpty()) return
+        viewModelScope.launch(safeHandler) {
+            supervisorScope {
+                val pairs = sourceList.map { lic ->
+                    async { lic.clientCode to repo.fetchSchoolStorageStats(lic) }
+                }.awaitAll()
+                val nextMap = _ui.value.storageMap.toMutableMap()
+                pairs.forEach { (code, stat) -> nextMap[code] = stat }
+                _ui.update { it.copy(storageMap = nextMap) }
+            }
+        }
+    }
+
+    fun refreshSchoolStorage(lic: SchoolLicenseRecord) {
+        viewModelScope.launch(safeHandler) {
+            val stat = repo.fetchSchoolStorageStats(lic)
+            _ui.update { it.copy(storageMap = it.storageMap + (lic.clientCode to stat)) }
+        }
+    }
+
+    fun saveOwnerBrand(cfg: DeveloperControlsRecord) {
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(ownerLoading = true) }
+            val res = repo.saveDeveloperControls(cfg)
+            _ui.update { it.copy(ownerLoading = false) }
+            res.onSuccess {
+                val brand = SoftwareBrandConfig(
+                    softwareName = cfg.softwareName,
+                    softwareLogoUrl = cfg.softwareLogoUrl,
+                    softwareTagline = cfg.softwareTagline,
+                    maintenanceMode = cfg.maintenanceMode,
+                    maintenanceMessage = cfg.maintenanceMessage,
+                    supportName = cfg.devSupportName,
+                    supportPhone = cfg.devSupportPhone
+                )
+                store.saveSoftwareBrandCache(brand)
+                _ui.update { it.copy(devControlsFull = cfg, softwareBrand = brand) }
+                repo.logDeveloperAudit("brand_update", _ui.value.ownerId, "Updated global software brand: ${cfg.softwareName}")
+                setOwnerMsg("Global software brand saved!")
+            }.onFailure { err ->
+                setOwnerMsg(err.message ?: "Brand update failed.", true)
+            }
+        }
+    }
+
+    fun rotateOwnerCredentials(newOwnerId: String, newPassword: String) {
+        val cleanId = newOwnerId.trim().uppercase()
+        val cleanPw = newPassword.trim()
+        if (cleanId.isBlank()) {
+            setOwnerMsg("Developer Login ID cannot be empty.", true)
+            return
+        }
+        if (cleanPw.isNotEmpty() && cleanPw.length < 8) {
+            setOwnerMsg("New Master Password must be at least 8 characters.", true)
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(ownerLoading = true) }
+            val base = _ui.value.devControlsFull
+            val updated = base.copy(
+                devOwnerId = cleanId,
+                devPasskeyHash = if (cleanPw.isNotEmpty()) IdSystem.hashOwnerPasskey(cleanPw) else base.devPasskeyHash
+            )
+            val res = repo.saveDeveloperControls(updated)
+            _ui.update { it.copy(ownerLoading = false) }
+            res.onSuccess {
+                store.saveOwnerSession(cleanId, "Software Owner")
+                _ui.update { it.copy(devControlsFull = updated, ownerId = cleanId) }
+                repo.logDeveloperAudit("security_rotate", cleanId, "Rotated Owner Developer credentials.")
+                setOwnerMsg("Owner credentials updated!")
+            }.onFailure { err ->
+                setOwnerMsg(err.message ?: "Update failed.", true)
+            }
+        }
+    }
+
+    fun testOwnerSchoolDb(url: String, anonKey: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch(safeHandler) {
+            val res = repo.testSchoolDbConnection(url, anonKey)
+            res.onSuccess { onResult(true, it) }
+                .onFailure { onResult(false, it.message ?: "Connection failed.") }
+        }
+    }
+
+    fun saveOwnerSchoolLicense(lic: SchoolLicenseRecord, isNew: Boolean, onSaved: () -> Unit) {
+        if (lic.schoolName.isBlank()) {
+            setOwnerMsg("School Name is required.", true)
+            return
+        }
+        if (!lic.hasPersonalDb) {
+            setOwnerMsg("Mandatory: Attach school's personal Supabase URL & public anon key first.", true)
+            return
+        }
+        if (store.isServiceRoleKey(lic.supabaseAnonKey)) {
+            setOwnerMsg("SECURITY BLOCK: Never use service_role / sb_secret_ key!", true)
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(ownerLoading = true, ownerMessage = null) }
+            // Verify live DB reachability BEFORE saving into directory
+            val check = repo.testSchoolDbConnection(lic.supabaseUrl, lic.supabaseAnonKey)
+            if (check.isFailure) {
+                _ui.update { it.copy(ownerLoading = false) }
+                setOwnerMsg("DB check failed: ${check.exceptionOrNull()?.message}", true)
+                return@launch
+            }
+            val saveRes = repo.upsertSchoolLicense(lic, isNew)
+            if (saveRes.isFailure) {
+                _ui.update { it.copy(ownerLoading = false) }
+                setOwnerMsg(saveRes.exceptionOrNull()?.message ?: "Save failed.", true)
+                return@launch
+            }
+            // Push initial profile row straight into the school's personal Supabase DB
+            repo.syncSchoolProfileToPersonalDb(lic)
+            repo.logDeveloperAudit(
+                if (isNew) "school_register" else "school_update",
+                _ui.value.ownerId,
+                "${lic.schoolName} (${lic.clientCode} / prefix ${lic.schoolPrefix}) saved with personal DB."
+            )
+            _ui.update { it.copy(ownerLoading = false) }
+            setOwnerMsg(if (isNew) "School registered & personal DB verified!" else "School updated & synced!")
+            onSaved()
+            loadOwnerWorkspace()
+        }
+    }
+
+    fun deleteOwnerSchoolLicense(clientCode: String) {
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(ownerLoading = true) }
+            val res = repo.deleteSchoolLicense(clientCode)
+            _ui.update { it.copy(ownerLoading = false) }
+            res.onSuccess {
+                repo.logDeveloperAudit("school_delete", _ui.value.ownerId, "Removed directory entry $clientCode (personal DB untouched).")
+                setOwnerMsg("Removed $clientCode from directory (its personal DB data is untouched).")
+                loadOwnerWorkspace()
+            }.onFailure { err ->
+                setOwnerMsg(err.message ?: "Delete failed.", true)
+            }
+        }
+    }
+
+    fun resetOwnerSchoolAdminCreds(clientCode: String, newAdminId: String, newPassword: String, onDone: () -> Unit) {
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(ownerLoading = true) }
+            val res = repo.updateSchoolAdminIdPassword(clientCode, newAdminId, newPassword)
+            _ui.update { it.copy(ownerLoading = false) }
+            res.onSuccess {
+                repo.logDeveloperAudit("admin_cred_reset", _ui.value.ownerId, "Updated Admin ID/Password for $clientCode.")
+                setOwnerMsg("Admin ID / Password updated for $clientCode!")
+                onDone()
+                loadOwnerWorkspace()
+            }.onFailure { err ->
+                setOwnerMsg(err.message ?: "Reset failed.", true)
+            }
+        }
+    }
+
+    fun toggleOwnerSchoolModule(lic: SchoolLicenseRecord, moduleKey: String, enabled: Boolean) {
+        viewModelScope.launch(safeHandler) {
+            val obj = runCatching { JSONObject(lic.enabledModulesJson) }.getOrElse { JSONObject() }
+            obj.put(moduleKey, enabled)
+            val updated = lic.copy(enabledModulesJson = obj.toString())
+            val res = repo.upsertSchoolLicense(updated, isNew = false)
+            if (res.isSuccess) {
+                _ui.update { s ->
+                    s.copy(schoolLicenses = s.schoolLicenses.map { if (it.clientCode == lic.clientCode) updated else it })
+                }
+                setOwnerMsg("${lic.schoolName}: $moduleKey ${if (enabled) "enabled" else "locked"}.")
+            } else {
+                setOwnerMsg(res.exceptionOrNull()?.message ?: "Toggle failed.", true)
+            }
+        }
+    }
+
+    fun loadOwnerSchoolProfile(lic: SchoolLicenseRecord, onLoaded: (SchoolSettings) -> Unit) {
+        viewModelScope.launch(safeHandler) {
+            val remote = repo.fetchSchoolProfileFromPersonalDb(lic)
+            onLoaded(
+                remote ?: SchoolSettings(
+                    schoolName = lic.schoolName,
+                    address = lic.address,
+                    phone = lic.contactPhone,
+                    email = lic.contactEmail,
+                    logoUrl = lic.logoUrl,
+                    principalName = lic.principalName,
+                    estdYear = lic.estdYear,
+                    regNo = lic.regNo,
+                    board = lic.board,
+                    medium = lic.medium,
+                    upiId = lic.upiId
+                )
+            )
+        }
+    }
+
+    fun saveOwnerSchoolProfile(lic: SchoolLicenseRecord, profile: SchoolSettings, onDone: () -> Unit) {
+        viewModelScope.launch(safeHandler) {
+            _ui.update { it.copy(ownerLoading = true) }
+            val r = repo.syncSchoolProfileToPersonalDb(lic, profile)
+            if (r.isFailure) {
+                _ui.update { it.copy(ownerLoading = false) }
+                setOwnerMsg(r.exceptionOrNull()?.message ?: "Failed writing to personal DB.", true)
+                return@launch
+            }
+            val updatedLic = lic.copy(
+                schoolName = profile.schoolName.ifBlank { lic.schoolName },
+                principalName = profile.principalName.ifBlank { lic.principalName },
+                logoUrl = profile.logoUrl.ifBlank { lic.logoUrl },
+                address = profile.address.ifBlank { lic.address },
+                contactPhone = profile.phone.ifBlank { lic.contactPhone },
+                contactEmail = profile.email.ifBlank { lic.contactEmail }
+            )
+            repo.upsertSchoolLicense(updatedLic, isNew = false)
+            repo.logDeveloperAudit("school_profile_edit", _ui.value.ownerId, "Updated official profile in personal DB of ${lic.clientCode}.")
+            _ui.update { it.copy(ownerLoading = false) }
+            setOwnerMsg("School profile saved directly to personal Supabase DB!")
+            onDone()
+            loadOwnerWorkspace()
         }
     }
 }

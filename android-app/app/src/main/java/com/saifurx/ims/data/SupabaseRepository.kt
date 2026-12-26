@@ -2,6 +2,9 @@ package com.saifurx.ims.data
 
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -58,9 +61,8 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
     fun refreshAdminTokenSync(force: Boolean = false): String? {
         synchronized(refreshLock) {
             val current = sessionStore.loadSession() ?: return null
-            if (current.role != UserRole.ADMIN) return null
+            if (current.role != UserRole.ADMIN || current.isIdAuth) return null
 
-            // If another thread already refreshed the token while we waited on the lock, reuse it!
             if (!force && current.accessToken.isNotBlank() && !isJwtExpiringSoon(current.accessToken, 90L)) {
                 return current.accessToken
             }
@@ -110,7 +112,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     suspend fun ensureFreshAdminSession(): UserSession? = withContext(Dispatchers.IO) {
         val current = sessionStore.loadSession() ?: return@withContext null
-        if (current.role != UserRole.ADMIN) return@withContext current
+        if (current.role != UserRole.ADMIN || current.isIdAuth) return@withContext current
         if (current.accessToken.isBlank() || isJwtExpiringSoon(current.accessToken, 120L)) {
             refreshAdminTokenSync(force = true)
         }
@@ -119,8 +121,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     private fun resolveBearer(passedToken: String?): String {
         val stored = sessionStore.loadSession()
-        if (stored?.role == UserRole.ADMIN && !passedToken.isNullOrBlank()) {
-            // Always prefer the latest stored Admin access token over a potentially stale passedToken
+        if (stored?.role == UserRole.ADMIN && !stored.isIdAuth && !passedToken.isNullOrBlank()) {
             val candidate = stored.accessToken.ifBlank { passedToken }
             if (isJwtExpiringSoon(candidate, 120L)) {
                 val refreshed = refreshAdminTokenSync(force = false)
@@ -134,7 +135,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
     private fun canAttemptAdminRefresh(passedToken: String?): Boolean {
         if (passedToken.isNullOrBlank()) return false
         val stored = sessionStore.loadSession() ?: return false
-        return stored.role == UserRole.ADMIN && stored.refreshToken.isNotBlank()
+        return stored.role == UserRole.ADMIN && !stored.isIdAuth && stored.refreshToken.isNotBlank()
     }
 
     private fun JSONObject.str(key: String, fallback: String = ""): String {
@@ -262,45 +263,190 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         }
 
     suspend fun teacherLogin(phone: String, password: String): Result<UserSession> =
-        withContext(Dispatchers.IO) {
-            try {
-                if (!sessionStore.isConfigured()) {
-                    return@withContext Result.failure(Exception("Supabase server is not configured."))
-                }
-                val url = "${baseUrl()}/rest/v1/staff?phone=eq.${enc(phone.trim())}&password=eq.${enc(password.trim())}&select=*&limit=1"
-                val arr = executeGetArray(url)
-                if (arr.length() == 0) {
-                    return@withContext Result.failure(Exception("Invalid mobile number or password."))
-                }
-                val staff = parseStaff(arr.getJSONObject(0))
-                if (!staff.isActive) {
-                    return@withContext Result.failure(Exception("Your account is currently paused. Please contact the administrator."))
-                }
-                Result.success(UserSession(role = UserRole.TEACHER, teacher = staff))
-            } catch (_: Exception) {
-                Result.failure(Exception("Unable to sign in. Please check your internet connection."))
+        teacherLoginUnified(phone, password, sessionStore.getActiveSchoolCode(), sessionStore.getActiveSchoolPrefix())
+
+    suspend fun teacherLoginUnified(
+        loginId: String,
+        password: String,
+        activeClientCode: String,
+        activePrefix: String
+    ): Result<UserSession> = withContext(Dispatchers.IO) {
+        try {
+            if (!sessionStore.isConfigured()) {
+                return@withContext Result.failure(Exception("School database is not configured."))
             }
+            val cleanId = loginId.trim()
+            val upperId = cleanId.uppercase()
+            val cleanPw = password.trim()
+            var staffObj: JSONObject? = null
+
+            // 1) Try v6.0 staff_id_code lookup (graceful if column not migrated yet)
+            try {
+                val arr = executeGetArray("${baseUrl()}/rest/v1/staff?staff_id_code=eq.${enc(upperId)}&select=*&limit=5")
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeClientCode, activePrefix)) {
+                        staffObj = o
+                        break
+                    }
+                }
+            } catch (_: Exception) {
+            }
+
+            // 2) Fallback: legacy mobile number lookup
+            if (staffObj == null) {
+                val arr = executeGetArray("${baseUrl()}/rest/v1/staff?phone=eq.${enc(cleanId)}&select=*&limit=5")
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeClientCode, activePrefix)) {
+                        staffObj = o
+                        break
+                    }
+                }
+            }
+
+            if (staffObj == null) {
+                return@withContext Result.failure(Exception("Invalid Teacher / Staff ID or password."))
+            }
+            val staff = parseStaff(staffObj)
+            val hashMatch = staff.passwordHash.isNotBlank() && IdSystem.verifyCredential(cleanPw, staff.passwordHash)
+            val legacyMatch = staff.password.isNotBlank() && staff.password.trim() == cleanPw
+            if (!hashMatch && !legacyMatch) {
+                return@withContext Result.failure(Exception("Invalid Teacher / Staff ID or password."))
+            }
+            if (!staff.isActive) {
+                return@withContext Result.failure(Exception("Your account is currently paused. Please contact your school admin."))
+            }
+            Result.success(
+                UserSession(
+                    role = UserRole.TEACHER,
+                    isIdAuth = true,
+                    loginId = staff.staffIdCode.ifBlank { upperId },
+                    clientCode = activeClientCode,
+                    schoolPrefix = activePrefix,
+                    teacher = staff
+                )
+            )
+        } catch (_: Exception) {
+            Result.failure(Exception("Unable to sign in. Please check your internet connection."))
         }
+    }
 
     suspend fun studentLogin(uniqueId: String, dob: String): Result<UserSession> =
-        withContext(Dispatchers.IO) {
-            try {
-                if (!sessionStore.isConfigured()) {
-                    return@withContext Result.failure(Exception("Supabase server is not configured."))
-                }
-                val url = "${baseUrl()}/rest/v1/students?unique_id=eq.${enc(uniqueId.trim())}&dob=eq.${enc(dob.trim())}&select=*&limit=1"
-                val arr = executeGetArray(url)
-                if (arr.length() == 0) {
-                    return@withContext Result.failure(Exception("Invalid Unique ID or Date of Birth."))
-                }
-                val student = parseStudent(arr.getJSONObject(0))
-                if (!student.isActive) {
-                    return@withContext Result.failure(Exception("This student profile is currently inactive."))
-                }
-                Result.success(UserSession(role = UserRole.STUDENT, student = student))
-            } catch (_: Exception) {
-                Result.failure(Exception("Sign in failed. Please verify your details and internet connection."))
+        studentLoginUnified(uniqueId, dob, sessionStore.getActiveSchoolCode(), sessionStore.getActiveSchoolPrefix())
+
+    suspend fun studentLoginUnified(
+        loginId: String,
+        password: String,
+        activeClientCode: String,
+        activePrefix: String
+    ): Result<UserSession> = withContext(Dispatchers.IO) {
+        try {
+            if (!sessionStore.isConfigured()) {
+                return@withContext Result.failure(Exception("School database is not configured."))
             }
+            val upperId = loginId.trim().uppercase()
+            val cleanPw = password.trim()
+            val arr = executeGetArray("${baseUrl()}/rest/v1/students?unique_id=eq.${enc(upperId)}&select=*&limit=5")
+            var stObj: JSONObject? = null
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeClientCode, activePrefix)) {
+                    stObj = o
+                    break
+                }
+            }
+            if (stObj == null && upperId != loginId.trim()) {
+                val arr2 = executeGetArray("${baseUrl()}/rest/v1/students?unique_id=eq.${enc(loginId.trim())}&select=*&limit=5")
+                for (i in 0 until arr2.length()) {
+                    val o = arr2.getJSONObject(i)
+                    if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeClientCode, activePrefix)) {
+                        stObj = o
+                        break
+                    }
+                }
+            }
+            if (stObj == null) {
+                return@withContext Result.failure(Exception("Invalid Student ID or password."))
+            }
+            val student = parseStudent(stObj)
+            val hashMatch = student.portalPasswordHash.isNotBlank() && IdSystem.verifyCredential(cleanPw, student.portalPasswordHash)
+            val dobMatch = student.dob.isNotBlank() && student.dob.trim() == cleanPw
+            if (!hashMatch && !dobMatch) {
+                return@withContext Result.failure(Exception("Invalid Student ID or password (use Date of Birth YYYY-MM-DD if not changed)."))
+            }
+            if (!student.isActive) {
+                return@withContext Result.failure(Exception("This student profile is currently inactive."))
+            }
+            Result.success(
+                UserSession(
+                    role = UserRole.STUDENT,
+                    isIdAuth = true,
+                    loginId = student.uniqueId.ifBlank { upperId },
+                    clientCode = activeClientCode,
+                    schoolPrefix = activePrefix,
+                    student = student
+                )
+            )
+        } catch (_: Exception) {
+            Result.failure(Exception("Sign in failed. Please verify your details and internet connection."))
+        }
+    }
+
+    suspend fun verifyAdminIdLogin(route: SchoolRouteInfo, loginId: String, password: String): Result<UserSession> =
+        withContext(Dispatchers.IO) {
+            val cleanId = loginId.trim().uppercase()
+            val expectedId = route.adminLoginId.trim().uppercase()
+            if (expectedId.isBlank() || cleanId != expectedId) {
+                return@withContext Result.failure(Exception("Invalid School Admin Login ID."))
+            }
+            if (route.adminPasswordHash.isBlank()) {
+                return@withContext Result.failure(Exception("Admin password not set yet. Activate your license key first."))
+            }
+            if (!IdSystem.verifyCredential(password, route.adminPasswordHash)) {
+                return@withContext Result.failure(Exception("Incorrect Admin password."))
+            }
+            Result.success(
+                UserSession(
+                    role = UserRole.ADMIN,
+                    isIdAuth = true,
+                    loginId = cleanId,
+                    clientCode = route.clientCode,
+                    schoolPrefix = route.schoolPrefix
+                )
+            )
+        }
+
+    suspend fun updateStudentPortalPassword(studentId: String, newPassword: String, token: String?): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val cleanPw = newPassword.trim()
+            if (cleanPw.length < 4) return@withContext Result.failure(Exception("Password must be at least 4 characters."))
+            val payload = JSONObject().apply {
+                put("portal_password_hash", IdSystem.hashCredential(cleanPw))
+            }
+            val res = executePatch("${baseUrl()}/rest/v1/students?id=eq.${enc(studentId)}", payload.toString(), token)
+            if (res.isFailure && res.exceptionOrNull()?.message?.contains("portal_password_hash", ignoreCase = true) == true) {
+                Result.failure(Exception("Run supabase_v6.0_id_login_isolation.sql on the school database to enable password changes."))
+            } else res
+        }
+
+    suspend fun updateSchoolAdminIdPassword(clientCode: String, newLoginId: String?, newPassword: String?): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!sessionStore.isMasterConfigured()) {
+                return@withContext Result.failure(Exception("Server directory is not configured."))
+            }
+            val code = clientCode.trim().uppercase()
+            val payload = JSONObject()
+            if (!newLoginId.isNullOrBlank()) payload.put("admin_login_id", newLoginId.trim().uppercase())
+            if (!newPassword.isNullOrBlank()) {
+                if (newPassword.trim().length < 6) {
+                    return@withContext Result.failure(Exception("Admin password must be at least 6 characters."))
+                }
+                payload.put("admin_password_hash", IdSystem.hashCredential(newPassword.trim()))
+            }
+            if (payload.length() == 0) return@withContext Result.failure(Exception("Nothing to update."))
+            val mUrl = sessionStore.getMasterSupabaseUrl()
+            masterPatch("$mUrl/rest/v1/school_licenses?client_code=eq.${enc(code)}", payload.toString())
         }
 
     suspend fun logoutAdmin(accessToken: String) = withContext(Dispatchers.IO) {
@@ -317,7 +463,7 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         }
     }
 
-    // ==================== WHITE-LABEL BRAND & MULTI-DB SCHOOL ROUTING ====================
+    // ==================== MASTER DIRECTORY DB HELPERS ====================
 
     private fun masterGetArray(fullUrl: String): JSONArray {
         val mKey = sessionStore.getMasterSupabaseAnonKey()
@@ -333,6 +479,107 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             return JSONArray(body.ifBlank { "[]" })
         }
     }
+
+    private fun masterWrite(method: String, fullUrl: String, jsonBody: String?, prefer: String? = "return=minimal"): Result<Unit> {
+        return try {
+            val mKey = sessionStore.getMasterSupabaseAnonKey()
+            val b = Request.Builder()
+                .url(fullUrl)
+                .header("apikey", mKey)
+                .header("Authorization", "Bearer $mKey")
+            if (jsonBody != null) b.header("Content-Type", "application/json")
+            if (!prefer.isNullOrBlank()) b.header("Prefer", prefer)
+            when (method) {
+                "POST" -> b.post((jsonBody ?: "{}").toRequestBody(jsonMedia))
+                "PATCH" -> b.patch((jsonBody ?: "{}").toRequestBody(jsonMedia))
+                "DELETE" -> b.delete()
+            }
+            client.newCall(b.build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) Result.success(Unit)
+                else Result.failure(Exception(extractErrorDetail(body, resp.code, "Directory sync failed")))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Network error: ${e.message}"))
+        }
+    }
+
+    private fun masterPost(url: String, jsonBody: String): Result<Unit> =
+        masterWrite("POST", url, jsonBody, "return=minimal")
+
+    private fun masterPatch(url: String, jsonBody: String): Result<Unit> =
+        masterWrite("PATCH", url, jsonBody, "return=minimal")
+
+    private fun masterUpsert(url: String, jsonBody: String): Result<Unit> =
+        masterWrite("POST", url, jsonBody, "resolution=merge-duplicates,return=minimal")
+
+    private fun masterDelete(url: String): Result<Unit> =
+        masterWrite("DELETE", url, null, null)
+
+    // ==================== PERSONAL SCHOOL DB PROBE / SYNC HELPERS ====================
+
+    private fun customWrite(
+        targetUrl: String,
+        targetAnonKey: String,
+        method: String,
+        path: String,
+        jsonBody: String?,
+        prefer: String? = "return=minimal"
+    ): Result<String> {
+        val cleanUrl = targetUrl.trim().trimEnd('/')
+        val cleanKey = targetAnonKey.trim()
+        if (!cleanUrl.startsWith("https://") || cleanKey.length < 20) {
+            return Result.failure(Exception("Valid personal Supabase URL & public anon key required."))
+        }
+        if (sessionStore.isServiceRoleKey(cleanKey)) {
+            return Result.failure(Exception("Security block: never use a service_role / sb_secret_ key."))
+        }
+        return try {
+            val b = Request.Builder()
+                .url("$cleanUrl$path")
+                .header("apikey", cleanKey)
+                .header("Authorization", "Bearer $cleanKey")
+            if (jsonBody != null) b.header("Content-Type", "application/json")
+            if (!prefer.isNullOrBlank()) b.header("Prefer", prefer)
+            when (method) {
+                "GET" -> b.get()
+                "POST" -> b.post((jsonBody ?: "{}").toRequestBody(jsonMedia))
+                "PATCH" -> b.patch((jsonBody ?: "{}").toRequestBody(jsonMedia))
+            }
+            client.newCall(b.build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) Result.success(body)
+                else Result.failure(Exception(extractErrorDetail(body, resp.code, "Personal DB error")))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Could not reach personal DB: ${e.message}"))
+        }
+    }
+
+    private fun customHeadCount(targetUrl: String, targetAnonKey: String, table: String): Pair<Boolean, Long> {
+        val cleanUrl = targetUrl.trim().trimEnd('/')
+        val cleanKey = targetAnonKey.trim()
+        return try {
+            val req = Request.Builder()
+                .url("$cleanUrl/rest/v1/$table?select=*&limit=1")
+                .head()
+                .header("apikey", cleanKey)
+                .header("Authorization", "Bearer $cleanKey")
+                .header("Prefer", "count=exact")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 206) return false to 0L
+                val cr = resp.header("Content-Range") ?: resp.header("content-range") ?: ""
+                val totalStr = cr.substringAfter("/", "0").trim()
+                val n = if (totalStr == "*") 0L else (totalStr.toLongOrNull() ?: 0L)
+                true to n
+            }
+        } catch (_: Exception) {
+            false to 0L
+        }
+    }
+
+    // ==================== WHITE-LABEL BRAND & MULTI-DB SCHOOL ROUTING ====================
 
     suspend fun fetchSoftwareBrand(): SoftwareBrandConfig? = withContext(Dispatchers.IO) {
         try {
@@ -357,65 +604,159 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         }
     }
 
-    suspend fun resolveSchoolByCode(rawCode: String): Result<SchoolRouteInfo> = withContext(Dispatchers.IO) {
-        val code = rawCode.trim().uppercase()
-        if (code.isBlank()) {
-            return@withContext Result.failure(Exception("Please enter your School Code."))
+    private fun parseTemplateObj(tplObj: JSONObject?): TemplateSettings =
+        if (tplObj != null) {
+            TemplateSettings(
+                idCardTemplate = tplObj.str("id_card_template").ifBlank { "royal_navy" },
+                marksheetTemplate = tplObj.str("marksheet_template").ifBlank { "imperial_gold" },
+                academicSession = tplObj.str("academic_session").ifBlank { "2026-27" },
+                schoolMotto = tplObj.str("school_motto").ifBlank { "Knowledge · Discipline · Excellence" },
+                principalLabel = tplObj.str("principal_label").ifBlank { "Principal / Headmaster" },
+                showSeal = tplObj.optBoolean("show_seal", true)
+            )
+        } else TemplateSettings()
+
+    private fun parseRouteInfo(o: JSONObject, fallbackCode: String = ""): SchoolRouteInfo {
+        val customUrl = o.str("supabase_url").trim().trimEnd('/')
+        val customKey = o.str("supabase_anon_key").trim()
+        if (customKey.isNotBlank() && sessionStore.isServiceRoleKey(customKey)) {
+            throw SecurityException("Security block: invalid secret key stored for this school. Contact software provider.")
+        }
+        val hasCustomDb = customUrl.startsWith("https://") && customKey.length > 20
+        val modulesObj = o.optJSONObject("enabled_modules")
+        val profileEditAllowed = modulesObj?.optBoolean("profile_edit", false) == true
+        val cCode = o.str("client_code").ifBlank { fallbackCode }.uppercase()
+        val pfx = o.str("school_prefix").ifBlank { IdSystem.extractPrefixFromId(cCode) }.uppercase()
+        return SchoolRouteInfo(
+            clientCode = cCode,
+            schoolPrefix = pfx,
+            schoolName = o.str("school_name"),
+            principalName = o.str("principal_name"),
+            adminLoginId = o.str("admin_login_id").uppercase(),
+            adminPasswordHash = o.str("admin_password_hash"),
+            supabaseUrl = if (hasCustomDb) customUrl else "",
+            supabaseAnonKey = if (hasCustomDb) customKey else "",
+            dbQuotaMb = o.optInt("db_quota_mb", 500).coerceAtLeast(50),
+            hasCustomDb = hasCustomDb,
+            status = o.str("status").ifBlank { "active" }.lowercase(),
+            expiryDate = o.str("expiry_date"),
+            plan = o.str("plan").ifBlank { "Pro" },
+            profileEditAllowed = profileEditAllowed,
+            templateSettings = parseTemplateObj(o.optJSONObject("template_settings"))
+        )
+    }
+
+    suspend fun resolveSchoolByCode(rawCode: String): Result<SchoolRouteInfo> =
+        resolveSchoolByIdentifier(rawCode)
+
+    suspend fun resolveSchoolByIdentifier(rawIdOrCode: String): Result<SchoolRouteInfo> = withContext(Dispatchers.IO) {
+        val clean = rawIdOrCode.trim().uppercase()
+        if (clean.isBlank()) {
+            return@withContext Result.failure(Exception("Please enter your Login ID or School Code."))
         }
         if (!sessionStore.isMasterConfigured()) {
-            return@withContext Result.failure(Exception("Server is not configured yet."))
+            return@withContext Result.failure(Exception("Directory server is not configured yet."))
         }
-        return@withContext try {
+        try {
             val mUrl = sessionStore.getMasterSupabaseUrl()
-            val arr = masterGetArray("$mUrl/rest/v1/school_licenses?client_code=eq.${enc(code)}&select=*&limit=1")
-            if (arr.length() == 0) {
-                return@withContext Result.failure(
-                    Exception("School Code not found. Please check the code provided by your software provider.")
-                )
+            // 1) Try exact admin_login_id match
+            runCatching {
+                val arr = masterGetArray("$mUrl/rest/v1/school_licenses?admin_login_id=eq.${enc(clean)}&select=*&limit=1")
+                if (arr.length() > 0) return@withContext Result.success(parseRouteInfo(arr.getJSONObject(0), clean))
             }
-            val o = arr.getJSONObject(0)
-            val customUrl = o.str("supabase_url").trim().trimEnd('/')
-            val customKey = o.str("supabase_anon_key").trim()
-            if (customKey.isNotBlank() && sessionStore.isServiceRoleKey(customKey)) {
-                return@withContext Result.failure(
-                    Exception("Security block: this school has an invalid secret key configured. Contact support.")
-                )
+            // 2) Try exact client_code match
+            runCatching {
+                val arr = masterGetArray("$mUrl/rest/v1/school_licenses?client_code=eq.${enc(clean)}&select=*&limit=1")
+                if (arr.length() > 0) return@withContext Result.success(parseRouteInfo(arr.getJSONObject(0), clean))
             }
-            val hasCustomDb = customUrl.startsWith("https://") && customKey.length > 20
-            val modulesObj = o.optJSONObject("enabled_modules")
-            val profileEditAllowed = modulesObj?.optBoolean("profile_edit", false) == true
-
-            val tplObj = o.optJSONObject("template_settings")
-            val tpl = if (tplObj != null) {
-                TemplateSettings(
-                    idCardTemplate = tplObj.str("id_card_template").ifBlank { "royal_navy" },
-                    marksheetTemplate = tplObj.str("marksheet_template").ifBlank { "imperial_gold" },
-                    academicSession = tplObj.str("academic_session").ifBlank { "2026-27" },
-                    schoolMotto = tplObj.str("school_motto").ifBlank { "Knowledge · Discipline · Excellence" },
-                    principalLabel = tplObj.str("principal_label").ifBlank { "Principal / Headmaster" },
-                    showSeal = tplObj.optBoolean("show_seal", true)
-                )
-            } else {
-                TemplateSettings()
+            // 3) Extract 3-letter school prefix from Student/Teacher/Admin ID
+            val pfx = IdSystem.extractPrefixFromId(clean).ifBlank {
+                if (clean.length == 3 && clean.all { it.isLetterOrDigit() }) clean else ""
             }
-
-            Result.success(
-                SchoolRouteInfo(
-                    clientCode = o.str("client_code").ifBlank { code }.uppercase(),
-                    supabaseUrl = if (hasCustomDb) customUrl else "",
-                    supabaseAnonKey = if (hasCustomDb) customKey else "",
-                    hasCustomDb = hasCustomDb,
-                    status = o.str("status").ifBlank { "active" }.lowercase(),
-                    expiryDate = o.str("expiry_date"),
-                    plan = o.str("plan").ifBlank { "Pro" },
-                    profileEditAllowed = profileEditAllowed,
-                    templateSettings = tpl
-                )
-            )
+            if (pfx.isNotBlank()) {
+                runCatching {
+                    val arr = masterGetArray("$mUrl/rest/v1/school_licenses?school_prefix=eq.${enc(pfx)}&select=*&limit=1")
+                    if (arr.length() > 0) return@withContext Result.success(parseRouteInfo(arr.getJSONObject(0), pfx))
+                }
+                // Legacy fallback: client_code starting with prefix
+                runCatching {
+                    val arr = masterGetArray("$mUrl/rest/v1/school_licenses?client_code=ilike.${enc("$pfx%")}&select=*&limit=1")
+                    if (arr.length() > 0) return@withContext Result.success(parseRouteInfo(arr.getJSONObject(0), pfx))
+                }
+            }
+            Result.failure(Exception("No school found for ID \"$clean\". Check your School Admin / Teacher / Student ID."))
         } catch (e: Exception) {
-            Result.failure(Exception(e.message ?: "Could not verify School Code."))
+            Result.failure(Exception(e.message ?: "Could not verify school ID."))
         }
     }
+
+    suspend fun activateSchoolLicense(
+        licenseKey: String,
+        requestedAdminId: String,
+        newPassword: String,
+        principalName: String,
+        contactPhone: String
+    ): Result<SchoolRouteInfo> = withContext(Dispatchers.IO) {
+        val key = licenseKey.trim().uppercase()
+        val pw = newPassword.trim()
+        if (key.isBlank()) return@withContext Result.failure(Exception("Enter your license key."))
+        if (pw.length < 6) return@withContext Result.failure(Exception("Password must be at least 6 characters."))
+        if (!sessionStore.isMasterConfigured()) return@withContext Result.failure(Exception("Directory server not configured."))
+        try {
+            val mUrl = sessionStore.getMasterSupabaseUrl()
+            val arr = masterGetArray("$mUrl/rest/v1/school_licenses?license_key=eq.${enc(key)}&select=*&limit=1")
+            if (arr.length() == 0) {
+                return@withContext Result.failure(Exception("License key not found. Contact your software provider."))
+            }
+            val o = arr.getJSONObject(0)
+            val route = parseRouteInfo(o, key)
+            if (route.status == "suspended") {
+                return@withContext Result.failure(Exception("This license is currently suspended. Contact support."))
+            }
+            if (!route.hasCustomDb) {
+                return@withContext Result.failure(
+                    Exception("Personal Supabase DB is NOT attached yet! Ask the software owner to attach your school's Supabase URL & Anon Key first.")
+                )
+            }
+            val finalPrefix = route.schoolPrefix.ifBlank { IdSystem.deriveSchoolPrefix(route.schoolName) }
+            val finalAdminId = requestedAdminId.trim().uppercase()
+                .ifBlank { route.adminLoginId }
+                .ifBlank { IdSystem.generateAdminLoginId(finalPrefix) }
+            val patch = JSONObject().apply {
+                put("status", "active")
+                put("school_prefix", finalPrefix)
+                put("admin_login_id", finalAdminId)
+                put("admin_password_hash", IdSystem.hashCredential(pw))
+                put("activation_count", o.optInt("activation_count", 0) + 1)
+                if (principalName.isNotBlank()) put("principal_name", principalName.trim())
+                if (contactPhone.isNotBlank()) put("contact_phone", contactPhone.trim())
+            }
+            val res = masterPatch("$mUrl/rest/v1/school_licenses?license_key=eq.${enc(key)}", patch.toString())
+            if (res.isFailure) return@withContext Result.failure(res.exceptionOrNull() ?: Exception("Activation failed."))
+            Result.success(route.copy(status = "active", schoolPrefix = finalPrefix, adminLoginId = finalAdminId, adminPasswordHash = IdSystem.hashCredential(pw)))
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Activation failed."))
+        }
+    }
+
+    suspend fun updateSchoolTemplateSettings(clientCode: String, tpl: TemplateSettings): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            sessionStore.saveTemplateSettingsCache(tpl)
+            if (!sessionStore.isMasterConfigured() || clientCode.isBlank()) {
+                return@withContext Result.success(Unit)
+            }
+            val mUrl = sessionStore.getMasterSupabaseUrl()
+            val tplObj = JSONObject().apply {
+                put("id_card_template", tpl.idCardTemplate)
+                put("marksheet_template", tpl.marksheetTemplate)
+                put("academic_session", tpl.academicSession.trim().ifBlank { "2026-27" })
+                put("school_motto", tpl.schoolMotto.trim())
+                put("principal_label", tpl.principalLabel.trim().ifBlank { "Principal / Headmaster" })
+                put("show_seal", tpl.showSeal)
+            }
+            val body = JSONObject().apply { put("template_settings", tplObj) }.toString()
+            masterPatch("$mUrl/rest/v1/school_licenses?client_code=eq.${enc(clientCode.trim().uppercase())}", body)
+        }
 
     // ==================== SCHOOL SETTINGS ====================
 
@@ -478,8 +819,31 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
     // ==================== STUDENTS ====================
 
     suspend fun fetchStudents(token: String? = null): List<StudentRecord> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val activePrefix = sessionStore.getActiveSchoolPrefix()
         val arr = executeGetArray("${baseUrl()}/rest/v1/students?select=*&order=student_class.asc,roll_no.asc", token)
-        List(arr.length()) { i -> parseStudent(arr.getJSONObject(i)) }
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeCode, activePrefix)) {
+                    add(parseStudent(o))
+                }
+            }
+        }
+    }
+
+    suspend fun fetchAllStudentUniqueIds(token: String? = null): List<String> = withContext(Dispatchers.IO) {
+        try {
+            val arr = executeGetArray("${baseUrl()}/rest/v1/students?unique_id=not.is.null&select=unique_id", token)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val v = arr.getJSONObject(i).str("unique_id").trim()
+                    if (v.isNotBlank()) add(v)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     suspend fun getNextUniqueId(token: String?): Int = withContext(Dispatchers.IO) {
@@ -494,15 +858,17 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         }
     }
 
-    suspend fun insertStudent(student: StudentRecord, rollNo: Int, uniqueId: Int, token: String?): Result<Unit> =
+    suspend fun insertStudent(student: StudentRecord, rollNo: Int, uniqueId: String, token: String?): Result<Unit> =
         withContext(Dispatchers.IO) {
             val cleanClass = student.studentClass.trim()
-            val payload = JSONObject().apply {
+            val activeCode = sessionStore.getActiveSchoolCode()
+            val activePrefix = sessionStore.getActiveSchoolPrefix()
+            val basePayload = JSONObject().apply {
                 put("name", student.name.trim())
                 put("father_name", student.fatherName.trim())
                 put("mother_name", student.motherName.trim())
                 if (student.dob.isNotBlank()) put("dob", student.dob.trim())
-                put("unique_id", uniqueId)
+                put("unique_id", uniqueId.trim().uppercase())
                 put("roll_no", rollNo)
                 put("student_class", cleanClass)
                 put("phone", student.phone.trim())
@@ -512,12 +878,22 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 put("status", "Active")
                 val normPhoto = ImageUrlHelper.normalizeUrl(student.photoUrl, 1000)
                 if (normPhoto != null) put("photo_url", normPhoto) else put("photo_url", JSONObject.NULL)
-                put("email", "student_${cleanClass.replace(" ", "")}_$rollNo@school.com")
                 put("aadhar_no", student.aadharNo.trim())
                 put("religion", student.religion.trim())
                 put("category", student.category.ifBlank { "General" })
             }
-            executePost("${baseUrl()}/rest/v1/students", payload.toString(), token)
+            val fullPayload = JSONObject(basePayload.toString()).apply {
+                if (activeCode.isNotBlank()) put("client_code", activeCode)
+                if (activePrefix.isNotBlank()) put("school_prefix", activePrefix)
+                if (student.portalPasswordHash.isNotBlank()) put("portal_password_hash", student.portalPasswordHash)
+            }
+            val res = executePost("${baseUrl()}/rest/v1/students", fullPayload.toString(), token)
+            if (res.isFailure) {
+                val msg = res.exceptionOrNull()?.message.orEmpty().lowercase()
+                if (msg.contains("client_code") || msg.contains("school_prefix") || msg.contains("portal_password_hash")) {
+                    executePost("${baseUrl()}/rest/v1/students", basePayload.toString(), token)
+                } else res
+            } else res
         }
 
     suspend fun updateStudent(student: StudentRecord, token: String?): Result<Unit> =
@@ -578,12 +954,23 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
     }
 
     suspend fun fetchStaff(token: String? = null): List<StaffRecord> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val activePrefix = sessionStore.getActiveSchoolPrefix()
         val arr = executeGetArray("${baseUrl()}/rest/v1/staff?select=*&order=id.asc", token)
-        List(arr.length()) { i -> parseStaff(arr.getJSONObject(i)) }
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeCode, activePrefix)) {
+                    add(parseStaff(o))
+                }
+            }
+        }
     }
 
     suspend fun saveStaff(staff: StaffRecord, perms: Map<String, Boolean>, token: String?): Result<Unit> =
         withContext(Dispatchers.IO) {
+            val activeCode = sessionStore.getActiveSchoolCode()
+            val activePrefix = sessionStore.getActiveSchoolPrefix()
             val basePayload = JSONObject().apply {
                 put("name", staff.name.trim())
                 put("role", staff.role.ifBlank { "Teacher" })
@@ -592,23 +979,38 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
                 putNum("salary", staff.salary)
                 put("status", staff.status.ifBlank { "Active" })
             }
-            val fullPayload = JSONObject(basePayload.toString()).apply {
+            val withPerms = JSONObject(basePayload.toString()).apply {
                 put("permissions", Permissions.toJsonObject(perms))
             }
-            val res = if (staff.id.isNotBlank()) {
-                executePatch("${baseUrl()}/rest/v1/staff?id=eq.${enc(staff.id)}", fullPayload.toString(), token)
-            } else {
-                executePost("${baseUrl()}/rest/v1/staff", fullPayload.toString(), token)
-            }
-            if (res.isFailure && (res.exceptionOrNull()?.message?.contains("permissions", ignoreCase = true) == true)) {
-                if (staff.id.isNotBlank()) {
-                    executePatch("${baseUrl()}/rest/v1/staff?id=eq.${enc(staff.id)}", basePayload.toString(), token)
-                } else {
-                    executePost("${baseUrl()}/rest/v1/staff", basePayload.toString(), token)
+            val fullPayload = JSONObject(withPerms.toString()).apply {
+                if (staff.staffIdCode.isNotBlank()) put("staff_id_code", staff.staffIdCode.trim().uppercase())
+                if (staff.password.isNotBlank()) {
+                    put("password_hash", IdSystem.hashCredential(staff.password.trim()))
+                } else if (staff.passwordHash.isNotBlank()) {
+                    put("password_hash", staff.passwordHash)
                 }
-            } else {
-                res
+                if (activeCode.isNotBlank()) put("client_code", activeCode)
+                if (activePrefix.isNotBlank()) put("school_prefix", activePrefix)
             }
+            fun runWrite(body: String): Result<Unit> = if (staff.id.isNotBlank()) {
+                executePatch("${baseUrl()}/rest/v1/staff?id=eq.${enc(staff.id)}", body, token)
+            } else {
+                executePost("${baseUrl()}/rest/v1/staff", body, token)
+            }
+            val res = runWrite(fullPayload.toString())
+            if (res.isFailure) {
+                val msg = res.exceptionOrNull()?.message.orEmpty().lowercase()
+                when {
+                    msg.contains("staff_id_code") || msg.contains("password_hash") || msg.contains("client_code") || msg.contains("school_prefix") -> {
+                        val r2 = runWrite(withPerms.toString())
+                        if (r2.isFailure && r2.exceptionOrNull()?.message?.contains("permissions", ignoreCase = true) == true) {
+                            runWrite(basePayload.toString())
+                        } else r2
+                    }
+                    msg.contains("permissions") -> runWrite(basePayload.toString())
+                    else -> res
+                }
+            } else res
         }
 
     suspend fun updateStaffPermissionsAndStatus(
@@ -698,8 +1100,17 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
     // ==================== ERP TRANSACTIONS ====================
 
     suspend fun fetchTransactions(token: String? = null): List<ErpTransaction> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val activePrefix = sessionStore.getActiveSchoolPrefix()
         val arr = executeGetArray("${baseUrl()}/rest/v1/erp_transactions?select=*&order=created_at.desc", token)
-        List(arr.length()) { i -> parseTransaction(arr.getJSONObject(i)) }
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeCode, activePrefix)) {
+                    add(parseTransaction(o))
+                }
+            }
+        }
     }
 
     suspend fun insertTransactions(items: List<ErpTransaction>, token: String?): Result<Unit> =
@@ -891,8 +1302,17 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
     // ==================== NOTICES ====================
 
     suspend fun fetchNotices(token: String? = null): List<NoticeRecord> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val activePrefix = sessionStore.getActiveSchoolPrefix()
         val arr = executeGetArray("${baseUrl()}/rest/v1/notices?select=*&order=created_at.desc", token)
-        List(arr.length()) { i -> parseNotice(arr.getJSONObject(i)) }
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeCode, activePrefix)) {
+                    add(parseNotice(o))
+                }
+            }
+        }
     }
 
     suspend fun publishNotice(
@@ -902,13 +1322,25 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         publishDate: String,
         token: String?
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val payload = JSONObject().apply {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val activePrefix = sessionStore.getActiveSchoolPrefix()
+        val basePayload = JSONObject().apply {
             put("title", title.trim())
             put("content", content.trim())
             put("target_class", targetClass.ifBlank { "All" })
             put("publish_date", publishDate.ifBlank { Formatters.todayIso() })
         }
-        executePost("${baseUrl()}/rest/v1/notices", payload.toString(), token)
+        val fullPayload = JSONObject(basePayload.toString()).apply {
+            if (activeCode.isNotBlank()) put("client_code", activeCode)
+            if (activePrefix.isNotBlank()) put("school_prefix", activePrefix)
+        }
+        val res = executePost("${baseUrl()}/rest/v1/notices", fullPayload.toString(), token)
+        if (res.isFailure) {
+            val msg = res.exceptionOrNull()?.message.orEmpty().lowercase()
+            if (msg.contains("client_code") || msg.contains("school_prefix")) {
+                executePost("${baseUrl()}/rest/v1/notices", basePayload.toString(), token)
+            } else res
+        } else res
     }
 
     suspend fun deleteNotice(id: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
@@ -1014,8 +1446,17 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
     // ==================== V2.4: UPI PAYMENTS, EXPENSES, PAYROLL, HOMEWORK, TIMETABLE ====================
 
     suspend fun fetchUpiPayments(token: String? = null): List<UpiPaymentRequest> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val activePrefix = sessionStore.getActiveSchoolPrefix()
         val arr = executeGetArray("${baseUrl()}/rest/v1/upi_payments?select=*&order=created_at.desc", token)
-        List(arr.length()) { i -> parseUpiPayment(arr.getJSONObject(i)) }
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeCode, activePrefix)) {
+                    add(parseUpiPayment(o))
+                }
+            }
+        }
     }
 
     suspend fun submitUpiPayment(req: UpiPaymentRequest): Result<Unit> = withContext(Dispatchers.IO) {
@@ -1157,6 +1598,609 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
 
     suspend fun deleteTimetableSlot(id: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
         executeDelete("${baseUrl()}/rest/v1/timetables?id=eq.${enc(id)}", token)
+    }
+
+    // ==================== V6.0: CALENDAR, VISITORS, LIBRARY (CLOUD SYNC) ====================
+
+    suspend fun fetchCalendarEvents(token: String? = null): List<CalendarEventRecord> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val activePrefix = sessionStore.getActiveSchoolPrefix()
+        val arr = executeGetArray("${baseUrl()}/rest/v1/calendar_events?select=*&order=event_date.asc", token)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeCode, activePrefix)) {
+                    add(
+                        CalendarEventRecord(
+                            id = o.idStr("id"),
+                            clientCode = o.str("client_code"),
+                            title = o.str("title"),
+                            eventDate = o.str("event_date"),
+                            category = o.str("category", "Event"),
+                            note = o.str("note")
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun insertCalendarEvent(ev: CalendarEventRecord, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val payload = JSONObject().apply {
+            if (activeCode.isNotBlank()) put("client_code", activeCode)
+            put("title", ev.title.trim())
+            put("event_date", ev.eventDate.ifBlank { Formatters.todayIso() })
+            put("category", ev.category.ifBlank { "Event" })
+            put("note", ev.note.trim())
+        }
+        executePost("${baseUrl()}/rest/v1/calendar_events", payload.toString(), token)
+    }
+
+    suspend fun deleteCalendarEvent(id: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        executeDelete("${baseUrl()}/rest/v1/calendar_events?id=eq.${enc(id)}", token)
+    }
+
+    suspend fun fetchVisitorLogs(token: String? = null): List<VisitorLogRecord> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val activePrefix = sessionStore.getActiveSchoolPrefix()
+        val arr = executeGetArray("${baseUrl()}/rest/v1/visitor_logs?select=*&order=created_at.desc", token)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeCode, activePrefix)) {
+                    add(
+                        VisitorLogRecord(
+                            id = o.idStr("id"),
+                            clientCode = o.str("client_code"),
+                            passNo = o.str("pass_no"),
+                            name = o.str("name"),
+                            phone = o.str("phone"),
+                            purpose = o.str("purpose", "Parent Inquiry"),
+                            meetingWith = o.str("meeting_with", "Principal"),
+                            idProof = o.str("id_proof"),
+                            inTime = o.str("in_time"),
+                            outTime = o.str("out_time"),
+                            visitDate = o.str("visit_date"),
+                            status = o.str("status", "Inside")
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun insertVisitorLog(v: VisitorLogRecord, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val payload = JSONObject().apply {
+            if (activeCode.isNotBlank()) put("client_code", activeCode)
+            put("pass_no", v.passNo.ifBlank { "VP-${System.currentTimeMillis().toString().takeLast(5)}" })
+            put("name", v.name.trim())
+            put("phone", v.phone.trim())
+            put("purpose", v.purpose.ifBlank { "Parent Inquiry" })
+            put("meeting_with", v.meetingWith.ifBlank { "Principal" })
+            put("id_proof", v.idProof.trim())
+            put("in_time", v.inTime)
+            put("visit_date", v.visitDate.ifBlank { Formatters.todayIso() })
+            put("status", "Inside")
+        }
+        executePost("${baseUrl()}/rest/v1/visitor_logs", payload.toString(), token)
+    }
+
+    suspend fun markVisitorExited(id: String, outTime: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("status", "Exited")
+            put("out_time", outTime)
+        }
+        executePatch("${baseUrl()}/rest/v1/visitor_logs?id=eq.${enc(id)}", payload.toString(), token)
+    }
+
+    suspend fun deleteVisitorLog(id: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        executeDelete("${baseUrl()}/rest/v1/visitor_logs?id=eq.${enc(id)}", token)
+    }
+
+    suspend fun fetchLibraryBooks(token: String? = null): List<LibraryBookRecord> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val activePrefix = sessionStore.getActiveSchoolPrefix()
+        val arr = executeGetArray("${baseUrl()}/rest/v1/library_books?select=*&order=title.asc", token)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeCode, activePrefix)) {
+                    add(
+                        LibraryBookRecord(
+                            id = o.idStr("id"),
+                            clientCode = o.str("client_code"),
+                            title = o.str("title"),
+                            author = o.str("author"),
+                            code = o.str("code"),
+                            copies = o.optInt("copies", 1).coerceAtLeast(1)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun insertLibraryBook(book: LibraryBookRecord, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val payload = JSONObject().apply {
+            if (activeCode.isNotBlank()) put("client_code", activeCode)
+            put("title", book.title.trim())
+            put("author", book.author.trim())
+            put("code", book.code.trim().uppercase())
+            put("copies", book.copies.coerceAtLeast(1))
+        }
+        executePost("${baseUrl()}/rest/v1/library_books", payload.toString(), token)
+    }
+
+    suspend fun deleteLibraryBook(id: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        executeDelete("${baseUrl()}/rest/v1/library_books?id=eq.${enc(id)}", token)
+    }
+
+    suspend fun fetchLibraryIssues(token: String? = null): List<LibraryIssueRecord> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val activePrefix = sessionStore.getActiveSchoolPrefix()
+        val arr = executeGetArray("${baseUrl()}/rest/v1/library_issues?select=*&order=issued_at.desc", token)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (IdSystem.rowMatchesSchool(o.str("client_code"), o.str("school_prefix"), activeCode, activePrefix)) {
+                    add(
+                        LibraryIssueRecord(
+                            id = o.idStr("id"),
+                            clientCode = o.str("client_code"),
+                            bookId = o.idStr("book_id"),
+                            bookTitle = o.str("book_title"),
+                            studentName = o.str("student_name"),
+                            issuedAt = o.str("issued_at"),
+                            dueDate = o.str("due_date"),
+                            returned = o.optBoolean("returned", false),
+                            returnedAt = o.str("returned_at")
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun insertLibraryIssue(issue: LibraryIssueRecord, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        val activeCode = sessionStore.getActiveSchoolCode()
+        val payload = JSONObject().apply {
+            if (activeCode.isNotBlank()) put("client_code", activeCode)
+            put("book_id", issue.bookId)
+            put("book_title", issue.bookTitle.trim())
+            put("student_name", issue.studentName.trim())
+            put("issued_at", issue.issuedAt.ifBlank { Formatters.todayIso() })
+            put("due_date", issue.dueDate.trim())
+            put("returned", false)
+        }
+        executePost("${baseUrl()}/rest/v1/library_issues", payload.toString(), token)
+    }
+
+    suspend fun returnLibraryIssue(id: String, token: String?): Result<Unit> = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("returned", true)
+            put("returned_at", Formatters.todayIso())
+        }
+        executePatch("${baseUrl()}/rest/v1/library_issues?id=eq.${enc(id)}", payload.toString(), token)
+    }
+
+    // ==================== V6.1: OWNER COMMAND PANEL & PERSONAL DB STORAGE MONITOR ====================
+
+    suspend fun fetchDeveloperControlsFull(): DeveloperControlsRecord? = withContext(Dispatchers.IO) {
+        try {
+            if (!sessionStore.isMasterConfigured()) return@withContext null
+            val mUrl = sessionStore.getMasterSupabaseUrl()
+            val arr = masterGetArray("$mUrl/rest/v1/developer_controls?id=eq.1&select=*&limit=1")
+            if (arr.length() == 0) return@withContext DeveloperControlsRecord()
+            val o = arr.getJSONObject(0)
+            DeveloperControlsRecord(
+                softwareName = o.str("software_name").ifBlank { "i MS School ERP" },
+                softwareLogoUrl = o.str("software_logo_url"),
+                softwareTagline = o.str("software_tagline").ifBlank { "Cloud School Management Platform" },
+                devOwnerId = o.str("dev_owner_id").ifBlank { "OWNER" }.uppercase(),
+                devOwnerEmail = o.str("dev_owner_email"),
+                devPasskeyHash = o.str("dev_passkey_hash"),
+                devSupportName = o.str("dev_support_name").ifBlank { "Software Provider" },
+                devSupportPhone = o.str("dev_support_phone"),
+                devSupportEmail = o.str("dev_support_email"),
+                maintenanceMode = o.optBoolean("maintenance_mode", false),
+                maintenanceMessage = o.str("maintenance_message").ifBlank {
+                    "System is undergoing scheduled technical maintenance. All school data is safe."
+                }
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun saveDeveloperControls(cfg: DeveloperControlsRecord): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!sessionStore.isMasterConfigured()) {
+            return@withContext Result.failure(Exception("Master DB is not configured."))
+        }
+        val mUrl = sessionStore.getMasterSupabaseUrl()
+        val payload = JSONObject().apply {
+            put("id", 1)
+            put("software_name", cfg.softwareName.trim().ifBlank { "i MS School ERP" })
+            put("software_logo_url", cfg.softwareLogoUrl.trim())
+            put("software_tagline", cfg.softwareTagline.trim())
+            put("dev_owner_id", cfg.devOwnerId.trim().uppercase().ifBlank { "OWNER" })
+            put("dev_owner_email", cfg.devOwnerEmail.trim())
+            put("dev_passkey_hash", cfg.devPasskeyHash)
+            put("dev_support_name", cfg.devSupportName.trim())
+            put("dev_support_phone", cfg.devSupportPhone.trim())
+            put("dev_support_email", cfg.devSupportEmail.trim())
+            put("maintenance_mode", cfg.maintenanceMode)
+            put("maintenance_message", cfg.maintenanceMessage.trim())
+        }
+        masterUpsert("$mUrl/rest/v1/developer_controls?on_conflict=id", payload.toString())
+    }
+
+    suspend fun fetchAllSchoolLicenses(): Result<List<SchoolLicenseRecord>> = withContext(Dispatchers.IO) {
+        if (!sessionStore.isMasterConfigured()) {
+            return@withContext Result.failure(Exception("Master DB is not configured."))
+        }
+        try {
+            val mUrl = sessionStore.getMasterSupabaseUrl()
+            val arr = masterGetArray("$mUrl/rest/v1/school_licenses?select=*&order=created_at.desc")
+            Result.success(
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    val cCode = o.str("client_code").uppercase()
+                    SchoolLicenseRecord(
+                        id = o.idStr("id"),
+                        clientCode = cCode,
+                        schoolPrefix = o.str("school_prefix").ifBlank { IdSystem.extractPrefixFromId(cCode) }.uppercase(),
+                        adminLoginId = o.str("admin_login_id").uppercase(),
+                        adminPasswordHash = o.str("admin_password_hash"),
+                        licenseKey = o.str("license_key").uppercase(),
+                        schoolName = o.str("school_name"),
+                        logoUrl = o.str("logo_url"),
+                        coverUrl = o.str("cover_url"),
+                        estdYear = o.str("estd_year"),
+                        principalName = o.str("principal_name"),
+                        address = o.str("address"),
+                        city = o.str("city"),
+                        regNo = o.str("reg_no"),
+                        board = o.str("board"),
+                        medium = o.str("medium"),
+                        upiId = o.str("upi_id"),
+                        contactName = o.str("contact_name"),
+                        contactPhone = o.str("contact_phone"),
+                        alternatePhone = o.str("alternate_phone"),
+                        contactEmail = o.str("contact_email"),
+                        website = o.str("website"),
+                        supabaseUrl = o.str("supabase_url").trim().trimEnd('/'),
+                        supabaseAnonKey = o.str("supabase_anon_key").trim(),
+                        dbQuotaMb = o.optInt("db_quota_mb", 500).coerceAtLeast(50),
+                        plan = o.str("plan").ifBlank { "Pro" },
+                        price = o.optDouble("price", 0.0),
+                        status = o.str("status").ifBlank { "pending_activation" }.lowercase(),
+                        expiryDate = o.str("expiry_date"),
+                        activationCount = o.optInt("activation_count", 0),
+                        enabledModulesJson = o.optJSONObject("enabled_modules")?.toString() ?: "{}",
+                        templateSettings = parseTemplateObj(o.optJSONObject("template_settings")),
+                        notes = o.str("notes")
+                    )
+                }
+            )
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Failed to load school licenses."))
+        }
+    }
+
+    suspend fun testSchoolDbConnection(url: String, anonKey: String): Result<String> = withContext(Dispatchers.IO) {
+        val cleanUrl = url.trim().trimEnd('/')
+        val cleanKey = anonKey.trim()
+        if (!cleanUrl.startsWith("https://") || cleanKey.length < 20) {
+            return@withContext Result.failure(Exception("Enter a valid https:// Supabase URL and public anon key."))
+        }
+        if (sessionStore.isServiceRoleKey(cleanKey)) {
+            return@withContext Result.failure(Exception("SECURITY BLOCK: Never use service_role / sb_secret_ key!"))
+        }
+        val res = customWrite(cleanUrl, cleanKey, "GET", "/rest/v1/school_settings?select=id&limit=1", null, null)
+        if (res.isSuccess) {
+            Result.success("Connected! Personal Supabase DB & school_settings verified.")
+        } else {
+            val msg = res.exceptionOrNull()?.message.orEmpty()
+            if (msg.contains("404") || msg.contains("school_settings")) {
+                Result.failure(Exception("DB reached, but tables missing! Run supabase_NEW_SCHOOL_FULL_SETUP.sql in that project first."))
+            } else {
+                Result.failure(Exception(msg.ifBlank { "Connection failed." }))
+            }
+        }
+    }
+
+    suspend fun syncSchoolProfileToPersonalDb(lic: SchoolLicenseRecord, profile: SchoolSettings? = null): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!lic.hasPersonalDb) {
+                return@withContext Result.failure(Exception("School has no personal Supabase DB attached."))
+            }
+            val p = profile ?: SchoolSettings(
+                schoolName = lic.schoolName,
+                address = lic.address,
+                phone = lic.contactPhone,
+                alternatePhone = lic.alternatePhone,
+                email = lic.contactEmail,
+                website = lic.website,
+                logoUrl = lic.logoUrl,
+                coverUrl = lic.coverUrl,
+                estdYear = lic.estdYear,
+                regNo = lic.regNo,
+                principalName = lic.principalName,
+                board = lic.board,
+                medium = lic.medium,
+                upiId = lic.upiId
+            )
+            val payload = JSONObject().apply {
+                put("id", 1)
+                put("school_name", p.schoolName.trim())
+                put("address", p.address.trim())
+                put("phone", p.phone.trim())
+                put("alternate_phone", p.alternatePhone.trim())
+                put("email", p.email.trim())
+                put("website", p.website.trim())
+                put("logo_url", p.logoUrl.trim())
+                put("cover_url", p.coverUrl.trim())
+                put("estd_year", p.estdYear.trim())
+                put("reg_no", p.regNo.trim())
+                put("principal_name", p.principalName.trim())
+                put("board", p.board.trim())
+                put("medium", p.medium.trim())
+                put("upi_id", p.upiId.trim())
+            }
+            val r = customWrite(
+                lic.supabaseUrl,
+                lic.supabaseAnonKey,
+                "POST",
+                "/rest/v1/school_settings?on_conflict=id",
+                payload.toString(),
+                "resolution=merge-duplicates,return=minimal"
+            )
+            if (r.isSuccess) Result.success(Unit)
+            else {
+                payload.remove("upi_id")
+                customWrite(
+                    lic.supabaseUrl,
+                    lic.supabaseAnonKey,
+                    "POST",
+                    "/rest/v1/school_settings?on_conflict=id",
+                    payload.toString(),
+                    "resolution=merge-duplicates,return=minimal"
+                ).map { }
+            }
+        }
+
+    suspend fun fetchSchoolProfileFromPersonalDb(lic: SchoolLicenseRecord): SchoolSettings? = withContext(Dispatchers.IO) {
+        if (!lic.hasPersonalDb) return@withContext null
+        val r = customWrite(lic.supabaseUrl, lic.supabaseAnonKey, "GET", "/rest/v1/school_settings?id=eq.1&select=*&limit=1", null, null)
+        val body = r.getOrNull() ?: return@withContext null
+        runCatching {
+            val arr = JSONArray(body)
+            if (arr.length() == 0) return@withContext null
+            val o = arr.getJSONObject(0)
+            SchoolSettings(
+                schoolName = o.str("school_name"),
+                address = o.str("address"),
+                phone = o.str("phone"),
+                alternatePhone = o.str("alternate_phone"),
+                email = o.str("email"),
+                website = o.str("website"),
+                logoUrl = o.str("logo_url"),
+                coverUrl = o.str("cover_url"),
+                estdYear = o.str("estd_year"),
+                regNo = o.str("reg_no"),
+                principalName = o.str("principal_name"),
+                board = o.str("board"),
+                medium = o.str("medium"),
+                upiId = o.str("upi_id")
+            )
+        }.getOrNull()
+    }
+
+    suspend fun upsertSchoolLicense(lic: SchoolLicenseRecord, isNew: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!sessionStore.isMasterConfigured()) {
+            return@withContext Result.failure(Exception("Master DB is not configured."))
+        }
+        if (!lic.hasPersonalDb) {
+            return@withContext Result.failure(Exception("Personal Supabase URL and public anon key are MANDATORY."))
+        }
+        if (sessionStore.isServiceRoleKey(lic.supabaseAnonKey)) {
+            return@withContext Result.failure(Exception("Security block: service_role key cannot be saved."))
+        }
+        val mUrl = sessionStore.getMasterSupabaseUrl()
+        val modulesObj = runCatching { JSONObject(lic.enabledModulesJson) }.getOrElse { JSONObject() }
+        val tplObj = JSONObject().apply {
+            put("id_card_template", lic.templateSettings.idCardTemplate)
+            put("marksheet_template", lic.templateSettings.marksheetTemplate)
+            put("academic_session", lic.templateSettings.academicSession.ifBlank { "2026-27" })
+            put("school_motto", lic.templateSettings.schoolMotto)
+            put("principal_label", lic.templateSettings.principalLabel)
+            put("show_seal", lic.templateSettings.showSeal)
+        }
+        val payload = JSONObject().apply {
+            put("client_code", lic.clientCode.trim().uppercase())
+            put("school_prefix", lic.schoolPrefix.trim().uppercase())
+            put("admin_login_id", lic.adminLoginId.trim().uppercase())
+            if (lic.adminPasswordHash.isNotBlank()) put("admin_password_hash", lic.adminPasswordHash)
+            put("license_key", lic.licenseKey.trim().uppercase())
+            put("school_name", lic.schoolName.trim())
+            put("principal_name", lic.principalName.trim())
+            put("contact_name", lic.contactName.trim().ifBlank { lic.principalName.trim() })
+            put("contact_phone", lic.contactPhone.trim())
+            put("contact_email", lic.contactEmail.trim())
+            put("address", lic.address.trim())
+            put("city", lic.city.trim())
+            put("logo_url", lic.logoUrl.trim())
+            put("supabase_url", lic.supabaseUrl.trim().trimEnd('/'))
+            put("supabase_anon_key", lic.supabaseAnonKey.trim())
+            put("db_quota_mb", lic.dbQuotaMb.coerceAtLeast(50))
+            put("plan", lic.plan.ifBlank { "Pro" })
+            putNum("price", lic.price)
+            put("status", lic.status.ifBlank { "pending_activation" })
+            if (lic.expiryDate.isNotBlank()) put("expiry_date", lic.expiryDate.trim())
+            put("enabled_modules", modulesObj)
+            put("template_settings", tplObj)
+            put("notes", lic.notes.trim())
+        }
+        val res = if (isNew) {
+            masterPost("$mUrl/rest/v1/school_licenses", payload.toString())
+        } else {
+            masterPatch("$mUrl/rest/v1/school_licenses?client_code=eq.${enc(lic.clientCode.trim().uppercase())}", payload.toString())
+        }
+        if (res.isFailure && res.exceptionOrNull()?.message?.contains("db_quota_mb", ignoreCase = true) == true) {
+            payload.remove("db_quota_mb")
+            if (isNew) masterPost("$mUrl/rest/v1/school_licenses", payload.toString())
+            else masterPatch("$mUrl/rest/v1/school_licenses?client_code=eq.${enc(lic.clientCode.trim().uppercase())}", payload.toString())
+        } else res
+    }
+
+    suspend fun deleteSchoolLicense(clientCode: String): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!sessionStore.isMasterConfigured()) return@withContext Result.failure(Exception("Master DB not configured."))
+        val mUrl = sessionStore.getMasterSupabaseUrl()
+        masterDelete("$mUrl/rest/v1/school_licenses?client_code=eq.${enc(clientCode.trim().uppercase())}")
+    }
+
+    suspend fun logDeveloperAudit(action: String, actor: String, summary: String) = withContext(Dispatchers.IO) {
+        if (!sessionStore.isMasterConfigured()) return@withContext
+        val mUrl = sessionStore.getMasterSupabaseUrl()
+        val payload = JSONObject().apply {
+            put("action", action)
+            put("actor", actor.ifBlank { "Owner" })
+            put("summary", summary.take(400))
+        }
+        runCatching { masterPost("$mUrl/rest/v1/developer_audit_logs", payload.toString()) }
+    }
+
+    suspend fun fetchDeveloperAuditLogs(limit: Int = 25): List<OwnerAuditLogItem> = withContext(Dispatchers.IO) {
+        if (!sessionStore.isMasterConfigured()) return@withContext emptyList()
+        try {
+            val mUrl = sessionStore.getMasterSupabaseUrl()
+            val arr = masterGetArray("$mUrl/rest/v1/developer_audit_logs?select=*&order=created_at.desc&limit=$limit")
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                OwnerAuditLogItem(
+                    id = o.idStr("id"),
+                    action = o.str("action"),
+                    actor = o.str("actor", "Owner"),
+                    summary = o.str("summary"),
+                    createdAt = o.str("created_at")
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun fetchSchoolStorageStats(lic: SchoolLicenseRecord): SchoolStorageStats = withContext(Dispatchers.IO) {
+        val quotaMb = lic.dbQuotaMb.coerceAtLeast(50)
+        val quotaBytes = quotaMb.toLong() * 1024L * 1024L
+        if (!lic.hasPersonalDb) {
+            return@withContext SchoolStorageStats(
+                ok = false, status = "missing_db", source = "none", quotaMb = quotaMb, freeBytes = quotaBytes,
+                error = "No personal Supabase URL & anon key attached."
+            )
+        }
+        if (sessionStore.isServiceRoleKey(lic.supabaseAnonKey)) {
+            return@withContext SchoolStorageStats(
+                ok = false, status = "error", source = "none", quotaMb = quotaMb, freeBytes = quotaBytes,
+                error = "Blocked: service_role key detected."
+            )
+        }
+        val keyTables = listOf(
+            "students", "staff", "erp_transactions", "attendance", "marksheets",
+            "upi_payments", "school_expenses", "staff_payroll", "notices",
+            "homework", "timetables", "calendar_events", "visitor_logs",
+            "library_books", "library_issues", "class_configs", "school_settings",
+            "attendance_day_types", "admit_card_configs"
+        )
+        val byteWeights = mapOf(
+            "students" to 1800L, "staff" to 900L, "erp_transactions" to 450L,
+            "attendance" to 220L, "marksheets" to 900L, "upi_payments" to 16000L,
+            "school_expenses" to 350L, "staff_payroll" to 420L, "notices" to 650L,
+            "homework" to 900L, "timetables" to 320L, "calendar_events" to 320L,
+            "visitor_logs" to 420L, "library_books" to 350L, "library_issues" to 350L
+        )
+        // 1) Try exact Postgres RPC (get_db_storage_stats)
+        val rpcRes = customWrite(lic.supabaseUrl, lic.supabaseAnonKey, "POST", "/rest/v1/rpc/get_db_storage_stats", "{}", null)
+        if (rpcRes.isSuccess) {
+            runCatching {
+                val data = JSONObject(rpcRes.getOrThrow())
+                val totalBytes = data.optLong("total_bytes", 0L)
+                val fileBytes = data.optLong("storage_objects_bytes", 0L)
+                val usedBytes = totalBytes + fileBytes
+                val freeBytes = (quotaBytes - usedBytes).coerceAtLeast(0L)
+                val usedPct = ((usedBytes.toDouble() / quotaBytes.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+                val tablesArr = data.optJSONArray("tables") ?: JSONArray()
+                val tables = mutableListOf<DbTableSizeItem>()
+                val counts = LinkedHashMap<String, Long>()
+                var totalRows = 0L
+                for (i in 0 until tablesArr.length()) {
+                    val t = tablesArr.getJSONObject(i)
+                    val name = t.str("table_name")
+                    val rows = t.optLong("row_estimate", 0L)
+                    val bytes = t.optLong("bytes", 0L)
+                    tables.add(DbTableSizeItem(name, rows, bytes))
+                    counts[name] = rows
+                    totalRows += rows
+                }
+                val status = when {
+                    usedPct >= 85.0 -> "critical"
+                    usedPct >= 65.0 -> "warning"
+                    else -> "healthy"
+                }
+                return@withContext SchoolStorageStats(
+                    ok = true, status = status, source = "exact_postgres", quotaMb = quotaMb,
+                    usedBytes = usedBytes, freeBytes = freeBytes, usedPct = usedPct,
+                    fileUsedBytes = fileBytes, totalRows = totalRows, counts = counts, tables = tables
+                )
+            }
+        }
+        // 2) Transparent fallback: parallel HEAD row counts across 19 tables + ~9 MB Postgres baseline
+        val results = coroutineScope {
+            keyTables.map { tbl ->
+                async(Dispatchers.IO) { tbl to customHeadCount(lic.supabaseUrl, lic.supabaseAnonKey, tbl) }
+            }.awaitAll()
+        }
+        var anyOk = false
+        var estDataBytes = 0L
+        var totalRows = 0L
+        val counts = LinkedHashMap<String, Long>()
+        val tables = mutableListOf<DbTableSizeItem>()
+        results.forEach { (tbl, pair) ->
+            val (ok, cnt) = pair
+            if (ok) {
+                anyOk = true
+                counts[tbl] = cnt
+                totalRows += cnt
+                val w = byteWeights[tbl] ?: 320L
+                val b = cnt * w
+                estDataBytes += b
+                tables.add(DbTableSizeItem(tbl, cnt, b))
+            }
+        }
+        if (!anyOk) {
+            return@withContext SchoolStorageStats(
+                ok = false, status = "error", source = "none", quotaMb = quotaMb, freeBytes = quotaBytes,
+                error = "Could not reach personal DB tables. Verify URL/Anon Key & SQL setup."
+            )
+        }
+        val basePostgresBytes = 9L * 1024L * 1024L
+        val usedBytes = basePostgresBytes + estDataBytes
+        val freeBytes = (quotaBytes - usedBytes).coerceAtLeast(0L)
+        val usedPct = ((usedBytes.toDouble() / quotaBytes.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+        val status = when {
+            usedPct >= 85.0 -> "critical"
+            usedPct >= 65.0 -> "warning"
+            else -> "healthy"
+        }
+        SchoolStorageStats(
+            ok = true, status = status, source = "estimated", quotaMb = quotaMb,
+            usedBytes = usedBytes, freeBytes = freeBytes, usedPct = usedPct,
+            fileUsedBytes = 0L, totalRows = totalRows, counts = counts,
+            tables = tables.sortedByDescending { it.bytes }
+        )
     }
 
     // ==================== SYSTEM RESET (UUID & BigInt Safe: id=not.is.null) ====================
@@ -1322,7 +2366,10 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
             transferDate = o.str("transfer_date"),
             tcReason = o.str("tc_reason"),
             agreedMonthlyFee = o.nullableDouble("agreed_monthly_fee"),
-            agreedAdmissionFee = o.nullableDouble("agreed_admission_fee")
+            agreedAdmissionFee = o.nullableDouble("agreed_admission_fee"),
+            portalPasswordHash = o.str("portal_password_hash"),
+            clientCode = o.str("client_code"),
+            schoolPrefix = o.str("school_prefix")
         )
     }
 
@@ -1334,13 +2381,17 @@ class SupabaseRepository(private val sessionStore: SessionStore) {
         }
         return StaffRecord(
             id = o.idStr("id"),
+            staffIdCode = o.str("staff_id_code").uppercase(),
             name = o.str("name"),
             role = o.str("role", "Teacher"),
             phone = o.str("phone"),
             password = o.str("password"),
+            passwordHash = o.str("password_hash"),
             salary = o.optDouble("salary", 0.0),
             status = o.str("status", "Active"),
-            permissionsJson = permStr
+            permissionsJson = permStr,
+            clientCode = o.str("client_code"),
+            schoolPrefix = o.str("school_prefix")
         )
     }
 
