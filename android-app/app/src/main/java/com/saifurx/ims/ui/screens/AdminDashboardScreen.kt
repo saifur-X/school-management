@@ -272,6 +272,8 @@ fun AdminDashboardScreen(
                 AppSection.MARK_ENTRY -> state.can("mark_entry")
                 AppSection.ADMIT_CARDS -> state.can("mark_entry") || state.can("idcard")
                 AppSection.ID_CARDS -> state.can("idcard")
+                AppSection.TEMPLATES -> state.can("idcard") || state.can("mark_entry")
+                AppSection.CALENDAR, AppSection.VISITORS, AppSection.LIBRARY -> true
                 AppSection.HOMEWORK_TIMETABLE -> state.can("attendance") || state.can("mark_entry")
                 AppSection.STAFF -> state.can("staff")
                 AppSection.CLASS_CONFIG -> state.can("class_mgmt")
@@ -902,29 +904,29 @@ private fun DashboardHomeContent(
         }
 
         // Upcoming Student Birthdays (Next 14 Days)
-        val upcomingBirthdays = remember(state.activeStudents) {
-            val todayCal = Calendar.getInstance()
-            val curYear = todayCal.get(Calendar.YEAR)
-            val todayStart = Calendar.getInstance().apply {
-                set(curYear, todayCal.get(Calendar.MONTH), todayCal.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            state.activeStudents.mapNotNull { st ->
-                val parts = st.dob.trim().split("-")
-                if (parts.size < 3) return@mapNotNull null
-                val mo = (parts[1].toIntOrNull() ?: return@mapNotNull null) - 1
-                val dy = parts[2].take(2).toIntOrNull() ?: return@mapNotNull null
-                val nextCal = Calendar.getInstance().apply {
-                    set(curYear, mo, dy, 0, 0, 0)
+        item {
+            val upcomingBirthdays = remember(state.activeStudents) {
+                val todayCal = Calendar.getInstance()
+                val curYear = todayCal.get(Calendar.YEAR)
+                val todayStart = Calendar.getInstance().apply {
+                    set(curYear, todayCal.get(Calendar.MONTH), todayCal.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
                     set(Calendar.MILLISECOND, 0)
-                }
-                if (nextCal.timeInMillis < todayStart) nextCal.set(Calendar.YEAR, curYear + 1)
-                val diffDays = ((nextCal.timeInMillis - todayStart) / 86_400_000L).toInt()
-                if (diffDays in 0..14) Triple(st, diffDays, "${parts[2].take(2)}/${parts[1]}") else null
-            }.sortedBy { it.second }.take(6)
-        }
-        if (upcomingBirthdays.isNotEmpty()) {
-            item {
+                }.timeInMillis
+                state.activeStudents.mapNotNull { st ->
+                    val parts = st.dob.trim().split("-")
+                    if (parts.size < 3) return@mapNotNull null
+                    val mo = (parts[1].toIntOrNull() ?: return@mapNotNull null) - 1
+                    val dy = parts[2].take(2).toIntOrNull() ?: return@mapNotNull null
+                    val nextCal = Calendar.getInstance().apply {
+                        set(curYear, mo, dy, 0, 0, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    if (nextCal.timeInMillis < todayStart) nextCal.set(Calendar.YEAR, curYear + 1)
+                    val diffDays = ((nextCal.timeInMillis - todayStart) / 86_400_000L).toInt()
+                    if (diffDays in 0..14) Triple(st, diffDays, "${parts[2].take(2)}/${parts[1]}") else null
+                }.sortedBy { it.second }.take(6)
+            }
+            if (upcomingBirthdays.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = palette.card,
